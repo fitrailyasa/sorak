@@ -1,0 +1,182 @@
+# Admin UI
+
+This is the screen contract for the admin layout. Routes and response shapes are in [routes](routes.md). The client layout is a separate document, [ui-client](ui-client.md), and is not specified here. Where each product feature sits, core or additional, is in [features](features.md).
+
+The site has two layouts and no others. A permission's `surface` column decides which layout it belongs to: `client` (is-client) or `admin` (is-admin). Role names do not get their own folders or layouts. Buyer, organizer, and door pages live under the client layout. Admin pages live under the admin layout. An account can hold both kinds of permission and then sees both shells.
+
+## What it uses
+
+The admin shell is a Next.js route group, `(admin)`, on the same app as the client site. It does not load a second design system.
+
+| Piece | What it is for |
+| --- | --- |
+| Next.js, React, TypeScript | The pages under `/admin`. The root layout only supplies `html`, `body`, and the Geist font variable `--font-sans` |
+| Tailwind CSS v4 | Utility classes. Admin color and radius come from CSS variables, not from a second palette |
+| shadcn/ui `base-nova` | The component set. `components.json` sets style `base-nova`, base color `neutral`, CSS variables on, and the icon library `lucide`. Files live in `web/src/components/ui` |
+| Base UI (`@base-ui/react`) | The headless behavior inside those shadcn files. This preset does not use Radix. Triggers take a `render` prop, not `asChild` |
+| Lucide (`lucide-react`) | The only icon set. One icon component per action, never an emoji or a character typed as a picture |
+| `web/src/app/(admin)/admin/chrome.tsx` | Shared pieces that are not a shadcn primitive: `IconButton`, `Notice`, `RoleBadge`, `Pager`, and `dialogClass` |
+| `localStorage` key `admin-theme` | Dark or light. Not a MySQL setting |
+
+Installed shadcn pieces the admin screens actually mount:
+
+| Component | Where |
+| --- | --- |
+| Sidebar, SidebarProvider, SidebarTrigger, SidebarRail, and the menu, group, header, and inset parts | The shell. `collapsible="offcanvas"`: a sidebar on a wide screen, a sheet on a narrow one. The sheet is the sidebar's own mobile panel, not a separate page |
+| TooltipProvider, Tooltip, TooltipTrigger, TooltipContent | Wraps the shell, because the sidebar and every icon button need a tooltip. `TooltipProvider` has to sit outside `SidebarProvider` |
+| Button | Text actions and the base of `IconButton` |
+| ToggleGroup, ToggleGroupItem | Dark and light. The group value is a list of strings. The control keeps the last chosen value and ignores an empty list |
+| Skeleton | The two bars shown while `/api/me` is loading |
+| Card | Dashboard totals and the settings form |
+| Badge | Status (Required, Off, Set, Empty) and each role name |
+| Table | Users, roles, events, categories, and tickets. Column titles are text |
+| Input, Label, Textarea | Search boxes and form fields. The label is the visible name of the field |
+| Select | Page size, the permission filter on roles, event status, the event filter, the category filter, and ticket state. An item value cannot be empty, so "all" is the value that means every row |
+| DropdownMenu, DropdownMenuCheckboxItem | The user role filter. Several roles can stay checked. `closeOnClick` is false so the menu stays open |
+| Checkbox | One box per role in the user modal, and one box per permission in the role modal |
+| Switch | The one-time-code setting, and resale on a category |
+| Dialog | Create, edit, and delete for users, roles, and categories. Edit for events. Settings and tickets do not use one |
+| Alert | `Notice`. Destructive for an error, default for a success line |
+| Pagination | Previous and next around the `page / pages` text |
+| Sheet | Only inside the sidebar, for the narrow-screen panel |
+| Separator | A break inside the settings form |
+
+`IconButton` is a Button of size `icon-sm` (save on settings uses `icon`) with `aria-label`, a visually hidden label, and a tooltip that repeats that label. `RoleBadge` is a Badge: `admin` is `default`, `organizer` is `secondary`, every other role is `outline`. `dialogClass` is `max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg`, passed to `DialogContent` so a tall form scrolls inside the viewport. The dialog's own default width is `sm:max-w-sm`; admin modals replace that.
+
+Icons, and only these:
+
+| Icon | Use |
+| --- | --- |
+| Moon, Sun | Theme |
+| Plus | Create |
+| Pencil | Edit |
+| Trash | Delete |
+| Check | Save |
+| X | Cancel |
+| ArrowLeft | Back from the delete confirmation, and the sidebar link back to the client site |
+| LogIn | Impersonate |
+| LayoutDashboard, CalendarDays, Tags, Ticket, Users, Settings, Key | Sidebar destinations |
+| ChevronLeft, ChevronRight | Previous and next page |
+| Badge | Status and role names. The badge is the component. The role name inside it is text |
+
+Search, the role filter, the permission filter, the page-size filter, table columns, and form labels have no icon. The signed-in name is text at the right of the header and links to `/admin/profile`. The Roles destination uses a key icon. Table badges use a distinct color for each status, role, and permission surface. The mark in the sidebar header is a neutral square with the letter `s` (`bg-foreground text-background`). It is not the sidebar primary color, which is blue in dark mode.
+
+## Notes
+
+- Copy on the screen and in the page code is English. API errors are English. The public description is English too, and it is stored in MySQL.
+- The shell does not render the client header. Buyer, organizer, and door links stay in the client layout.
+- Dark is the default. A missing or unknown `admin-theme` value is dark. Choosing light or dark writes that key. The choice does not change the client site.
+- The `dark` class is on `documentElement` while this layout is mounted, and it is removed on unmount. Dialogs, menus, and the mobile sheet portal to `body`, outside the admin wrapper, so they only follow the theme when `html` itself carries `dark`. The wrapper also has the class so the shell paints correctly on the first frame.
+- Tailwind's dark variant is `@custom-variant dark (&:is(.dark *))`. A `dark:` utility applies to descendants of `.dark`, not to the `.dark` element itself. Variables defined on `.dark` apply to that element.
+- Public CSS is unlayered and scoped under `.site`. It beats layered Tailwind. The client `body` is white, black, and Arial. The admin wrapper sets `font-sans`, which is Geist.
+- The shell opens for an account that has any permission whose `surface` is `admin`. It does not look up the role key `admin` to decide the layout.
+- List reads allow 600 requests per 10 minutes. Writes, including impersonate, allow 30. Both windows are per caller address. The messages are English.
+- The sidebar component stores its open or closed state in the `sidebar_state` cookie for 7 days. That cookie is not an account setting.
+
+## Shell
+
+The pieces, the icon list, and the theme rules are in the sections above. This section is the page chrome.
+
+The header puts the signed-in name at the far right. That name is a link to `/admin/profile`, where the account edits its name, email, phone, and password. A blank password keeps the current hash. Roles are not edited there. While `impersonating` is true, a text button reads "Stop impersonating" and calls `POST /api/admin/impersonate/stop`, then opens `/admin`. The sidebar ends with a link back to the client site.
+
+## Dashboard
+
+`/admin` shows totals, not the current page of a list:
+
+| Item | Source |
+| --- | --- |
+| Users | `total` from `GET /api/admin/users` |
+| Published events | `GET /api/events` |
+| Categories | `total` from `GET /api/admin/categories` |
+| Tickets | `total` from `GET /api/admin/tickets` |
+| One-time codes | Required or Off, as a badge |
+| Google | Set or Empty, as a badge |
+
+## Users
+
+`/admin/users` requires `admin.users`. The list is one page from the API. The client does not filter or page a full dump.
+
+| Control | Rule |
+| --- | --- |
+| Search | Name, email, or phone. Sent as `q`. Changing it returns to page 1 |
+| Role | Multi-select. Empty means every account. Several keys are sent together. An account is kept when it has any selected role |
+| Show | 10, 50, or 100. Changing it returns to page 1 |
+| Pages | Previous, next, and the `page / pages` label. Past the end is an empty page with the real total |
+
+Create, edit, and delete open a modal. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. Save, cancel, and, when editing, a confirmed delete. The last admin cannot be removed and cannot lose the admin role. Delete is also refused when a ticket, hold, or event still points at the account.
+
+Impersonate is an action on the row. It opens the client site as that account. Return is "Stop impersonating" in this shell and "Back to admin" in the client header. See [routes](routes.md) for the cookie.
+
+## Settings
+
+`/admin/settings` requires `admin.settings`. The form is on the page. There is no modal. Fields: title (80), description (400), the one-time-code switch (default off), Google client id, secret, and redirect URI, Twilio account SID, token, and sender. Save writes the `site` row. The public description is English and is stored on the site row.
+
+## Roles
+
+`/admin/roles` requires `admin.roles`. The list is one page from the API.
+
+| Control | Rule |
+| --- | --- |
+| Search | Role key. Sent as `q` |
+| Permission | One known permission, or all |
+| Show | 10, 50, or 100 |
+
+Columns are role, permissions, users, and the edit action. Each permission shows its key and its surface, Client or Admin. That surface is the `surface` column (`client` or `admin`). It is a property of the permission, not of the role, so the same key always has the same surface.
+
+Create, edit, and delete open a modal. The key is entered only on create. Permissions are checkboxes. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. A role that is still assigned cannot be deleted. A role must keep at least one permission.
+
+Seeded surfaces:
+
+| Permission | Surface |
+| --- | --- |
+| `admin.users` | admin |
+| `admin.settings` | admin |
+| `admin.roles` | admin |
+| `admin.catalog` | admin |
+| `events.manage` | client |
+| `door.scan` | client |
+| `tickets.buy` | client |
+
+## Events
+
+`/admin/events` requires `admin.catalog`. The list is one page from the API.
+
+| Control | Rule |
+| --- | --- |
+| Search | Event name or venue. Sent as `q` |
+| Status | All, draft, or published |
+| Show | 10, 50, or 100 |
+
+Columns are name, venue, organizer, status, categories, tickets, and the edit action. Edit opens a modal. Name (120), description (2000), venue (160), and artwork (200) can change at any status. Start, end, door, sale open, and sale close can change only while the event is a draft. Status, the organizer, and the minted tickets stay as they are. This page does not publish and does not mint.
+
+## Categories
+
+`/admin/categories` requires `admin.catalog`. A category is one `classes` row. The list is one page from the API.
+
+| Control | Rule |
+| --- | --- |
+| Search | Category name. Sent as `q` |
+| Event | One event, or all |
+| Show | 10, 50, or 100 |
+
+Columns are event, category, quantity, face price, per-person limit, resale, cap, issued, and the edit action. Prices are integer rupiah.
+
+Create, edit, and delete open a modal. Create and delete are only for a draft event, and a category that already has tickets cannot be deleted. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
+
+## Tickets
+
+`/admin/tickets` requires `admin.catalog`. The list is one page from the API. There is no modal. Sale, resale, and the door are what change a ticket.
+
+| Control | Rule |
+| --- | --- |
+| Search | Ticket number. Sent as `q` |
+| Event | One event, or all |
+| Category | One category, or all |
+| State | All, or `issued`, `held`, `owned`, `listed`, `redeemed` |
+| Show | 10, 50, or 100 |
+
+Columns are number, event, category, seat, state, holder, and listing price. The holder is the display name. An empty holder is shown as a dash. The mint address stays off this table.
+
+## Limits
+
+Admin list reads allow 600 requests per 10 minutes. Admin writes, including impersonate, allow 30 per 10 minutes. The messages are English. The other limits, the filter rules, and the header middleware are in [guards](guards.md).

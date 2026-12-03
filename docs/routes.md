@@ -1,0 +1,313 @@
+# Pages and API
+
+This map is the pages and the API those pages call. It follows the screens in the [release](release.md). Records are in [data](data.md).
+
+Next.js pages proxy `/api` to the Axum API in `server/` (`API_URL`, default `http://127.0.0.1:8080`). Accounts, events, tickets, holds, payments, sessions, and site settings are stored in MySQL. When an event is published, the program mints one Token-2022 NFT per ticket on the in-process ledger. The token account stays frozen. Payment moves that NFT to the buyer, resale moves the same NFT, and door entry marks the ticket used without burning the NFT. Those transactions are not sent to a public Solana cluster.
+
+There are two layouts. The client layout is white background, black text, Arial, and English copy. The admin layout is the shadcn/ui shell in [ui-admin](ui-admin.md). Which layout a page uses comes from the permission `surface` column: `client` (is-client) or `admin` (is-admin). Role names do not get their own layout or folder. The two shells do not wrap each other. The client screen contract is [ui-client](ui-client.md).
+
+## Running
+
+Start the API first, from `server/`:
+
+```
+cargo run
+```
+
+Then from `web/`:
+
+```
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The API listens on port 8080. The default database is `mysql://root@127.0.0.1:3306/sorak`.
+
+Site title, description, Google keys, Twilio keys, and the one-time-code switch are read from the settings row in MySQL, not from the environment. The environment that remains is connection and process only: `HOST`, `PORT`, `DATABASE_URL`, `DATA_DIR`, `SESSION_COOKIE`, `CHAIN_MODE`, `SIM_ALLOW_RESET`, and `API_URL` in `web/`. `SITE_NAME`, `SITE_TAGLINE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN`, `ORGANIZER_PHONES`, and `DOOR_PHONES` are no longer used.
+
+From the repository root, for a server:
+
+```
+docker compose up -d --build
+```
+
+MySQL in compose uses the database `sorak`. Change the host port of the site with `PORT`.
+
+Event times in the seed data are computed when that row is written. If a door or sale window looks wrong, restore the data (see below). Restore does not delete the settings row.
+
+## Folder structure
+
+```
+web/src/app
+  layout.tsx    html and body only
+  (client)      client layout: user header, English, black and white
+                home, events, login, register, verify phone,
+                identity, step-up, checkout, wallet,
+                organizer pages, door pages
+  (admin)       admin layout: shadcn sidebar, no client header
+    admin       dashboard, users, settings, roles
+  api           old files; /api requests are proxied to server/
+web/src/components
+web/src/lib     types and the API client
+```
+
+Names in parentheses do not appear in the URL. There is no `(buyer)`, `(organizer)`, or `(door)` group. Those pages sit in `(client)`, and the header shows a link only when the account has the matching client permission. The admin layout does not render the client header.
+
+## Accounts
+
+Accounts live in MySQL, with the data that is not stored on the chain. Passwords are stored as a hash. The API never returns the hash or the password.
+
+The seeder inserts four test accounts when the email is missing. Every one uses the password `password`:
+
+| Email | Role | What it is for |
+| --- | --- | --- |
+| `admin@admin.com` | admin | Admin panel |
+| `organizer@admin.com` | organizer | Organizer pages. Catalog events belong to this account |
+| `door@admin.com` | door | Door scanner |
+| `user@user.com` | buyer | Buying and the wallet |
+
+The seeder does not overwrite the password or roles of an account that already exists. People on catalog tickets (Sari, Dewi, and the rest) stay so the states in this route map are visible. They are not a way to log in.
+
+Login is email and password. There is no simulated-account button.
+
+The one-time-code switch lives in settings and defaults to off, so testing does not have to request a code. While it is off, register collects name, email, phone, and password, then creates a session immediately. While it is on, the same form sends an email code first, then a phone code. Password login still works for any account that has a hash, including the four test accounts. Google asks only for the phone, because Google already verified the email.
+
+A one-time code is a random 6 digits and is stored as a hash. It is valid only after it is requested, for 5 minutes, and 5 failures lock that request. Twilio is read from the settings JSON (`accountSid`, `authToken`, `from`). If any of those is empty, the phone code is written to the API log and to `data/otp-outbox.log`. Email codes are written there too. Google is read from the same kind of JSON (`clientId`, `clientSecret`, `redirectUri`). If the id or the secret is empty, the Google button returns to `/login?error=google`.
+
+The session is the cookie named by `SESSION_COOKIE`. The default is `session`. The value is a random token, not a person id. The cookie is `httpOnly`, `SameSite=Lax`, and `Secure` in production. Logout deletes the token on the server. The `pending` cookie only marks a phone verification that is not finished.
+
+Roles are stored on the account and in the permissions table. Roles are no longer read from the environment.
+
+`POST /api/sim/reset` restores the event catalog and recreates any of the four test accounts that are missing. The settings row is not deleted. The endpoint exists when `SIM_ALLOW_RESET` is not `false`.
+
+## Site settings
+
+One row, `id = site`.
+
+| Column | Contents |
+| --- | --- |
+| `title` | Site title. Shown in the user header and the page title |
+| `description` | Site description |
+| `google_json` | `{"clientId","clientSecret","redirectUri"}` |
+| `twilio_json` | `{"accountSid","authToken","from"}` |
+| `otp_enabled` | `0` or `1`. Default `0` |
+
+`GET /api/settings/public` returns only the title, the description, `otpEnabled`, and `googleEnabled`. Secrets are not included. `GET` and `PUT /api/admin/settings` require `admin.settings` and return the full Google and Twilio objects.
+
+## Pages
+
+The user-site top menu always shows Events. Wallet, Organizer, and Door appear only when the account has `tickets.buy`, `events.manage`, or `door.scan`. Admin appears when any permission has surface `admin` and opens the other layout. Opening an address without that permission returns home. `/admin` without an admin-surface permission also returns home. The screen contracts are [ui-client](ui-client.md) and [ui-admin](ui-admin.md).
+
+| Route | Who | Contents |
+| --- | --- | --- |
+| `/` | Everyone | Tagline and a link to events |
+| `/events` | Everyone | Name, date, venue, lowest price, quota or sale state |
+| `/events/[eventId]` | Everyone | Schedule, classes, remaining, per-person cap, resale cap in percent and rupiah, sale window, buy, listings |
+| `/login` | Everyone | Email, password, and Google when its keys are set. The email code appears only while the OTP switch is on |
+| `/register` | Everyone | Name, email, phone, password. Codes only while the OTP switch is on |
+| `/verify-phone` | A registration still waiting on a phone | Phone number and phone code |
+| `/admin` | Any permission with surface `admin` | Dashboard: total users, published events, categories, tickets, OTP state, and whether Google is filled in. Counts are totals, not the current page |
+| `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Edit opens a modal. Draft times can change. Published times stay |
+| `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create, edit, and delete open a modal |
+| `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Read only |
+| `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create, edit, and delete open a modal. Impersonate opens the site as that account |
+| `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Twilio. No modal |
+| `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create, edit, and delete open a modal |
+| `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
+| `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
+| `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. The local-ledger signature pays the hold and does not move the NFT |
+| `/wallet` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button |
+| `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, code only inside the door window, sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
+| `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
+| `/organizer` | `events.manage` | Their events and a create button |
+| `/organizer/events/new` | `events.manage` | Draft form and publish, with a rupiah cap preview |
+| `/organizer/events/[eventId]/edit` | `events.manage` | Edit a draft, or edit the description and tighten the cap after publish |
+| `/organizer/events/[eventId]` | `events.manage` | Stock counts and an attempt summary. No phone numbers |
+| `/door` | `door.scan` | Pick an event |
+| `/door/[eventId]` | `door.scan` | Paste a code. Full-width result: Admit, Already used, Code expired, Wrong event, Not valid |
+
+States that can be seen without changing data:
+
+| State | Where |
+| --- | --- |
+| Sale not open yet | Seminar Pagi |
+| Quota gone, listings remain | Festival Selatan |
+| Sale closed, door open | Turnamen Kampus, Sari's ticket `SRK-5001` |
+| Over the per-person cap | Dewi at Konser Utara, Reguler class |
+| Step-up | Wira buying a ticket that is still available |
+| Quantity limited | Sari asks for 4 Reguler tickets (she already holds 3) |
+| Confirming write | Sari's wallet, `SRK-1007` |
+| Code not shown yet | Sari's Konser Utara ticket |
+| Own listing, no code | `SRK-1006` |
+| Already used | Pameran Lama, `SRK-6001` |
+
+## Endpoints
+
+Every response is JSON. Errors: `{ "error": "...", "code": "..." }`. `code` is present only on some refusals (`identity`, `step-up`, `early`, `hidden`, `redeemed`). A 429 means the attempt limit was hit. `Retry-After` comes with it.
+
+The `next` parameter on the login page is accepted only when it is a path on this site, for example `/wallet`, not an external address.
+
+### Session and person
+
+| Method | Path | Body | Result |
+| --- | --- | --- | --- |
+| POST | `/api/auth/login` | `{ "email", "password" }` | `{ "person" }` and a cookie. A wrong password is 401 |
+| POST | `/api/auth/register` | `{ "displayName", "email", "phone", "password" }` | A session when OTP is off. `{ "sent": true }` when OTP is on |
+| POST | `/api/auth/email/otp` | `{ "email" }` | `{ "sent": true }`. 409 when OTP is off |
+| POST | `/api/auth/email/verify` | `{ "email", "code" }` | A session, or `needPhone` plus the `pending` cookie |
+| POST | `/api/auth/phone/otp` | `{ "phone" }` | `{ "sent": true }`. Requires the pending cookie |
+| POST | `/api/auth/phone/verify` | `{ "phone", "code" }` | `{ "person" }` and a session cookie |
+| GET | `/api/auth/pending` | - | The email and phone still waiting |
+| GET | `/api/auth/google` | - | Redirect to Google, or `/login?error=google` |
+| GET | `/api/auth/google/callback` | `code`, `state` | A session, or `/verify-phone` |
+| DELETE | `/api/auth/session` | - | Logout. Body `{ "loggedOut": true }` |
+| GET | `/api/me` | - | `{ "person", "permissions", "impersonating" }`. `person` is null when signed out. `permissions` is `{ "key", "surface" }[]` for that account. `surface` is `client` or `admin`. `impersonating` is true while `impersonator` still belongs to an account with an admin-surface permission |
+| PATCH | `/api/me` | `{ "displayName", "email", "phone", "password" }` | Updates the signed-in account. An empty password keeps the current hash. Roles do not change |
+| GET | `/api/settings/public` | - | Title, description, `otpEnabled`, `googleEnabled` |
+| POST | `/api/identity` | `{ "displayName", "method": "face" \| "linked-account" }` | `{ "person" }` |
+| POST | `/api/step-up` | `{ "pass": true \| false }` | `{ "passed" }` |
+
+`person` contains id, email, phone, name, email status, phone status, identity status, and roles. It does not contain the password, the hash, or face data.
+
+### Admin
+
+Every call needs the cookie and the permission named below. Without the permission: 403. Error text on these routes is English.
+
+Users and roles are listed by the server. The client sends the query and renders that page. It does not filter or page a full dump.
+
+Shared query:
+
+| Query | Rule |
+| --- | --- |
+| `q` | Search text, trimmed, at most 80 characters. Empty matches everything. Match is case-insensitive |
+| `page` | Integer, first page is `1`. Default `1`. Below `1` is 400 |
+| `pageSize` | `10`, `50`, or `100`. Default `10`. Any other value is 400 |
+
+A page past the end returns an empty list and the real `total`. Changing search, filter, or page size on the client goes back to page 1.
+
+| Method | Path | Body or query | Result |
+| --- | --- | --- | --- |
+| GET | `/api/admin/settings` | - | Title, description, OTP, Google object, Twilio object |
+| PUT | `/api/admin/settings` | the same fields | The `site` row is saved from the settings page. No modal |
+| GET | `/api/admin/users` | `q`, `role`, `page`, `pageSize` | `{ "users", "page", "pageSize", "total" }`. `q` matches name, email, or phone. `role` is empty or a comma-separated list of role keys. An account is kept when it has any listed role. Empty `role` is every account. An unknown key is 400. More than 20 keys is 400. Order is display name, then id |
+| POST | `/api/admin/users` | `{ "displayName", "email", "phone", "password", "roles" }` | Creates the account from the user modal. Password is required and stored as a hash |
+| PATCH | `/api/admin/users/[personId]` | `{ "displayName", "email", "phone", "password", "roles" }` | Saves the user modal. An empty or omitted password keeps the current hash. One admin must remain |
+| DELETE | `/api/admin/users/[personId]` | - | Deletes from the user modal after confirmation. Refused for the last admin, and when a ticket, hold, or event still points at the account |
+| POST | `/api/admin/users/[personId]/impersonate` | - | Requires `admin.users`. Issues a session for that account, sets `session` to it, and keeps the admin session in `impersonator`. The response is `{ "person", "impersonating": true }` and does not include the token |
+| POST | `/api/admin/impersonate/stop` | - | Requires the `impersonator` cookie to still be an admin session. Restores `session` to that admin session, deletes the temporary session, and clears `impersonator` |
+| GET | `/api/admin/roles` | `q`, `permission`, `page`, `pageSize` | `{ "roles", "page", "pageSize", "total" }`. Each role is `{ "role", "permissions", "userCount" }`. Each permission is `{ "key", "surface" }`. `surface` is `client` or `admin`. `q` matches the role key. `permission` keeps roles that include it. Order is the role key |
+| POST | `/api/admin/roles` | `{ "role", "permissions" }` | Creates a role from the role modal. The key is letters, digits, and hyphens, at most 40 characters, and must be new |
+| PATCH | `/api/admin/roles/[role]` | `{ "permissions" }` | Replaces that role's permissions from the role modal. The key is not renamed |
+| DELETE | `/api/admin/roles/[role]` | - | Deletes from the role modal after confirmation. Refused for the `admin` role, and when `userCount` is not 0 |
+| GET | `/api/admin/events` | `q`, `status`, `page`, `pageSize` | `{ "events", "page", "pageSize", "total" }`. `q` matches name or venue. `status` is empty, `draft`, or `published`. Any other status is 400. Order is name, then id. Each event includes organizer name, category count, and ticket count |
+| PATCH | `/api/admin/events/[eventId]` | `{ "name", "description", "venue", "artwork", "start", "end", "doorTime", "saleOpen", "saleClose" }` | Saves the event modal. Times are written only while `status` is `draft`. Status and organizer do not change. Does not mint |
+| GET | `/api/admin/categories` | `q`, `event`, `page`, `pageSize` | `{ "categories", "page", "pageSize", "total" }`. `q` matches the category name. `event` is empty or one event id. An unknown id is 400. Order is event name, then category name |
+| POST | `/api/admin/categories` | `{ "eventId", "name", "quantity", "facePrice", "perPersonLimit", "resaleAllowed", "capPercent" }` | Adds a category to a draft event. Refused when the event is published or already has 8 categories |
+| PATCH | `/api/admin/categories/[categoryId]` | the same fields except `eventId` | Saves the category modal. After tickets are issued, quantity, face price, and the per-person limit are refused when they differ. A higher cap is refused. Turning resale back on is refused |
+| DELETE | `/api/admin/categories/[categoryId]` | - | Deletes from the category modal after confirmation. Refused unless the event is a draft and the category has no tickets and no holds |
+| GET | `/api/admin/tickets` | `q`, `event`, `category`, `state`, `page`, `pageSize` | `{ "tickets", "page", "pageSize", "total" }`. `q` matches the ticket number. `event` and `category` are empty or one id. `state` is empty or `issued`, `held`, `owned`, `listed`, `redeemed`. An unknown value is 400. Order is ticket number. No write route |
+
+Known permissions, and the `surface` stored on every row of that key:
+
+| Permission | Surface |
+| --- | --- |
+| `admin.users` | `admin` |
+| `admin.settings` | `admin` |
+| `admin.roles` | `admin` |
+| `admin.catalog` | `admin` |
+| `events.manage` | `client` |
+| `door.scan` | `client` |
+| `tickets.buy` | `client` |
+
+A permission outside that set is 400. The same key always has the same surface. Seeded roles: `admin`, `organizer`, `door`, `buyer`. Defaults: admin holds the three admin permissions, organizer holds `events.manage`, door holds `door.scan`, buyer holds `tickets.buy`. The `admin` role cannot lose those three permissions. A new role may be granted any known permission, and the user modal lists every role that exists, not only the seeded four. The `permissions` table columns are `role_name`, `permission`, and `surface`.
+
+The user modal fields are name, email, phone, password, and roles. The role modal fields are the role key (create only) and the permission checks. Both modals have save, cancel, and, when editing, a confirmed delete. The settings form stays on the page.
+
+### Public events
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/events` | Cards for published events |
+| GET | `/api/events/[eventId]` | Detail, classes (remaining, sold, held, listed, admitted, sale phase), and listings under the cap |
+
+When the caller is signed in, each class includes `ownedByViewer` for the per-person cap. A listing includes `mine` when it belongs to the caller. The seller's phone number is not sent.
+
+### Buy and pay
+
+| Method | Path | Body | Result |
+| --- | --- | --- | --- |
+| POST | `/api/checkout/screen` | `{ "classId", "quantity" }` or `{ "ticketId" }` for a listing | `allow`, `step-up`, or `limit`, plus a message and the allowed quantity |
+| POST | `/api/checkout/holds` | The same body, with a quantity that matches the screen result | A 10-minute hold. The ticket moves to `held` |
+| GET | `/api/checkout/holds/[holdId]` | - | Checkout summary |
+| DELETE | `/api/checkout/holds/[holdId]` | - | Cancel. A primary ticket becomes available again. A listing goes back on sale |
+| POST | `/api/checkout/holds/[holdId]/payment` | `{ "publicKey" }` | Funds the wallet on the local ledger and returns `{ "treasury", "lamports", "blockhash" }` |
+| POST | `/api/checkout/holds/[holdId]/pay` | `{ "publicKey", "transaction" }` or `{ "result": "success" \| "fail" \| "confirming" }` | The wallet transaction moves lamports equal to the rupiah total, then the NFT moves to the buyer. `result` remains for tests |
+| POST | `/api/checkout/holds/[holdId]/retry` | - | Finishes a write that was still confirming |
+
+A primary purchase is refused outside the sale window. A listing can still be bought until the event ends, as long as the ticket is not `redeemed`.
+
+Simulated screening, in order:
+
+1. Identity missing: 403, `code: "identity"`.
+2. The request is over remaining stock or over the per-person cap: `limit`.
+3. A phone ending in `99` that has not passed step-up: `step-up`.
+4. Otherwise: `allow`.
+
+A hold is refused when that account has not passed a required step-up, so the step cannot be skipped.
+
+### Wallet and resale
+
+| Method | Path | Body | Result |
+| --- | --- | --- | --- |
+| GET | `/api/wallet/tickets` | - | `{ "upcoming", "past" }` |
+| GET | `/api/wallet/tickets/[ticketId]` | - | Detail, history, code state |
+| GET | `/api/wallet/tickets/[ticketId]/code` | - | `{ "payload", "fallback", "expiresAt" }` only for the owner, state `owned`, inside the door window |
+| POST | `/api/tickets/[ticketId]/listing` | `{ "price" }` | A price above the cap is refused here too |
+| DELETE | `/api/tickets/[ticketId]/listing` | - | Cancel a listing that checkout does not already hold |
+
+The door code changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. The six-digit fallback follows the same slice. The previous slice is rejected as expired.
+
+A listing priced above the class cap that is in force is not shown and cannot be bought. A cap that has already been lowered is the one that applies.
+
+### Organizer
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/organizer/events` | Events owned by the account |
+| POST | `/api/organizer/events` | Save a draft |
+| GET | `/api/organizer/events/[eventId]` | The event for the form |
+| PATCH | `/api/organizer/events/[eventId]` | Edit a draft, or after publish only the description, text artwork, turning resale off, and lowering the cap |
+| POST | `/api/organizer/events/[eventId]/publish` | Publish once. A second publish does not add tickets |
+| GET | `/api/organizer/events/[eventId]/overview` | Counts per class and a summary sentence |
+
+Event body: `name`, `description`, `venue`, `start`, `end`, `doorTime`, `artwork`, `saleOpen`, `saleClose`, and `classes`. Each class: `name`, `quantity`, `facePrice`, `perPersonLimit`, `resaleAllowed`, `capPercent` (required and at least 100 when resale is on).
+
+Publish is refused when quantity is below 1, price is below 1, the resale cap is missing or below 100, the sale does not close after it opens, or the door time is after the event ends.
+
+### Door
+
+| Method | Path | Body | Result |
+| --- | --- | --- | --- |
+| GET | `/api/door/events` | - | Published events |
+| POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, `wrong_event`, or `not_valid` |
+
+`admit` returns the name and class, then marks the ticket `redeemed`. A second scan of a code that is still showing returns `already_used`. Outside the door window the result is `not_valid`.
+
+### Simulation
+
+| Method | Path | Result |
+| --- | --- | --- |
+| POST | `/api/sim/reset` | The event catalog is recomputed from the current time. Missing test accounts are inserted again. Site settings are not deleted. Sessions and unused codes are cleared. Present when `SIM_ALLOW_RESET` is not `false` |
+
+## Permissions
+
+| Role | Default permission | May | May not |
+| --- | --- | --- | --- |
+| Buyer | `tickets.buy` | Wallet, buy, resale, identity, step-up | Publish an event, scan, open the admin panel |
+| Organizer | `events.manage` | Draft, publish, overview of their own events | Wallet and buy, someone else's event, the admin panel |
+| Door staff | `door.scan` | Event list and scan | Change a price, wallet, buy, the admin panel |
+| Admin | `admin.users`, `admin.settings`, `admin.roles`, `admin.catalog` | Dashboard, paged users, in-place settings, paged roles, and the event, category, and ticket lists | Buy and scan, unless that role is also checked |
+
+One account may hold more than one role. Pages follow the permission, not the role name alone. Without a cookie, an endpoint that needs an account returns 401.
+
+Field validation, list filters, rate limits, cookies, and response headers are specified in [guards](guards.md). This file does not restate them.

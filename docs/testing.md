@@ -1,0 +1,233 @@
+# Tests
+
+The checks that prove a ticket can be ordered, resold under the cap, and admitted once. Behavior is in [workflows](workflows.md). Limits are in [guards](guards.md). The program is in [contracts](contracts.md). Running the processes is in [deployment](deployment.md). Screens are in [ui-client](ui-client.md) and [ui-admin](ui-admin.md).
+
+A change is done when the layer it touches is green and the sale loop below still holds. A test that only renders a page is not enough. The ticket state, the permission, and the error text have to match.
+
+## How they are run
+
+| Layer | Command | What it is allowed to touch |
+| --- | --- | --- |
+| Program rules | `cargo test` in `contracts/` | The state machine. No network, no MySQL, no browser |
+| API rules | `cargo test` in `server/` | MySQL and the in-process ledger. The same process environment as a local API run. `CHAIN_MODE=memory` |
+| Site | A browser against `http://localhost:3000` with the API already up | Clicks, forms, both layouts, both admin themes. No extra browser driver is added to the repo |
+| Server boot | `docker compose up -d --build`, then the smoke list in this file | The compose network. `SIM_ALLOW_RESET` stays `false` |
+
+API tests on this Windows host use the same OpenSSL setup as `cargo run` in `server/`. `OPENSSL_NO_VENDOR=1`. The suite does not vendor OpenSSL and does not call `cargo-build-sbf`.
+
+The site is not tested with Playwright. Do not add it back.
+
+## What already runs
+
+These exist in the tree. The catalog after them is the full set. A row that is not in this list still has to be covered before that area is called done.
+
+| Test | Crate | Proves |
+| --- | --- | --- |
+| `issues_each_seat_once` | `contracts` | One issue per seat |
+| `primary_sale_is_once_and_retry_safe` | `contracts` | The same hold and buyer can complete again. A second holder cannot |
+| `resale_uses_the_stored_price_against_the_current_cap` | `contracts` | The stored asking price is checked against the cap |
+| `cap_can_tighten_and_resale_cannot_return` | `contracts` | The cap only moves down. Resale off stays off |
+| `redeem_is_terminal` | `contracts` | Redeem once. No later list or move |
+| `release_restores_the_previous_state` | `contracts` | Primary release returns to Issued. Resale release returns to Listed |
+| `configure_rejects_a_cap_under_face` | `contracts` | Cap percent below 100 is refused |
+| `code_is_six_digits_and_hash_hides_it` | `server` | A code is 6 digits. The stored hash is not the code. `0811…` becomes `+62811…` |
+| `otp_code_works_once` | `server` | Email then phone. A wrong code fails. A used code fails |
+| `sale_resale_and_door_follow_the_ticket_rules` | `server` | Publish, pay, list, resale, admit, second scan |
+| `seeded_demo_matches_the_route_map` | `server` | The demo events and the route-map states. Reset clears the session |
+| `publish_mints_a_frozen_nft` | `server` | Publish mints a frozen token. A direct transfer does not change the holder |
+
+## Fixtures
+
+Seeded logins, password `password`, inserted only when the email is missing:
+
+| Email | Permission to exercise |
+| --- | --- |
+| `admin@admin.com` | `admin.users`, `admin.settings`, `admin.roles`, `admin.catalog` |
+| `organizer@admin.com` | `events.manage`. Catalog events belong to this account |
+| `door@admin.com` | `door.scan` |
+| `user@user.com` | `tickets.buy` |
+
+Catalog people who are not those four are not a login. They exist so these states are visible without writing new rows:
+
+| State | Fixture |
+| --- | --- |
+| Sale not open | Seminar Pagi |
+| Sold out, a listing remains | Festival Selatan |
+| Door open, sale closed | Turnamen Kampus, `SRK-5001` |
+| Over the personal cap | Dewi, Konser Utara, Reguler |
+| Step-up | Wira, a class that still has stock. The stand-in rule is a phone ending in `99` |
+| Quantity limited | Sari asks for 4 Reguler. She already holds 3 |
+| Confirming | Sari, `SRK-1007` |
+| Code hidden, too early | Sari's Konser Utara ticket |
+| Own listing, no code | `SRK-1006` |
+| Already used | Pameran Lama, `SRK-6001` |
+
+`POST /api/sim/reset` rebuilds that catalog when `SIM_ALLOW_RESET` is not `false`. It does not delete the `site` row and does not clear the ledger.
+
+## Sale loop
+
+Each case is one assertion. Error text is English on client routes and on admin routes.
+
+### Sign in
+
+| Case | Expect |
+| --- | --- |
+| Email and the right password | 200, `Set-Cookie` for the session, `HttpOnly`, `SameSite=Lax`. The body has `person` and no hash |
+| Wrong password | 401 `Email atau kata sandi salah.` The message does not say which field was wrong |
+| Password shorter than 8 or longer than 80 | 400 |
+| Register while one-time codes are off | Session immediately. Name, email, phone, and password are stored |
+| Register while one-time codes are on | Email code, then phone code. Each code works once, expires in 5 minutes, and locks after 5 failures |
+| Twilio empty | The code is in the API log and `DATA_DIR/otp-outbox.log`. It is not in the JSON |
+| Google id or secret empty | `/login?error=google` |
+| `next` is `//evil` or contains `:` or `\` | The browser stays on `/events` |
+| Logout while impersonating | Both sessions are deleted. Both cookies are cleared |
+
+### Permission
+
+| Case | Expect |
+| --- | --- |
+| No cookie on a buyer route | 401 `Sign in first.` |
+| Buyer opens an organizer write | 403 `You do not have permission.` |
+| Door account calls publish | 403 |
+| Organizer calls scan | 403 |
+| Account with only `tickets.buy` opens `/admin` | Sent home |
+| Account with an admin-surface permission opens `/admin` | The admin shell. The client header is absent |
+| `/api/me` | `permissions` is `{ key, surface }[]`. The header links follow `surface`, not the role key |
+| Client page after leaving admin | `html` has no `dark` class. Background white, text black, font Arial. Copy is English |
+
+### Publish
+
+| Case | Expect |
+| --- | --- |
+| Draft saved | No mint. Public event list does not show it |
+| Publish a class of 100 | 100 mints, supply 1, decimals 0, mint authority revoked, token account frozen |
+| Publish again | Issued count stays 100 |
+| Resale on and cap missing, or cap under 100 | Publish refused |
+| Sale close not after sale open, or door time after event end | Publish refused |
+| After publish, raise quantity or face price or the cap | Refused |
+| After publish, lower the cap | Accepted. A later listing uses the new cap |
+| After publish, turn resale off, then on again | The second change is refused |
+| Someone else's event | The organizer payload is refused |
+
+### Screen and pay
+
+| Case | Expect |
+| --- | --- |
+| No identity | 403 `code: "identity"`. No hold |
+| Over stock or over the personal cap | `limit`. Checkout does not open for the extra quantity |
+| Phone ending in `99`, step-up not passed | `step-up`. A hold is refused until it passes |
+| Step-up fail | No charge, no ticket |
+| Allow | Hold of 10 minutes. Those tickets are `Held` |
+| Two buyers, one ticket left | One hold succeeds. The other is told it is gone |
+| Cancel or timeout of a primary hold | Tickets return to `Issued` |
+| `{ "result": "success" }` | One payment row. The mint moves to the buyer's program-derived account. State `Owned` |
+| `{ "result": "fail" }` | No ownership change |
+| `{ "result": "confirming" }` | Wallet shows confirming. Retry does not create a second payment |
+| Same hold and same buyer paid twice | Still one owner |
+| A second payer for a ticket already owned | The instruction fails. That payment is refunded. No second mint |
+| Prepare payment then a signed transfer | The signature moves lamports of the hold amount to the treasury. The NFT moves only in the program instruction after that. The mint is not in the browser wallet |
+| `signAndSendTransaction` | Not used |
+| Low-risk purchase screens | No seed phrase, no gas line, no request to sign the NFT |
+
+### Resale
+
+| Case | Expect |
+| --- | --- |
+| Price at the cap | Listing stored. Door code hidden |
+| Price one rupiah over the cap | Refused in the API and in the program. State stays `Owned` |
+| Seller buys their own listing | Refused |
+| Resale buyer pays | Same mint, same ticket number, new holder. Seller has no live code |
+| Resale payment fails | Ticket returns to `Listed` |
+| Cancel while not held | `Owned`. A code appears again only inside the door window |
+| Direct token transfer of a sold ticket | Fails. Holder unchanged. Account still frozen |
+
+### Door
+
+| Case | Expect |
+| --- | --- |
+| Before door time | No payload |
+| Inside the window, state `Owned` | Payload `SRK.[ticket-number].[slice]` and a 6-digit fallback for that slice |
+| Listed or held | No code |
+| First scan of a live code on the selected event | `admit`, holder name, class, state `Redeemed`. The word on the client screen is `Admit` |
+| Same code again | `already_used` |
+| Previous slice | `expired` |
+| Code for another event | `wrong_event` |
+| Outside the window, or unknown | `not_valid` |
+| Buyer calls scan | 403 |
+| Organizer overview | Counts and the risk sentence. No phone number and no biometric |
+
+### Admin
+
+| Case | Expect |
+| --- | --- |
+| Users `q` | Matches name, email, or phone. `q` of `%` does not return every row |
+| Users `role=buyer,door` | An account with either role. An unknown key is 400 `Unknown role.` More than 20 keys is 400 |
+| `pageSize` other than 10, 50, 100 | 400 |
+| `page` below 1 | 400 |
+| Offset above 1,000,000 | 400 `Page is too large.` |
+| Page past the end | Empty list, real `total` |
+| Create user without a password | 400 |
+| Edit with a blank password | The old hash remains |
+| Delete the last admin, or remove the admin role from them | Refused |
+| Delete a user who still has a ticket, hold, or event | Refused |
+| Delete the `admin` role, or a role that is still assigned | Refused |
+| Role with no permission | Refused |
+| Permission outside the known set | 400 |
+| The same permission key | Always the same `surface` |
+| Settings save | The `site` row changes. `GET /api/settings/public` has no Google secret and no Twilio secret |
+| Events list | One page. `q` matches name or venue. `status` is empty, `draft`, or `published` |
+| Category list | One page of `classes` rows. `q` matches the category name. `event` is empty or one event id |
+| Ticket list | One page. `q` matches the ticket number. `state` is empty or one of `issued`, `held`, `owned`, `listed`, `redeemed` |
+| Edit a published category | Name can change. Quantity, face price, and a higher cap are refused. Resale can turn off and cannot turn back on |
+| Add or delete a category | Only while that event is still a draft, and only when the category has no tickets |
+| Ticket row | Read only. Sale and the door change `state` |
+| Impersonate | Session becomes the target. `impersonator` keeps the admin session. JSON has no token |
+| Impersonate again while that cookie is set | The actor stays the original admin. No nested session |
+| Stop | Admin session restored. Temporary session deleted. Client button is `Back to admin`. Admin button is `Stop impersonating` |
+| Admin list | 600 per 10 minutes, then English `Too many attempts. Try again shortly.` |
+| Admin write, including impersonate | 30 per 10 minutes |
+| Icons | Theme, create, edit, delete, save, cancel, back, impersonate, sidebar, previous, next, and badges only. Filters and column titles are text. The name is text. Role names are text badges |
+| Dialog in dark and in light | The portaled dialog uses the same mode as the shell |
+
+### Guards
+
+| Case | Expect |
+| --- | --- |
+| Body over 20,000 bytes, or not a JSON object | Treated as `{}`, then field validation fails |
+| Response headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, camera only for this origin. No `X-Powered-By` |
+| Login 11 times in 10 minutes from one address | 429 and `Retry-After: 60` |
+| `REDIS_URL` empty, one API | The memory limiter counts. A restart clears it |
+| Two APIs, `REDIS_URL` set | The 11th login is refused even if it hits the other process |
+| Redis stopped | A new counted call fails closed. A ticket is not redeemed and a session row is not deleted |
+| `CHAIN_MODE` other than `memory` | The process exits |
+| Public settings | Title, description, `otpEnabled`, `googleEnabled` only |
+
+## Browser pass
+
+Do these in the running site after the API cases, on a wide window and on a narrow one.
+
+1. Sign in as `user@user.com`. The header shows `Events` and `Wallet`. It does not show `Organizer` or `Door`.
+2. Open the Konser Utara ticket that is before door time. No QR.
+3. Open a sold-out event. No primary buy. A listing under the cap is still shown.
+4. Sign in as `organizer@admin.com`. Create a draft, publish, and confirm a second publish does not add tickets.
+5. Sign in as `door@admin.com`. Scan `SRK-6001`. The result is already used, and the name is readable without a second click.
+6. Sign in as `admin@admin.com`. Users load a page of 10. Select two roles. The list matches either role. Open the edit dialog in dark, then in light. The dialog follows. Filters have no icons.
+7. Impersonate the organizer. The client header shows `Back to admin`. Stop returns to `/admin` as the admin.
+8. Open `/events` after that. The page is English. `html` is not `dark`.
+
+## Deploy smoke
+
+After `docker compose up -d --build`:
+
+| Check | Expect |
+| --- | --- |
+| The published port | The site answers. Port 8080 is not published |
+| `GET /api/events` through the site | 200 from the API on the Docker network |
+| MySQL and Redis | Not published on a public server |
+| `SIM_ALLOW_RESET` | `false`. Reset is absent |
+| Restart the web container | Ticket rows are unchanged |
+| Restart the API | The in-process ledger is new. Existing minted seats are not minted again. MySQL sessions remain until they expire |
+
+## Not in this release
+
+Royalty, face match at the door, appeals, refunds, seat maps, and waitlists have no passing test yet. A test that needs them waits until that feature leaves the later list in [features](features.md).

@@ -1,0 +1,83 @@
+# Client UI
+
+This is the screen contract for the client layout. Routes are in [routes](routes.md). The admin layout is [ui-admin](ui-admin.md) and does not apply here. Request checks are in [guards](guards.md).
+
+The site has two layouts. This one is `(client)`. Buyer, organizer, and door pages live here. Role names do not get folders. A link appears when the account has that permission and the permission's `surface` is `client`.
+
+## What it uses
+
+The client shell is plain page CSS, not shadcn.
+
+| Piece | What it is for |
+| --- | --- |
+| Next.js route group `(client)` | Home, events, login, register, verify phone, identity, step-up, checkout, wallet, organizer, and door. One layout wraps them in `SiteShell` |
+| `.site` | Unlayered CSS. White background, black text, Arial. It beats layered Tailwind, so admin utilities do not restyle these pages |
+| `web/src/components/header.tsx` | The top bar. The title comes from public settings |
+| `api()` in `web/src/lib/api-client.ts` | `credentials: "include"`, `cache: "no-store"`. A failure without an `error` field shows `Request failed.` A server or proxy failure shows `The server is unavailable. Try again.` |
+| `safeNext` | Keeps `next` on this site. See [guards](guards.md) |
+
+There is no dark mode, no sidebar, and no icon set for filters or columns. Visible copy, including alerts, is English. The impersonation return is the text button `Back to admin`. The door admit word is `Admit`.
+
+## Header
+
+Always: the site title and `Events`.
+
+| Permission | Surface | Link |
+| --- | --- | --- |
+| `tickets.buy` | client | `Wallet` |
+| `events.manage` | client | `Organizer` |
+| `door.scan` | client | `Door` |
+| any permission | admin | `Admin`, which opens the other layout |
+
+Signed out: `Login`. Signed in: `Logout`. While `impersonating` is true, `Back to admin` calls `POST /api/admin/impersonate/stop` and opens `/admin`.
+
+A page the account cannot use sends them home. A missing session sends them to `/login?next=` with a `safeNext` path.
+
+## Pages
+
+| Route | Must show |
+| --- | --- |
+| `/` | Tagline and a link to events |
+| `/events` | Name, date, venue, lowest face price, sold-out or sale state |
+| `/events/[eventId]` | Schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
+| `/login` | Email and password. Google only when public settings say it is configured. A one-time code only while that switch is on |
+| `/register` | Name, email, phone, password. Codes only while the switch is on |
+| `/verify-phone` | Phone and phone code, for a registration that is still pending |
+| `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
+| `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
+| `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes |
+| `/wallet` | Upcoming and past. A confirming ticket has no second pay button |
+| `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. QR and fallback only inside the door window. Sell when the class allows it and the state is owned |
+| `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
+| `/organizer` | That account's events and create |
+| `/organizer/events/new` | Draft fields and a rupiah cap preview |
+| `/organizer/events/[eventId]/edit` | Draft, or after publish only description, artwork, turning resale off, and a tighter cap |
+| `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
+| `/door` | Pick an event |
+| `/door/[eventId]` | Camera or manual code entry, and a full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. The camera reads the ticket QR on this device and sends only the decoded text |
+
+Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah. A local-ledger signature, when that path is used, signs the transfer of the hold amount. It does not sign the NFT move, and the mint is not placed in the browser wallet. The test body `{ "result": "success" \| "fail" \| "confirming" }` remains for the API.
+
+The mint address sits in a disclosure on the ticket. Its proof link reads the local ledger at `http://127.0.0.1:8080/rpc`.
+
+## States
+
+| State | What the person sees |
+| --- | --- |
+| Sold out | No primary buy. Listings remain if any exist |
+| Sale not open | The opening time. No checkout |
+| Sale ended | Closed. A listing can still be bought until the event ends if the ticket is not redeemed |
+| Over the personal cap | How many they hold and the limit |
+| Step-up | A check, not an accusation |
+| Quantity limited | The new quantity, and a way to accept or leave |
+| Payment failed | Nothing was assigned. They can retry |
+| Confirming | Paid, ownership write still finishing |
+| Code not yet available | The door time. No QR |
+| Listed by me | Asking price, cancel, no QR |
+| Admit or reject | One door result, then the name and class on admit |
+
+## Forms
+
+The API is the validator. The page shows the returned `error` and does not invent a tighter or looser limit. Required fields are the ones in [guards](guards.md). A 401 redirects to login. `code: "identity"` redirects to identity. A 403 that is not that code redirects home.
+
+Empty, loading, and failure each have a specific line. The page does not use a spinner in place of the reason.

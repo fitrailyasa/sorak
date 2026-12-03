@@ -1,0 +1,75 @@
+# Deployment
+
+How a sorak ticket sale is run. The program rules are in [contracts](contracts.md). Request limits are in [guards](guards.md). Tables are in [data](data.md).
+
+Four processes serve a sale. The ticket record is not a fifth service.
+
+| Process | Image | What it keeps |
+| --- | --- | --- |
+| Web | `web/Dockerfile`, Node 22 | The Next.js site. The only port published to the host, `${PORT:-3000}` |
+| API | `server/Dockerfile`, Rust build then Debian slim | Axum on 8080 inside the network. It is not published to the host |
+| MySQL 8 | `mysql:8` | Accounts, sessions, events, tickets, holds, payments, settings, permissions. This is the source of truth |
+| Redis 7 | `redis:7-alpine` | Shared rate-limit counters. Not sessions, not tickets, not one-time codes |
+
+The ticket program runs inside the API process. `CHAIN_MODE=memory` is the only mode. There is no validator container and no `cargo-build-sbf` step on the server. The API image build copies `contracts/` because `sorak-server` links that crate.
+
+## What each store is for
+
+MySQL holds anything that must survive a restart: people, password hashes, sessions, the site row, events, classes, tickets, holds, payments, history, and purchase attempts. The session cookie points at a row here. Flushing Redis does not log anyone out and does not move a ticket.
+
+Redis holds the limiter keys from [guards](guards.md), with a TTL equal to that bucket's window. Two API processes then share one count. A laptop, and any compose that runs a single API, may leave `REDIS_URL` empty. The process then uses the in-memory limiter, and the count dies when that process stops. A server that runs more than one API must set `REDIS_URL`. Redis is not a cache of ticket ownership and is not a place to put a plaintext one-time code.
+
+The ledger inside the API is new on every process start. `POST /api/sim/reset` does not clear it, so the same seats are not minted twice. Reset is off unless `SIM_ALLOW_RESET` is not `false`. The compose default is `false`.
+
+## Compose
+
+The compose file starts MySQL, Redis, the API, and the web site. `REDIS_URL` is set inside that network. A laptop run leaves `REDIS_URL` empty and keeps the limiter in memory.
+
+From the repository root:
+
+```
+docker compose up -d --build
+```
+
+The site is `http://<host>:${PORT:-3000}`. The web container calls the API at `http://api:8080`. Buyers do not open port 8080.
+
+Services and the order they wait:
+
+1. `mysql`, database `sorak`, volume `mysql-data`.
+2. `redis`, no host port, volume `redis-data`.
+3. `api`, depends on `mysql` and `redis`, volume `api-data` mounted at `/data`.
+4. `web`, depends on `mysql` and `api`, publishes `${PORT:-3000}:3000`.
+
+The API runs as the system user `sorak` (uid 1001). The site runs as `nextjs` (uid 1001). Both images drop root after the build.
+
+On a public server, do not publish MySQL `3306` or Redis `6379`. The compose file used for that server binds those ports to the Docker network only. The root password `sorak` in the sample compose is for a private machine. A public server sets its own `MYSQL_ROOT_PASSWORD` and the matching `DATABASE_URL`.
+
+The web healthcheck fetches `http://127.0.0.1:3000/api/events` and expects a success status.
+
+## Environment
+
+Process settings only. Site title, description, Google, and Twilio are the MySQL `site` row, edited in the admin settings page.
+
+| Name | Where | Meaning |
+| --- | --- | --- |
+| `HOST` | API | Bind address. `0.0.0.0` in the container |
+| `PORT` | API, and the host map for web | API listens on 8080. The host map for the site defaults to 3000 |
+| `DATABASE_URL` | API | `mysql://root:sorak@mysql:3306/sorak` on the compose network |
+| `REDIS_URL` | API | `redis://redis:6379` when more than one API runs. Empty uses the in-memory limiter |
+| `DATA_DIR` | API | `/data` in the container. One-time codes are appended to `otp-outbox.log` here when Twilio is empty |
+| `SESSION_COOKIE` | API | Default `session` |
+| `CHAIN_MODE` | API | `memory`. Any other value exits |
+| `SIM_ALLOW_RESET` | API | `false` on a server |
+| `API_URL` | Web | `http://api:8080` in compose. `http://127.0.0.1:8080` when Next runs on the host |
+
+Removed and not read: `SITE_NAME`, `SITE_TAGLINE`, `SITE_INTRO`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN`, `ORGANIZER_PHONES`, `DOOR_PHONES`.
+
+## One machine, without compose
+
+Start MySQL, then the API from `server/` with `cargo run`, then `npm run dev` from `web/`. The web app proxies `/api` to `API_URL`. Start the API before the site. `REDIS_URL` stays empty. The default database URL is `mysql://root@127.0.0.1:3306/sorak`.
+
+An empty database is filled with the demo events, those tickets are minted on the in-process ledger, and four logins are inserted if the email is missing. Each password is `password`: `admin@admin.com`, `organizer@admin.com`, `door@admin.com`, `user@user.com`. Existing rows are not overwritten.
+
+## What a sale needs up
+
+The door scan and an already issued code stay available when the public catalog is slow. MySQL and the API are the pair that must answer a scan. Redis being down fails the limiter closed for a new attempt. It does not admit a second scan and it does not mark a ticket redeemed. The web container can be restarted without changing ticket state.
