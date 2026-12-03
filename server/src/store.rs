@@ -1314,10 +1314,10 @@ impl Store {
 
     pub fn scan(&self, session: &str, event_id: &str, body: &Value) -> ApiResult<Value> {
         let chain = self.ledger.clone();
-        self.scan_with(session, event_id, body, chain.as_deref())
+        self.scan_with(session, event_id, body, chain)
     }
 
-    fn scan_with(&self, session: &str, event_id: &str, body: &Value, chain: Option<&sorak::svm::Ledger>) -> ApiResult<Value> {
+    fn scan_with(&self, session: &str, event_id: &str, body: &Value, chain: Option<std::sync::Arc<sorak::svm::Ledger>>) -> ApiResult<Value> {
         valid_id(event_id)?;
         self.with(|conn| {
             require_door(conn, session)?;
@@ -1358,13 +1358,14 @@ impl Store {
             let tx = conn.unchecked_transaction().map_err(db_err)?;
             let mut chain_ticket = to_chain(&ticket)?;
             state::redeem(&mut chain_ticket, now / 1000).map_err(chain::map_rule)?;
-            if let Some(ledger) = chain {
-                ledger.redeem(ticket_key(&ticket)).map_err(chain_err)?;
-            }
             tx.execute("UPDATE tickets SET state = 'redeemed' WHERE id = ?1", params![ticket.id]).map_err(db_err)?;
             add_history(&tx, &ticket.id, "redeemed", "Admitted at the door.")?;
             tx.commit().map_err(db_err)?;
             let name = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten();
+            if let Some(ledger) = chain {
+                let saved = ticket.clone();
+                std::thread::Builder::new().name("sorak-redeem".into()).spawn(move || record_entry(&ledger, &saved)).ok();
+            }
             Ok(scan_json("admit", name.as_deref(), Some(&class.name), Some(&ticket.ticket_number)))
         })
     }
@@ -2228,6 +2229,17 @@ fn history_of(conn: &Connection, ticket_id: &str) -> ApiResult<Vec<Value>> {
 fn add_history(conn: &Connection, ticket_id: &str, kind: &str, summary: &str) -> ApiResult<()> {
     conn.execute("INSERT INTO history (id, ticket_id, type, time, summary) VALUES (?1,?2,?3,?4,?5)", params![Uuid::new_v4().to_string(), ticket_id, kind, now_stamp(), summary]).map_err(db_err)?;
     Ok(())
+}
+
+fn record_entry(ledger: &sorak::svm::Ledger, ticket: &TicketRow) {
+    let key = ticket_key(ticket);
+    if ledger.redeem(key).is_ok() {
+        return;
+    }
+    let _ = catch_up(ledger, ticket);
+    if let Err(error) = ledger.redeem(key) {
+        eprintln!("ledger redeem: {error}");
+    }
 }
 
 fn scan_json(result: &str, holder: Option<&str>, class_name: Option<&str>, number: Option<&str>) -> Value {

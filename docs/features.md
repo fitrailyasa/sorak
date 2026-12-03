@@ -50,7 +50,7 @@ Notes: a price above the cap is refused in the form and again in the program. Th
 
 Staff admit the holder once. A photograph of an older code does not enter.
 
-Uses: the holder page inside the check-in window (door time until event end), `GET /api/wallet/tickets/{id}/code`, and `POST /api/door/events/{eventId}/scans`. The payload is `SRK.[ticket-number].[time-slice]`. It rotates every 30 seconds. The door reads it with the camera, and staff can paste that same current payload. A bare number is not a code. Door staff, or an admin with the catalog, can open the doors immediately with `POST /api/door/events/{eventId}/open` so a check does not wait for the scheduled door time. `door.scan` is the permission for the scanner.
+Uses: the holder page inside the check-in window (door time until event end), `GET /api/wallet/tickets/{id}/code`, and `POST /api/door/events/{eventId}/scans`. The payload is `SRK.[ticket-number].[time-slice]`. It rotates every 30 seconds. The door reads it with the camera only. Door staff, or an admin with the catalog, can open the doors immediately with `POST /api/door/events/{eventId}/open` so a check does not wait for the scheduled door time. `door.scan` is the permission for the scanner.
 
 Notes: the code exists only for the owner, state `Owned`, inside the window. Results are `admit`, `already_used`, `expired`, `wrong_event`, and `not_valid`. The admit word on the client screen is "Admit". Admit shows the display name and the class, then sets `Redeemed` on the ticket account. The NFT stays where it is. It is not burned. A second scan does not admit. Staff do not see a risk score. WF-7.
 

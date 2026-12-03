@@ -211,7 +211,7 @@ Do these in the running site after the API cases, on a wide window and on a narr
 3. Open a sold-out event. No primary buy. A listing under the cap is still shown.
 4. Sign in as `organizer@admin.com`. Create a draft, publish, and confirm a second publish does not add tickets.
 5. Sign in as `admin@admin.com` or `door@admin.com`. On Konser Utara, choose `Open doors now`. Reload the buyer's ticket. The QR and the current code are shown.
-6. As `door@admin.com`, paste that code on the Konser Utara scanner. The result is `Admit`, and the name is readable without a second click. Paste it again. The result is `Already used`.
+6. As `door@admin.com`, point the Konser Utara scanner at that QR. The result is `Admit`, and the name is readable without a second click. Scan it again. The result is `Already used`.
 7. Sign in as `admin@admin.com`. Users load a page of 10. Select two roles. The list matches either role. Open the edit dialog in dark, then in light. The dialog follows. Filters have no icons.
 8. Impersonate the organizer. The client header shows `Back to admin`. Stop returns to `/admin` as the admin.
 9. Open `/events` after that. The page is English. `html` is not `dark`.

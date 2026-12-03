@@ -20,7 +20,6 @@ export default function ScannerPage() {
   const [name, setName] = useState("");
   const [doorTime, setDoorTime] = useState("");
   const [ended, setEnded] = useState(false);
-  const [manual, setManual] = useState("");
   const [result, setResult] = useState<ScanResponse | null>(null);
   const [error, setError] = useState("");
   const [allowed, setAllowed] = useState(false);
@@ -85,29 +84,7 @@ export default function ScannerPage() {
   return (
     <div className="stack">
       <h1>Scanner{name ? `: ${name}` : ""}</h1>
-      <p>This event is selected. Point the camera at the ticket QR, or paste the current code.</p>
-      {waiting && !ended ? (
-        <div className="stack">
-          <p>Doors are not open yet. The ticket has no QR until they are.</p>
-          <button type="button" onClick={() => void openDoors()} disabled={opening}>
-            Open doors now
-          </button>
-        </div>
-      ) : null}
-      <CodeCamera onCode={(value) => void scan(value)} />
-      <form
-        className="row"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void scan(manual);
-        }}
-      >
-        <label>
-          Current code
-          <input value={manual} maxLength={80} onChange={(event) => setManual(event.target.value)} />
-        </label>
-        <button type="submit">Check</button>
-      </form>
+      <p>This event is selected. Point the camera at the ticket QR.</p>
       {error ? <p className="banner">{error}</p> : null}
       {result ? (
         <div className="stack">
@@ -119,6 +96,15 @@ export default function ScannerPage() {
           ) : null}
         </div>
       ) : null}
+      {waiting && !ended ? (
+        <div className="stack">
+          <p>Doors are not open yet. The ticket has no QR until they are.</p>
+          <button type="button" onClick={() => void openDoors()} disabled={opening}>
+            Open doors now
+          </button>
+        </div>
+      ) : null}
+      <CodeCamera onCode={(value) => void scan(value)} />
     </div>
   );
 }

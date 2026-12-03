@@ -270,7 +270,7 @@ A hold is refused when that account has not passed a required step-up, so the st
 | POST | `/api/tickets/[ticketId]/listing` | `{ "price" }` | A price above the cap is refused here too |
 | DELETE | `/api/tickets/[ticketId]/listing` | - | Cancel a listing that checkout does not already hold |
 
-The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. A bare number is not accepted. The ticket page also shows that payload so staff can paste it. Door staff or an admin can open the doors immediately with `POST /api/door/events/[eventId]/open`.
+The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. The door has no typed field. Door staff or an admin can open the doors immediately with `POST /api/door/events/[eventId]/open`.
 
 A listing priced above the class cap that is in force is not shown and cannot be bought. A cap that has already been lowered is the one that applies.
 
