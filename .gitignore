@@ -1,0 +1,7 @@
+/target
+server/target
+contracts/target
+server/data
+server/.env
+**/*.sqlite
+**/*.sqlite-*
