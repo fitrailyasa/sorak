@@ -1,0 +1,230 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+import { inRange, textLen } from "@/lib/checks";
+import { idr, maxResale } from "@/lib/format";
+import type { ClassInput, EventInput, TicketClass } from "@/lib/types";
+
+const emptyClass = (): ClassInput => ({
+  name: "Regular",
+  quantity: 10,
+  facePrice: 500000,
+  perPersonLimit: 4,
+  resaleAllowed: true,
+  capPercent: 110,
+});
+
+export function EventForm({
+  initial,
+  published,
+  onSubmit,
+}: {
+  initial?: EventInput & { classes: (ClassInput & { id?: string })[] };
+  published?: boolean;
+  onSubmit: (body: EventInput & { classes: (ClassInput & { id?: string })[] }, publish: boolean) => Promise<void>;
+}) {
+  const [name, setName] = useState(initial?.name ?? "Sample event");
+  const [description, setDescription] = useState(initial?.description ?? "A draft for a trial.");
+  const [venue, setVenue] = useState(initial?.venue ?? "Hall");
+  const [start, setStart] = useState(initial?.start ?? "");
+  const [end, setEnd] = useState(initial?.end ?? "");
+  const [doorTime, setDoorTime] = useState(initial?.doorTime ?? "");
+  const [artwork, setArtwork] = useState(initial?.artwork ?? "");
+  const [saleOpen, setSaleOpen] = useState(initial?.saleOpen ?? "");
+  const [saleClose, setSaleClose] = useState(initial?.saleClose ?? "");
+  const [classes, setClasses] = useState<(ClassInput & { id?: string })[]>(initial?.classes?.length ? initial.classes : [emptyClass()]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const classOk = classes.length >= 1 && classes.length <= 8 && classes.every((item) => textLen(item.name, 1, 80) && inRange(item.quantity, 1, 5000) && inRange(item.facePrice, 1, 100_000_000) && inRange(item.perPersonLimit, 1, 20) && (!item.resaleAllowed || inRange(item.capPercent ?? 0, 100, 1000)));
+  const ready = textLen(name, 1, 120) && textLen(venue, 1, 160) && description.trim().length <= 2000 && artwork.trim().length <= 200 && classOk;
+
+  const defaults = useMemo(() => {
+    const now = new Date();
+    const local = (hours: number) => {
+      const date = new Date(now.getTime() + hours * 60 * 60 * 1000);
+      const pad = (value: number) => String(value).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+    return { start: local(48), end: local(51), doorTime: local(47), saleOpen: local(-1), saleClose: local(36) };
+  }, []);
+
+  function updateClass(index: number, patch: Partial<ClassInput>) {
+    setClasses((current) => current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)));
+  }
+
+  async function submit(publish: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      await onSubmit(
+        {
+          name,
+          description,
+          venue,
+          start: start || defaults.start,
+          end: end || defaults.end,
+          doorTime: doorTime || defaults.doorTime,
+          artwork,
+          saleOpen: saleOpen || defaults.saleOpen,
+          saleClose: saleClose || defaults.saleClose,
+          classes: classes.map((item) => ({
+            ...item,
+            capPercent: item.resaleAllowed ? item.capPercent : null,
+          })),
+        },
+        publish,
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not save.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit(false);
+      }}
+    >
+      <label>
+        Name
+        <input value={name} onChange={(event) => setName(event.target.value)} disabled={published} maxLength={120} />
+      </label>
+      <label>
+        Description
+        <textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} />
+      </label>
+      <label>
+        Venue
+        <input value={venue} onChange={(event) => setVenue(event.target.value)} disabled={published} maxLength={160} />
+      </label>
+      <label>
+        Start
+        <input type="datetime-local" value={start || defaults.start} onChange={(event) => setStart(event.target.value)} disabled={published} />
+      </label>
+      <label>
+        End
+        <input type="datetime-local" value={end || defaults.end} onChange={(event) => setEnd(event.target.value)} disabled={published} />
+      </label>
+      <label>
+        Door time
+        <input type="datetime-local" value={doorTime || defaults.doorTime} onChange={(event) => setDoorTime(event.target.value)} disabled={published} />
+      </label>
+      <label>
+        Artwork (text, no theme yet)
+        <input value={artwork} onChange={(event) => setArtwork(event.target.value)} maxLength={200} />
+      </label>
+      <label>
+        Sale opens
+        <input type="datetime-local" value={saleOpen || defaults.saleOpen} onChange={(event) => setSaleOpen(event.target.value)} disabled={published} />
+      </label>
+      <label>
+        Sale closes
+        <input type="datetime-local" value={saleClose || defaults.saleClose} onChange={(event) => setSaleClose(event.target.value)} disabled={published} />
+      </label>
+      {classes.map((ticketClass, index) => {
+        const ceiling = ticketClass.resaleAllowed && ticketClass.capPercent ? maxResale(ticketClass.facePrice, ticketClass.capPercent) : null;
+        return (
+          <fieldset key={ticketClass.id ?? index} className="card">
+            <legend>Category {index + 1}</legend>
+            <label>
+              Category name
+              <input value={ticketClass.name} onChange={(event) => updateClass(index, { name: event.target.value })} disabled={published} maxLength={80} />
+            </label>
+            <label>
+              Quantity
+              <input type="number" min={1} max={5000} value={ticketClass.quantity} onChange={(event) => updateClass(index, { quantity: Number(event.target.value) })} disabled={published} />
+            </label>
+            <label>
+              Face price (Rp)
+              <input type="number" min={1} max={100000000} value={ticketClass.facePrice} onChange={(event) => updateClass(index, { facePrice: Number(event.target.value) })} disabled={published} />
+            </label>
+            <label>
+              Per-person limit
+              <input type="number" min={1} max={20} value={ticketClass.perPersonLimit} onChange={(event) => updateClass(index, { perPersonLimit: Number(event.target.value) })} disabled={published} />
+            </label>
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={ticketClass.resaleAllowed}
+                onChange={(event) => updateClass(index, { resaleAllowed: event.target.checked })}
+                disabled={published && !ticketClass.resaleAllowed}
+              />
+              Resale allowed
+            </label>
+            {ticketClass.resaleAllowed ? (
+              <label>
+                Cap (% of face price)
+                <input type="number" min={100} max={1000} value={ticketClass.capPercent ?? 110} onChange={(event) => updateClass(index, { capPercent: Number(event.target.value) })} />
+              </label>
+            ) : null}
+            <p>
+              Preview: face price {idr(ticketClass.facePrice)}
+              {ceiling !== null ? `, cap ${ticketClass.capPercent}%, maximum resale ${idr(ceiling)}.` : ". Resale is off."}
+            </p>
+          </fieldset>
+        );
+      })}
+      {published ? null : (
+        <button type="button" onClick={() => setClasses((current) => [...current, emptyClass()])}>
+          Add category
+        </button>
+      )}
+      {error ? <p className="banner">{error}</p> : null}
+      <div className="row">
+        <button type="submit" disabled={busy || !ready}>
+          {published ? "Save changes" : "Save draft"}
+        </button>
+        {published ? null : (
+          <button type="button" disabled={busy || !ready} onClick={() => void submit(true)}>
+            Publish
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+export function formValuesFromEvent(event: {
+  name: string;
+  description: string;
+  venue: string;
+  start: string;
+  end: string;
+  doorTime: string;
+  artwork: string;
+  saleOpen: string;
+  saleClose: string;
+  classes: TicketClass[];
+}): EventInput & { classes: (ClassInput & { id?: string })[] } {
+  const local = (iso: string) => {
+    const date = new Date(iso);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+  return {
+    name: event.name,
+    description: event.description,
+    venue: event.venue,
+    start: local(event.start),
+    end: local(event.end),
+    doorTime: local(event.doorTime),
+    artwork: event.artwork,
+    saleOpen: local(event.saleOpen),
+    saleClose: local(event.saleClose),
+    classes: event.classes.map((item) => ({
+      id: item.id,
+      name: item.name,
+      quantity: item.quantity,
+      facePrice: item.facePrice,
+      perPersonLimit: item.perPersonLimit,
+      resaleAllowed: item.resaleAllowed,
+      capPercent: item.capPercent,
+    })),
+  };
+}
