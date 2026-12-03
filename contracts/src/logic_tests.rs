@@ -140,6 +140,18 @@ fn configure_rejects_a_cap_under_face() {
 }
 
 #[test]
+fn a_seller_cannot_hold_their_own_listing() {
+    let mut ticket = blank_ticket();
+    let seller = Pubkey::new_unique();
+    ticket.state = OWNED;
+    ticket.holder = seller;
+    ticket.primary_done = true;
+    list_ticket(&mut ticket, seller, 100, 100, true, 100, 1).unwrap();
+    assert_eq!(hold_resale(&mut ticket, seller, [5; 16]), Err(Rule::BadState));
+    assert_eq!(ticket.state, LISTED);
+}
+
+#[test]
 fn reads_the_stored_ticket_state() {
     use anchor_lang::AccountSerialize;
     let mut ticket = blank_ticket();

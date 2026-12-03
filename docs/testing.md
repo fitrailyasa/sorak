@@ -35,6 +35,19 @@ These exist in the tree. The catalog after them is the full set. A row that is n
 | `sale_resale_and_door_follow_the_ticket_rules` | `server` | Publish, pay, list, resale, admit, second scan |
 | `seeded_demo_matches_the_route_map` | `server` | The demo events and the route-map states. Reset clears the session |
 | `publish_mints_a_frozen_nft` | `server` | Publish mints a frozen token. A direct transfer does not change the holder |
+| `list_bounds_escape_wildcards_and_reject_a_huge_page` | `server` | `%` is escaped. Page size and a huge offset are refused |
+| `register_and_login_follow_the_password_rules` | `server` | A short password and a role other than buyer or organizer are refused. Login does not say which field was wrong. Public settings hide secrets |
+| `permissions_follow_the_surface` | `server` | A buyer or door account cannot publish. An organizer cannot scan. `/api/me` carries `surface` |
+| `publish_keeps_the_cap_and_the_owner` | `server` | A bad window or a missing cap is refused. The cap cannot rise and resale cannot turn back on. Another organizer cannot publish it |
+| `holds_resale_and_the_door_follow_each_refusal` | `server` | Identity, step-up, cancel, fail, confirming, a second payer, the seller's own listing, an old slice, and the wrong event |
+| `admin_lists_roles_settings_and_impersonation` | `server` | Admin search, roles, a fixed issued category, settings without a public secret, and stop impersonation |
+| `memory_limiter_counts_until_the_cap` | `server` | One process counts. The next call past the cap is refused |
+| `client_ip_uses_the_first_forwarded_address` | `server` | The limiter key uses the first forwarded address |
+| `midtrans_notice_checks_the_signature_and_the_amount` | `server` | A bad SHA-512 signature is refused. Pending is not paid |
+| `paymenku_notice_checks_the_hmac_and_the_clock` | `server` | A bad HMAC or a stale timestamp is refused |
+| `only_one_gateway_is_active_and_empty_keys_are_not_ready` | `server` | Crypto is not a gateway. Empty keys are not ready |
+| `numbered_placeholders_bind_in_order` | `server` | SQL placeholders stay numbered and bound in order |
+| `a_seller_cannot_hold_their_own_listing` | `contracts` | The seller cannot buy their own listing |
 
 ## Fixtures
 

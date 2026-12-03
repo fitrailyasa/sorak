@@ -61,3 +61,25 @@ pub fn client_ip(headers: &HeaderMap) -> String {
         .take(80)
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_limiter_counts_until_the_cap() {
+        let limiter = Limiter::new();
+        assert!(limiter.allow("login:local", 2, Duration::from_secs(60)));
+        assert!(limiter.allow("login:local", 2, Duration::from_secs(60)));
+        assert!(!limiter.allow("login:local", 2, Duration::from_secs(60)));
+        assert!(limiter.allow("login:other", 2, Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn client_ip_uses_the_first_forwarded_address() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.8, 10.0.0.1".parse().unwrap());
+        assert_eq!(client_ip(&headers), "203.0.113.8");
+        assert_eq!(client_ip(&HeaderMap::new()), "local");
+    }
+}

@@ -1837,6 +1837,8 @@ fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Led
     let buyer = person_key(&hold.person_id);
     let seed = person_seed(&hold.person_id);
     let hold_bytes = chain::hold_seed(&hold.id);
+    let ledger = chain.cloned();
+    let mut follow: Vec<Box<dyn FnOnce(&sorak::svm::Ledger) -> Result<(), String> + Send>> = Vec::new();
     for ticket_id in &hold.ticket_ids {
         let mut ticket = load_ticket(conn, ticket_id)?;
         let class = load_class(conn, &ticket.class_id)?;
@@ -1847,10 +1849,12 @@ fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Led
         if hold.kind == "resale" {
             let cap = class.cap_percent.unwrap_or(0) as u16;
             state::complete_resale(&mut chain_ticket, buyer, hold_bytes, destination, class.face_price as u64, class.resale_allowed, cap, now_ms() / 1000).map_err(chain::map_rule)?;
-            if let Some(ledger) = chain {
+            if ledger.is_some() {
+                let key = ticket_key(&ticket);
+                let class_key = load_class_key(&ticket.event_id, &ticket.class_id);
                 let mint = parse_key(&ticket.mint_address)?;
                 let source = parse_key(&ticket.token_account)?;
-                ledger.complete_resale(ticket_key(&ticket), load_class_key(&ticket.event_id, &ticket.class_id), seed, hold_bytes, mint, source).map_err(chain_err)?;
+                follow.push(Box::new(move |ledger| ledger.complete_resale(key, class_key, seed, hold_bytes, mint, source)));
             }
             let previous = ticket.holder_id.clone();
             ticket.holder_id = Some(hold.person_id.clone());
@@ -1867,10 +1871,11 @@ fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Led
             add_history(conn, &ticket.id, "resale", &format!("Bought from {seller}."))?;
         } else {
             state::complete_primary(&mut chain_ticket, buyer, hold_bytes, destination, now_ms() / 1000).map_err(chain::map_rule)?;
-            if let Some(ledger) = chain {
+            if ledger.is_some() {
+                let key = ticket_key(&ticket);
                 let mint = parse_key(&ticket.mint_address)?;
                 let escrow = parse_key(&ticket.escrow_address)?;
-                ledger.complete_primary(ticket_key(&ticket), seed, hold_bytes, mint, escrow).map_err(chain_err)?;
+                follow.push(Box::new(move |ledger| ledger.complete_primary(key, seed, hold_bytes, mint, escrow)));
             }
             ticket.holder_id = Some(hold.person_id.clone());
             ticket.state = "owned".into();
@@ -1885,6 +1890,17 @@ fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Led
         }
     }
     conn.execute("UPDATE holds SET status = 'paid' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+    if let Some(ledger) = ledger {
+        if !follow.is_empty() {
+            std::thread::Builder::new().name("sorak-settle".into()).spawn(move || {
+                for job in follow {
+                    if let Err(error) = job(&ledger) {
+                        eprintln!("ledger settle: {error}");
+                    }
+                }
+            }).ok();
+        }
+    }
     Ok(())
 }
 
@@ -2130,13 +2146,19 @@ fn ticket_view(conn: &Connection, ticket: &TicketRow) -> ApiResult<Value> {
     } else {
         "live"
     };
+    let slice = now / 30_000;
+    let code_payload = (code_state == "live").then(|| format!("SRK.{}.{}", ticket.ticket_number, slice));
+    let code_expires_at = (code_state == "live").then(|| {
+        DateTime::<Utc>::from_timestamp_millis((slice + 1) * 30_000).unwrap_or_else(Utc::now).to_rfc3339()
+    });
     Ok(json!({
         "id": ticket.id, "ticketNumber": ticket.ticket_number, "state": ticket.state, "confirming": confirming,
         "eventId": event.id, "eventName": event.name, "classId": class.id, "className": class.name,
         "facePrice": class.face_price, "holderName": holder_name, "listingPrice": ticket.listing_price,
         "maxResalePrice": if class.resale_allowed { max_price } else { None::<i64> }, "resaleAllowed": class.resale_allowed,
         "doorTime": event.door_time, "eventStart": event.start, "eventEnd": event.end,
-        "mintAddress": ticket.mint_address, "holdId": ticket.hold_id, "codeState": code_state
+        "mintAddress": ticket.mint_address, "holdId": ticket.hold_id, "codeState": code_state,
+        "codePayload": code_payload, "codeExpiresAt": code_expires_at
     }))
 }
 
@@ -3523,5 +3545,293 @@ mod tests {
             let value: String = conn.query_row("SELECT token_account FROM tickets", params![], |row| row.get(0)).map_err(db_err)?;
             Ok(value)
         }).expect("token account")
+    }
+
+    fn session_of(finish: AuthFinish) -> String {
+        match finish {
+            AuthFinish::Session(_, token) => token,
+            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("expected a session"),
+        }
+    }
+
+    fn register_as(store: &Store, name: &str, email: &str, phone: &str, role: &str) -> String {
+        session_of(store.register(&json!({
+            "displayName": name, "email": email, "phone": phone, "password": "password", "role": role
+        })).expect("register"))
+    }
+
+    fn event_body(name: &str, quantity: i64, limit: i64, door: &str, end: &str, sale_close: &str, resale: bool, cap: Option<i64>) -> Value {
+        let mut class = json!({
+            "name": "General", "quantity": quantity, "facePrice": 500_000, "perPersonLimit": limit, "resaleAllowed": resale
+        });
+        if let Some(cap) = cap {
+            class["capPercent"] = json!(cap);
+        }
+        json!({
+            "name": name, "description": "Tonight", "venue": "Field",
+            "start": "2027-01-02T10:00:00.000Z", "end": end, "doorTime": door, "artwork": "",
+            "saleOpen": "2026-11-01T00:00:00.000Z", "saleClose": sale_close, "classes": [class]
+        })
+    }
+
+    fn payment_rows(store: &Store, hold_id: &str) -> i64 {
+        store.with(|conn| {
+            let count: i64 = conn.query_row("SELECT COUNT(*) FROM payments WHERE hold_id = ?1", params![hold_id], |row| row.get(0)).map_err(db_err)?;
+            Ok(count)
+        }).expect("payments")
+    }
+
+    #[test]
+    fn list_bounds_escape_wildcards_and_reject_a_huge_page() {
+        assert_eq!(like_contains("%"), "%\\%%");
+        assert_eq!(like_contains("a_b"), "%a\\_b%");
+        assert_eq!(page_window(1, 10).unwrap(), (10, 0));
+        assert_eq!(page_window(100_001, 10).unwrap().1, 1_000_000);
+        assert_eq!(page_window(100_002, 10).unwrap_err().message, "Page is too large.");
+        assert_eq!(list_page("q", "0", "10").unwrap_err().message, "Page must be at least 1.");
+        assert_eq!(list_page("q", "1", "25").unwrap_err().message, "Page size must be 10, 50, or 100.");
+        assert!(catalog_status("draft").is_ok());
+        assert_eq!(catalog_status("hidden").unwrap_err().message, "Unknown status.");
+        assert_eq!(ticket_state_filter("owned").unwrap(), "owned");
+        assert_eq!(ticket_state_filter("lost").unwrap_err().message, "Unknown state.");
+    }
+
+    #[test]
+    fn register_and_login_follow_the_password_rules() {
+        let (store, _inbox, _guard) = store_at();
+        assert!(store.register(&json!({
+            "displayName": "Ayu", "email": "ayu@example.com", "phone": "081200000010", "password": "short", "role": "buyer"
+        })).is_err());
+        match store.register(&json!({
+            "displayName": "Ayu", "email": "ayu@example.com", "phone": "081200000010", "password": "password", "role": "admin"
+        })) {
+            Err(error) => assert_eq!(error.message, "Choose buyer or organizer."),
+            Ok(_) => panic!("admin is not a signup role"),
+        }
+        let finish = store.register(&json!({
+            "displayName": "Ayu", "email": "ayu@example.com", "phone": "081200000010", "password": "password", "role": "buyer"
+        })).unwrap();
+        let (body, session) = match finish {
+            AuthFinish::Session(body, token) => (body, token),
+            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("a code is off, so registration opens a session"),
+        };
+        assert!(!body.to_string().contains("password"));
+        assert!(body["person"]["roles"].as_array().unwrap().iter().any(|role| role == "admin"));
+        match store.login("ayu@example.com", "wrong-password") {
+            Err(error) => {
+                assert_eq!(error.status, StatusCode::UNAUTHORIZED);
+                assert_eq!(error.message, "Email or password is wrong.");
+            }
+            Ok(_) => panic!("the wrong password must be refused"),
+        }
+        assert!(store.login("ayu@example.com", "password").is_ok());
+        let public = store.public_settings().unwrap();
+        assert!(public.get("title").is_some());
+        assert!(public.get("clientSecret").is_none());
+        assert!(public.get("authToken").is_none());
+        store.logout(&session).unwrap();
+        assert!(store.wallet(&session).is_err());
+    }
+
+    #[test]
+    fn permissions_follow_the_surface() {
+        let (store, _inbox, _guard) = store_at();
+        let _admin = register_as(&store, "Admin", "admin-test@example.com", "081200000011", "buyer");
+        let organizer = register_as(&store, "Organizer", "org@example.com", "081200000012", "organizer");
+        let buyer = register_as(&store, "Buyer", "buyer@example.com", "081200000013", "buyer");
+        let door = login(&store, "081333333333");
+        assert_eq!(store.wallet("").unwrap_err().status, StatusCode::UNAUTHORIZED);
+        assert_eq!(store.publish(&buyer, "missing-event").unwrap_err().status, StatusCode::FORBIDDEN);
+        assert_eq!(store.publish(&door, "missing-event").unwrap_err().status, StatusCode::FORBIDDEN);
+        assert_eq!(store.scan(&organizer, "missing-event", &json!({ "code": "SRK.NO.1" })).unwrap_err().status, StatusCode::FORBIDDEN);
+        let me = store.me(Some(&buyer), None).unwrap();
+        let permissions = me["permissions"].as_array().unwrap();
+        assert!(permissions.iter().any(|item| item["key"] == "tickets.buy" && item["surface"] == "client"));
+        assert!(!permissions.iter().any(|item| item["surface"] == "admin"));
+    }
+
+    #[test]
+    fn publish_keeps_the_cap_and_the_owner() {
+        let (store, _inbox, _guard) = store_at();
+        let owner = register_as(&store, "Owner", "owner@example.com", "081200000021", "organizer");
+        let other = register_as(&store, "Other", "other@example.com", "081200000022", "organizer");
+        assert!(store.events().unwrap()["events"].as_array().unwrap().is_empty());
+        assert_eq!(
+            store.create_event(&owner, &event_body("Bad", 1, 1, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2026-10-01T00:00:00.000Z", true, Some(110))).unwrap_err().message,
+            "The sale must close after it opens."
+        );
+        assert!(store.create_event(&owner, &event_body("No cap", 1, 1, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, None)).is_err());
+        assert_eq!(
+            store.create_event(&owner, &event_body("Late door", 1, 1, "2027-01-03T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", false, None)).unwrap_err().message,
+            "Door time cannot be after the event ends."
+        );
+        let created = store.create_event(&owner, &event_body("Panggung", 1, 1, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
+        let event_id = created["id"].as_str().unwrap();
+        let class_id = created["classes"][0]["id"].as_str().unwrap();
+        assert!(store.events().unwrap()["events"].as_array().unwrap().is_empty());
+        assert!(store.publish(&other, event_id).is_err());
+        store.publish(&owner, event_id).unwrap();
+        let again = store.publish(&owner, event_id).unwrap();
+        assert_eq!(again["classes"][0]["issuedCount"], 1);
+        assert!(store.patch_event(&owner, event_id, &json!({ "classes": [{ "id": class_id, "capPercent": 120 }] })).is_err());
+        assert_eq!(store.patch_event(&owner, event_id, &json!({ "classes": [{ "id": class_id, "capPercent": 100 }] })).unwrap()["classes"][0]["capPercent"], 100);
+        store.patch_event(&owner, event_id, &json!({ "classes": [{ "id": class_id, "resaleAllowed": false }] })).unwrap();
+        assert_eq!(
+            store.patch_event(&owner, event_id, &json!({ "classes": [{ "id": class_id, "resaleAllowed": true }] })).unwrap_err().message,
+            "Resale that is off stays off."
+        );
+    }
+
+    #[test]
+    fn holds_resale_and_the_door_follow_each_refusal() {
+        let (store, _inbox, _guard) = store_at();
+        let organizer = register_as(&store, "Owner", "stage@example.com", "081200000031", "organizer");
+        let buyer = register_as(&store, "Buyer", "fan@example.com", "081200000032", "buyer");
+        let second = register_as(&store, "Second", "fan2@example.com", "081200000033", "buyer");
+        let stepped = register_as(&store, "Wira", "wira@example.com", "081200000099", "buyer");
+        let door = login(&store, "081333333333");
+        let created = store.create_event(&organizer, &event_body("Pintu", 2, 2, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
+        let event_id = created["id"].as_str().unwrap().to_string();
+        let class_id = created["classes"][0]["id"].as_str().unwrap().to_string();
+        store.publish(&organizer, &event_id).unwrap();
+        assert_eq!(store.screen(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap_err().code.as_deref(), Some("identity"));
+        store.identity(&buyer, &json!({ "displayName": "Buyer", "method": "face" })).unwrap();
+        store.identity(&second, &json!({ "displayName": "Second", "method": "face" })).unwrap();
+        store.identity(&stepped, &json!({ "displayName": "Wira", "method": "face" })).unwrap();
+        assert_eq!(store.screen(&stepped, &json!({ "classId": class_id, "quantity": 1 })).unwrap()["outcome"], "step-up");
+        assert_eq!(store.create_hold(&stepped, &json!({ "classId": class_id, "quantity": 1 })).unwrap_err().code.as_deref(), Some("step-up"));
+        assert_eq!(store.step_up(&stepped, &json!({ "pass": false })).unwrap()["passed"], false);
+        assert!(store.create_hold(&stepped, &json!({ "classId": class_id, "quantity": 1 })).is_err());
+        store.step_up(&stepped, &json!({ "pass": true })).unwrap();
+
+        let held = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        let hold_id = held["hold"]["id"].as_str().unwrap().to_string();
+        let expires = DateTime::parse_from_rfc3339(held["hold"]["expiresAt"].as_str().unwrap()).unwrap();
+        let minutes = (expires.timestamp() - Utc::now().timestamp()) / 60;
+        assert!((8..=10).contains(&minutes));
+        store.cancel_hold(&buyer, &hold_id).unwrap();
+        assert_eq!(store.event(&event_id, None).unwrap()["classes"][0]["remaining"], 2);
+
+        let crypto = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        assert_eq!(store.pay(&buyer, crypto["hold"]["id"].as_str().unwrap(), &json!({ "publicKey": "x" })).unwrap_err().message, "Payment is in rupiah.");
+        store.cancel_hold(&buyer, crypto["hold"]["id"].as_str().unwrap()).unwrap();
+
+        let failed = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        let failed_id = failed["hold"]["id"].as_str().unwrap().to_string();
+        assert_eq!(store.pay(&buyer, &failed_id, &json!({ "result": "fail" })).unwrap()["hold"]["status"], "failed");
+        assert!(store.wallet(&buyer).unwrap()["upcoming"].as_array().unwrap().is_empty());
+
+        let pending = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        let pending_id = pending["hold"]["id"].as_str().unwrap().to_string();
+        assert_eq!(store.pay(&buyer, &pending_id, &json!({ "result": "confirming" })).unwrap()["hold"]["status"], "confirming");
+        assert_eq!(payment_rows(&store, &pending_id), 1);
+        assert!(store.wallet(&buyer).unwrap()["upcoming"][0]["confirming"].as_bool().unwrap());
+        assert_eq!(store.retry(&buyer, &pending_id).unwrap()["hold"]["status"], "paid");
+        assert_eq!(payment_rows(&store, &pending_id), 1);
+        assert!(store.pay(&buyer, &pending_id, &json!({ "result": "success" })).is_err());
+
+        let owned = store.wallet(&buyer).unwrap()["upcoming"][0].clone();
+        let ticket_id = owned["id"].as_str().unwrap().to_string();
+        assert!(store.door_code(&buyer, &ticket_id).unwrap_err().code.as_deref() == Some("early"));
+        assert!(store.list_ticket(&buyer, &ticket_id, &json!({ "price": 550_001 })).is_err());
+        assert_eq!(store.list_ticket(&buyer, &ticket_id, &json!({ "price": 550_000 })).unwrap()["state"], "listed");
+        assert!(store.door_code(&buyer, &ticket_id).is_err());
+        assert!(store.create_hold(&buyer, &json!({ "ticketId": ticket_id })).is_err());
+        let resale = store.create_hold(&second, &json!({ "ticketId": ticket_id })).unwrap();
+        let resale_id = resale["hold"]["id"].as_str().unwrap().to_string();
+        store.pay(&second, &resale_id, &json!({ "result": "fail" })).unwrap();
+        assert_eq!(store.wallet(&buyer).unwrap()["upcoming"][0]["state"], "listed");
+        store.cancel_listing(&buyer, &ticket_id).unwrap();
+        assert_eq!(store.ticket(&buyer, &ticket_id).unwrap()["state"], "owned");
+
+        let last = store.create_event(&organizer, &event_body("Last", 1, 1, "2026-12-01T00:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", false, None)).unwrap();
+        let last_id = last["id"].as_str().unwrap();
+        let last_class = last["classes"][0]["id"].as_str().unwrap();
+        store.publish(&organizer, last_id).unwrap();
+        let first = store.create_hold(&buyer, &json!({ "classId": last_class, "quantity": 1 })).unwrap();
+        assert!(store.create_hold(&second, &json!({ "classId": last_class, "quantity": 1 })).is_err());
+        store.cancel_hold(&buyer, first["hold"]["id"].as_str().unwrap()).unwrap();
+
+        assert_eq!(store.open_doors(&door, &event_id).unwrap()["opened"], true);
+        assert_eq!(store.open_doors(&door, &event_id).unwrap()["opened"], false);
+        let code = store.door_code(&buyer, &ticket_id).unwrap();
+        let payload = code["payload"].as_str().unwrap().to_string();
+        assert!(payload.starts_with("SRK."));
+        let stale = format!("SRK.{}.{}", owned["ticketNumber"].as_str().unwrap(), now_ms() / 30_000 - 1);
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": stale })).unwrap()["result"], "expired");
+        assert_eq!(store.scan(&door, last_id, &json!({ "code": payload })).unwrap()["result"], "wrong_event");
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": "SRK.NOPE.1" })).unwrap()["result"], "not_valid");
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "admit");
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "already_used");
+        assert_eq!(store.scan(&buyer, &event_id, &json!({ "code": payload })).unwrap_err().status, StatusCode::FORBIDDEN);
+        let overview = store.overview(&organizer, &event_id).unwrap();
+        assert!(overview["risk"]["sentence"].is_string());
+        assert!(!overview.to_string().contains("0812"));
+    }
+
+    #[test]
+    fn admin_lists_roles_settings_and_impersonation() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        assert_eq!(store.admin_users(&admin, "%", "", "1", "10").unwrap()["total"], 0);
+        let either = store.admin_users(&admin, "", "buyer,door", "1", "10").unwrap();
+        assert!(either["total"].as_i64().unwrap() >= 2);
+        assert_eq!(store.admin_users(&admin, "", "nope", "1", "10").unwrap_err().message, "Unknown role.");
+        assert!(store.admin_users(&admin, "", "", "1", "25").is_err());
+        assert!(store.admin_users(&admin, "", "", "0", "10").is_err());
+        assert_eq!(store.admin_users(&admin, "", "", "100002", "10").unwrap_err().message, "Page is too large.");
+        let past = store.admin_users(&admin, "", "", "50", "10").unwrap();
+        assert!(past["users"].as_array().unwrap().is_empty());
+        assert!(past["total"].as_i64().unwrap() > 0);
+        assert!(store.create_user(&admin, &json!({
+            "displayName": "Baru", "email": "baru@example.com", "phone": "081200000077", "password": "", "roles": ["buyer"]
+        })).is_err());
+        let created = store.create_user(&admin, &json!({
+            "displayName": "Baru", "email": "baru@example.com", "phone": "081200000077", "password": "password", "roles": ["buyer"]
+        })).unwrap();
+        let fresh_id = created["person"]["id"].as_str().unwrap();
+        store.save_user(&admin, fresh_id, &json!({
+            "displayName": "Baru", "email": "baru@example.com", "phone": "081200000077", "password": "", "roles": ["buyer"]
+        })).unwrap();
+        assert!(store.login("baru@example.com", "password").is_ok());
+        assert!(store.delete_user(&admin, "p-login-admin").is_err());
+        assert_eq!(store.delete_user(&admin, "p-sari").unwrap_err().message, "This account still has a ticket, hold, or event.");
+        assert!(store.delete_user(&admin, fresh_id).unwrap()["deleted"].as_bool().unwrap());
+        assert!(store.create_role(&admin, &json!({ "role": "usher", "permissions": [] })).is_err());
+        assert_eq!(store.create_role(&admin, &json!({ "role": "usher", "permissions": ["not.real"] })).unwrap_err().message, "Unknown permission.");
+        let role = store.create_role(&admin, &json!({ "role": "usher", "permissions": ["door.scan"] })).unwrap();
+        assert_eq!(role["role"]["permissions"][0]["surface"], "client");
+        assert!(store.delete_role(&admin, "admin").is_err());
+        assert!(store.delete_role(&admin, "usher").unwrap()["deleted"].as_bool().unwrap());
+        let saved = store.save_settings(&admin, &json!({
+            "title": "sorak",
+            "description": "Tickets for the audience, not for scalpers.",
+            "otpEnabled": false,
+            "google": { "clientId": "client", "clientSecret": "super-secret-value", "redirectUri": "" },
+            "twilio": { "accountSid": "", "authToken": "", "from": "" },
+            "payment": { "active": "midtrans", "midtrans": { "serverKey": "", "clientKey": "", "isProduction": false } }
+        })).unwrap();
+        assert!(saved.to_string().contains("super-secret-value"));
+        assert!(!store.public_settings().unwrap().to_string().contains("super-secret-value"));
+        let events = store.admin_events(&admin, "Konser", "published", "1", "10").unwrap();
+        assert!(events["events"].as_array().unwrap().iter().any(|item| item["name"] == "Konser Utara"));
+        let categories = store.admin_categories(&admin, "Regular", "konser-utara", "1", "10").unwrap();
+        assert!(!categories["categories"].as_array().unwrap().is_empty());
+        assert!(store.admin_save_category(&admin, "cls-konser-reguler", &json!({
+            "name": "Regular", "quantity": 99, "facePrice": 500_000, "perPersonLimit": 4, "resaleAllowed": true, "capPercent": 110
+        })).is_err());
+        let tickets = store.admin_tickets(&admin, "SRK-1006", "", "", "listed", "1", "10").unwrap();
+        assert_eq!(tickets["tickets"].as_array().unwrap().len(), 1);
+        assert!(store.admin_tickets(&admin, "", "", "", "lost", "1", "10").is_err());
+        let started = store.impersonate(&admin, "p-sari").unwrap();
+        let temporary = started["token"].as_str().unwrap();
+        assert!(store.me(Some(temporary), Some(&admin)).unwrap()["impersonating"].as_bool().unwrap());
+        let again = store.impersonate(&admin, "p-login-user").unwrap();
+        assert_ne!(again["token"].as_str().unwrap(), temporary);
+        assert_eq!(store.stop_impersonation(&admin, temporary).unwrap()["person"]["id"], "p-login-admin");
+        assert!(store.wallet(temporary).is_err());
+        store.logout(&admin).unwrap();
+        store.logout(again["token"].as_str().unwrap()).unwrap();
     }
 }

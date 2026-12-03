@@ -420,6 +420,60 @@ fn same(left: &str, right: &str) -> bool {
     diff == 0
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn midtrans() -> Value {
+        json!({
+            "active": "midtrans",
+            "midtrans": { "serverKey": "server-key", "clientKey": "client-key", "isProduction": false }
+        })
+    }
+
+    #[test]
+    fn midtrans_notice_checks_the_signature_and_the_amount() {
+        let raw = br#"{"order_id":"hold-1","status_code":"200","gross_amount":"500000.00","signature_key":"nope","transaction_status":"settlement","fraud_status":"accept"}"#;
+        assert!(midtrans_notice(&midtrans(), raw).is_err());
+        let signature = hex(&Sha512::digest(b"hold-1200500000.00server-key"));
+        let paid = format!(r#"{{"order_id":"hold-1","status_code":"200","gross_amount":"500000.00","signature_key":"{signature}","transaction_status":"settlement","fraud_status":"accept"}}"#);
+        let notice = midtrans_notice(&midtrans(), paid.as_bytes()).unwrap();
+        assert!(notice.paid);
+        assert_eq!(notice.hold_id, "hold-1");
+        assert_eq!(notice.amount, 500_000);
+        let pending = format!(r#"{{"order_id":"hold-1","status_code":"201","gross_amount":"500000.00","signature_key":"{}","transaction_status":"pending","fraud_status":"accept"}}"#, hex(&Sha512::digest(b"hold-1201500000.00server-key")));
+        assert!(!midtrans_notice(&midtrans(), pending.as_bytes()).unwrap().paid);
+    }
+
+    #[test]
+    fn paymenku_notice_checks_the_hmac_and_the_clock() {
+        let payment = json!({
+            "active": "paymenku",
+            "paymenku": { "baseUrl": "https://paymenku.com/api/v1", "token": "token", "webhookSecret": "hook-secret", "paymentChannel": "qris" }
+        });
+        let raw = br#"{"reference_id":"hold-9","status":"paid"}"#;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs().to_string();
+        let signature = hex(&hmac_sha256(b"hook-secret", format!("{now}.").as_bytes(), raw));
+        let notice = paymenku_notice(&payment, raw, &now, &signature).unwrap();
+        assert!(notice.paid);
+        assert_eq!(notice.hold_id, "hold-9");
+        assert!(paymenku_notice(&payment, raw, &now, "00").is_err());
+        assert!(paymenku_notice(&payment, raw, "1", &signature).is_err());
+    }
+
+    #[test]
+    fn only_one_gateway_is_active_and_empty_keys_are_not_ready() {
+        assert!(normalize(Some(&json!({ "active": "crypto" }))).is_err());
+        let saved = normalize(Some(&midtrans())).unwrap();
+        assert_eq!(active(&saved), "midtrans");
+        assert!(ready(&saved));
+        let empty = default_payment();
+        assert!(!ready(&empty));
+        assert!(!is_paid("pending"));
+        assert!(is_paid("settlement"));
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);

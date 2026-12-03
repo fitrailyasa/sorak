@@ -401,6 +401,22 @@ fn bind(sql: &str, params: SqlParams) -> Result<(String, Vec<Value>)> {
     Ok((text, bound))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbered_placeholders_bind_in_order() {
+        let mut params = SqlParams::new();
+        params.push(&"a");
+        params.push(&2_i64);
+        let (text, bound) = bind("SELECT ?2, ?1", params).unwrap();
+        assert_eq!(text, "SELECT ?, ?");
+        assert_eq!(bound.len(), 2);
+        assert!(bind("SELECT ?", SqlParams::new()).is_err());
+    }
+}
+
 fn mysql_err(error: impl std::fmt::Display) -> Error {
     Error::Message(error.to_string())
 }
