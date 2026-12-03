@@ -15,6 +15,7 @@ use crate::otp::{self, OtpSender};
 
 pub struct Store {
     conn: std::sync::Mutex<Connection>,
+    database: String,
     otp: Arc<dyn OtpSender>,
     organizers: Vec<String>,
     doors: Vec<String>,
@@ -103,8 +104,8 @@ pub enum AuthFinish {
 }
 
 impl Store {
-    pub fn new(conn: Connection, organizers: Vec<String>, doors: Vec<String>, otp: Arc<dyn OtpSender>) -> Self {
-        Self { conn: std::sync::Mutex::new(conn), otp, organizers, doors, ledger: None }
+    pub fn new(database: impl Into<String>, conn: Connection, organizers: Vec<String>, doors: Vec<String>, otp: Arc<dyn OtpSender>) -> Self {
+        Self { conn: std::sync::Mutex::new(conn), database: database.into(), otp, organizers, doors, ledger: None }
     }
 
     pub fn chain_account(&self, address: &str) -> Result<Option<sorak::svm::ChainAccount>, String> {
@@ -155,7 +156,7 @@ impl Store {
                 id, event_id, name: String::new(), quantity, face_price: face, per_person_limit: 1,
                 resale_allowed: resale, cap_percent: cap, issued_count: issued,
             };
-            ledger.issue(&mint_job(&class.event_id, &class, issued as u32)).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("NFT gagal dicetak: {error}")))?;
+            ledger.issue(&mint_job(&class.event_id, &class, issued as u32)).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The ticket could not be minted: {error}")))?;
         }
         Ok(())
     }
@@ -198,6 +199,9 @@ impl Store {
 
     fn with<T>(&self, f: impl FnOnce(&mut Connection) -> ApiResult<T>) -> ApiResult<T> {
         let mut conn = self.conn.lock().expect("database");
+        if conn.ping().is_err() {
+            *conn = db::open(&self.database).map_err(db_err)?;
+        }
         f(&mut conn)
     }
 
@@ -242,7 +246,7 @@ impl Store {
         self.with(|conn| {
             let person = load_person_email(conn, &email)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Register first."))?;
             if !person.email_verified {
-                return Err(ApiError::new(StatusCode::CONFLICT, "Selesaikan verifikasi email dulu."));
+                return Err(ApiError::new(StatusCode::CONFLICT, "Verify the email first."));
             }
             Ok(())
         })?;
@@ -266,7 +270,7 @@ impl Store {
         let target = self.with(|conn| {
             let person = pending_person(conn, pending_id)?;
             if !person.email_verified {
-                return Err(ApiError::new(StatusCode::CONFLICT, "Verifikasi email dulu."));
+                return Err(ApiError::new(StatusCode::CONFLICT, "Verify the email first."));
             }
             if let Some(owner) = load_person_phone(conn, &phone)? {
                 if owner.id != person.id {
@@ -775,7 +779,7 @@ impl Store {
             expire_holds(conn, chain.as_deref())?;
             let person = require_buyer(conn, session)?;
             if !person.identity_verified {
-                return Err(ApiError::code(StatusCode::FORBIDDEN, "Selesaikan pemeriksaan identitas dulu.", "identity"));
+                return Err(ApiError::code(StatusCode::FORBIDDEN, "Finish the identity check first.", "identity"));
             }
             screen(conn, &person, body)
         })
@@ -788,7 +792,7 @@ impl Store {
             expire_holds(&tx, chain.as_deref())?;
             let person = require_buyer(&tx, session)?;
             if !person.identity_verified {
-                return Err(ApiError::code(StatusCode::FORBIDDEN, "Selesaikan pemeriksaan identitas dulu.", "identity"));
+                return Err(ApiError::code(StatusCode::FORBIDDEN, "Finish the identity check first.", "identity"));
             }
             if person.phone.ends_with("99") && !person.step_up {
                 return Err(ApiError::code(StatusCode::CONFLICT, "The extra check is not finished.", "step-up"));
@@ -840,8 +844,8 @@ impl Store {
             }
             Ok(hold.amount as u64)
         })?;
-        ledger.fund(payer, amount).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("Dompet gagal diisi: {error}")))?;
-        let blockhash = ledger.latest_blockhash().map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("Dompet gagal diisi: {error}")))?;
+        ledger.fund(payer, amount).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The wallet could not be funded: {error}")))?;
+        let blockhash = ledger.latest_blockhash().map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The wallet could not be funded: {error}")))?;
         Ok(json!({ "publicKey": payer.to_string(), "treasury": ledger.treasury().to_string(), "lamports": amount, "blockhash": blockhash }))
     }
 
@@ -862,7 +866,7 @@ impl Store {
                 let payer = wallet.parse::<Pubkey>().map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet is not valid."))?;
                 let bytes = decode_base64(signed).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet transaction is not valid."))?;
                 let ledger = chain.clone().ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "The ledger is not running."))?;
-                ledger.submit_payment(bytes, payer, hold.amount as u64).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("Pembayaran dompet gagal: {error}")))?;
+                ledger.submit_payment(bytes, payer, hold.amount as u64).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The wallet payment failed: {error}")))?;
                 record_payment(&tx, &hold, "paid")?;
                 settle_hold(&tx, &hold, chain.as_deref())?;
                 hold.status = "paid".into();
@@ -1146,7 +1150,7 @@ impl Store {
             validate_saved(&event, &classes)?;
             if let Some(ledger) = &ledger {
                 for class in classes.iter().filter(|class| class.issued_count == 0) {
-                    ledger.issue(&mint_job(&event.id, class, class.quantity as u32)).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("NFT gagal dicetak: {error}")))?;
+                    ledger.issue(&mint_job(&event.id, class, class.quantity as u32)).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The ticket could not be minted: {error}")))?;
                 }
             }
             let tx = conn.unchecked_transaction().map_err(db_err)?;
@@ -1789,7 +1793,7 @@ fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Led
             ticket.hold_origin = 0;
             ticket.primary_done = true;
             save_ticket(conn, &ticket)?;
-            let seller = previous.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_else(|| "penjual".into());
+            let seller = previous.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_else(|| "the seller".into());
             add_history(conn, &ticket.id, "resale", &format!("Bought from {seller}."))?;
         } else {
             state::complete_primary(&mut chain_ticket, buyer, hold_bytes, destination, now_ms() / 1000).map_err(chain::map_rule)?;
@@ -1876,7 +1880,7 @@ fn catch_up(ledger: &sorak::svm::Ledger, ticket: &TicketRow) -> ApiResult<()> {
 }
 
 fn chain_err(error: String) -> ApiError {
-    ApiError::new(StatusCode::BAD_GATEWAY, format!("NFT gagal dicatat: {error}"))
+    ApiError::new(StatusCode::BAD_GATEWAY, format!("The ticket could not be recorded: {error}"))
 }
 
 fn person_seed(id: &str) -> [u8; 32] {
@@ -2750,7 +2754,7 @@ fn with_otp<T>(conn: &Connection, channel: &str, target: &str, code: &str, then:
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     ).optional().map_err(db_err)?;
     let Some((hash, expires, attempts)) = otp else {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Minta kode dulu."));
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Request a code first."));
     };
     if attempts >= 5 {
         tx.execute("DELETE FROM otps WHERE channel = ?1 AND target = ?2", params![channel, target]).map_err(db_err)?;
@@ -2758,7 +2762,7 @@ fn with_otp<T>(conn: &Connection, channel: &str, target: &str, code: &str, then:
         return Err(ApiError::locked("Too many attempts. Request a new code."));
     }
     if parse_time(&expires)? < now_ms() {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Minta kode dulu."));
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Request a code first."));
     }
     if !otp::same_hash(&otp::code_hash(target, code), &hash) {
         tx.execute("UPDATE otps SET attempts = attempts + 1 WHERE channel = ?1 AND target = ?2", params![channel, target]).map_err(db_err)?;
@@ -3039,7 +3043,10 @@ fn decode_base64(value: &str) -> Result<Vec<u8>, ()> {
 }
 
 fn db_err(error: db::Error) -> ApiError {
-    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("Penyimpanan gagal: {error}"))
+    let text = error.to_string();
+    eprintln!("database: {text}");
+    let lost = text.contains("Broken pipe") || text.contains("gone away") || text.contains("Connection refused") || text.contains("os error");
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, if lost { "The database connection was lost. Try again." } else { "The save failed. Try again." })
 }
 
 #[cfg(test)]
@@ -3074,6 +3081,7 @@ mod tests {
         let url = db::database_url(&name);
         let inbox = Arc::new(Inbox(std::sync::Mutex::new(std::collections::HashMap::new())));
         let store = Store::new(
+            url.clone(),
             db::open(&url).expect("database"),
             vec!["081222222222".into()],
             vec!["081333333333".into()],
@@ -3151,8 +3159,8 @@ mod tests {
 
         let created = store.create_event(&organizer, &json!({
             "name": "Konser Utara",
-            "description": "Malam ini",
-            "venue": "Lapangan",
+            "description": "Tonight",
+            "venue": "Field",
             "start": "2026-12-02T10:00:00.000Z",
             "end": "2026-12-31T18:00:00.000Z",
             "doorTime": "2026-12-01T00:00:00.000Z",
@@ -3160,7 +3168,7 @@ mod tests {
             "saleOpen": "2026-11-01T00:00:00.000Z",
             "saleClose": "2026-12-20T00:00:00.000Z",
             "classes": [{
-                "name": "Umum",
+                "name": "General",
                 "quantity": 2,
                 "facePrice": 500_000,
                 "perPersonLimit": 1,
@@ -3254,8 +3262,8 @@ mod tests {
         store.set_ledger(ledger.clone());
         let organizer = login(&store, "081222222222");
         let created = store.create_event(&organizer, &json!({
-            "name": "Cetak",
-            "description": "Satu tiket",
+            "name": "Print",
+            "description": "One ticket",
             "venue": "Studio",
             "start": "2026-12-20T10:00:00.000Z",
             "end": "2026-12-20T12:00:00.000Z",
@@ -3264,7 +3272,7 @@ mod tests {
             "saleOpen": "2026-12-01T00:00:00.000Z",
             "saleClose": "2026-12-19T00:00:00.000Z",
             "classes": [{
-                "name": "Umum",
+                "name": "General",
                 "quantity": 1,
                 "facePrice": 500000,
                 "perPersonLimit": 1,

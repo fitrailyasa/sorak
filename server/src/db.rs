@@ -255,7 +255,7 @@ impl Connection {
     {
         let rows = self.fetch(sql, params)?;
         if rows.len() != 1 {
-            return Err(if rows.is_empty() { Error::Missing } else { Error::Message("query mengembalikan lebih dari satu baris".into()) });
+            return Err(if rows.is_empty() { Error::Missing } else { Error::Message("The query returned more than one row.".into()) });
         }
         map(&rows[0])
     }
@@ -267,6 +267,10 @@ impl Connection {
     pub fn unchecked_transaction(&self) -> Result<Transaction<'_>> {
         self.conn.borrow_mut().query_drop("START TRANSACTION").map_err(mysql_err)?;
         Ok(Transaction { conn: self, open: Cell::new(true) })
+    }
+
+    pub fn ping(&self) -> Result<()> {
+        self.conn.borrow_mut().ping().map_err(mysql_err)
     }
 
     pub fn execute_batch(&self, sql: &str) -> Result<()> {
@@ -382,7 +386,7 @@ fn bind(sql: &str, params: SqlParams) -> Result<(String, Vec<Value>)> {
                 return Err(Error::Message("SQL placeholder must be numbered".into()));
             }
             let number: usize = sql[start..index].parse().map_err(|_| Error::Message("SQL placeholder is not valid".into()))?;
-            let value = params.0.get(number - 1).cloned().ok_or_else(|| Error::Message("parameter SQL kurang".into()))?;
+            let value = params.0.get(number - 1).cloned().ok_or_else(|| Error::Message("A SQL parameter is missing.".into()))?;
             bound.push(value);
             text.push('?');
         } else {

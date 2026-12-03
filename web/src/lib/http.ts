@@ -12,7 +12,7 @@ export function fail(status: number, error: string, code?: string): Response {
 export function fromStore(error: unknown): Response {
   if (error instanceof StoreError) return fail(error.status, error.message, error.code);
   console.error(error);
-  return fail(500, "Terjadi kesalahan.");
+  return fail(500, "Something went wrong.");
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {

@@ -133,9 +133,9 @@ States that can be seen without changing data:
 | Sale not open yet | Seminar Pagi |
 | Quota gone, listings remain | Festival Selatan |
 | Sale closed, door open | Turnamen Kampus, Sari's ticket `SRK-5001` |
-| Over the per-person cap | Dewi at Konser Utara, Reguler class |
+| Over the per-person cap | Dewi at Konser Utara, Regular class |
 | Step-up | Wira buying a ticket that is still available |
-| Quantity limited | Sari asks for 4 Reguler tickets (she already holds 3) |
+| Quantity limited | Sari asks for 4 Regular tickets (she already holds 3) |
 | Confirming write | Sari's wallet, `SRK-1007` |
 | Code not shown yet | Sari's Konser Utara ticket |
 | Own listing, no code | `SRK-1006` |

@@ -26,9 +26,9 @@ export async function currentSessionToken(): Promise<string | null> {
 
 export async function requirePerson(): Promise<PersonView | Response> {
   const token = await currentSessionToken();
-  if (!token) return fail(401, "Login dulu.");
+  if (!token) return fail(401, "Sign in first.");
   const person = await personBySession(token);
-  if (!person) return fail(401, "Sesi tidak berlaku.");
+  if (!person) return fail(401, "The session is not valid.");
   return person;
 }
 

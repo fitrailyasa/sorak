@@ -68,18 +68,18 @@ function addClassTickets(
       holdId: special.holdId ?? null,
     };
     db.tickets.push(record);
-    db.history.push(entry(record.id, "issued", issuedAt, "Tiket diterbitkan saat acara dipublikasikan."));
+    db.history.push(entry(record.id, "issued", issuedAt, "Issued when the event was published."));
     if (state === "owned" || state === "listed" || state === "redeemed") {
       db.history.push(entry(record.id, "purchased", issuedAt, "Pembelian pertama tercatat."));
     }
     if (state === "listed" && record.listingPrice) {
-      db.history.push(entry(record.id, "listed", issuedAt, `Dijual kembali pada harga ${record.listingPrice}.`));
+      db.history.push(entry(record.id, "listed", issuedAt, `Listed for resale at ${record.listingPrice}.`));
     }
     if (state === "redeemed") {
-      db.history.push(entry(record.id, "redeemed", issuedAt, "Tiket sudah dipakai masuk."));
+      db.history.push(entry(record.id, "redeemed", issuedAt, "This ticket was used to enter."));
     }
     if (state === "held" && record.holdId) {
-      db.history.push(entry(record.id, "purchased", issuedAt, "Pembayaran diterima. Pencatatan kepemilikan belum selesai."));
+      db.history.push(entry(record.id, "purchased", issuedAt, "Payment was received. Ownership is still being recorded."));
     }
   }
 }
@@ -138,7 +138,7 @@ export function buildSeed(now = Date.now()): Db {
       id: "konser-utara",
       organizerId: "p-studio",
       name: "Konser Utara",
-      description: "Konser yang sedang dijual. Ada kelas reguler dan VIP, plus satu listing jual kembali.",
+      description: "On sale. Regular and VIP categories, plus one resale listing.",
       venue: "Gelora Utara",
       start: at(now, 24 * 20),
       end: at(now, 24 * 20 + 3),
@@ -152,7 +152,7 @@ export function buildSeed(now = Date.now()): Db {
       id: "seminar-pagi",
       organizerId: "p-studio",
       name: "Seminar Pagi",
-      description: "Penjualan belum dibuka.",
+      description: "The sale has not opened.",
       venue: "Aula Kampus",
       start: at(now, 24 * 14),
       end: at(now, 24 * 14 + 3),
@@ -166,7 +166,7 @@ export function buildSeed(now = Date.now()): Db {
       id: "festival-selatan",
       organizerId: "p-studio",
       name: "Festival Selatan",
-      description: "Kuota utama habis. Satu tiket masih dijual kembali di bawah batas.",
+      description: "The primary allotment is gone. One ticket is still listed under the cap.",
       venue: "Lapangan Selatan",
       start: at(now, 24 * 4),
       end: at(now, 24 * 4 + 6),
@@ -180,7 +180,7 @@ export function buildSeed(now = Date.now()): Db {
       id: "turnamen-kampus",
       organizerId: "p-studio",
       name: "Turnamen Kampus",
-      description: "Pintu sedang dibuka. Kode tiket Sari bisa discan.",
+      description: "Doors are open. Sari's ticket code can be scanned.",
       venue: "Gor Kampus",
       start: at(now, -1),
       end: at(now, 4),
@@ -194,7 +194,7 @@ export function buildSeed(now = Date.now()): Db {
       id: "pameran-lama",
       organizerId: "p-studio",
       name: "Pameran Lama",
-      description: "Acara sudah selesai.",
+      description: "The event has ended.",
       venue: "Galeri Kota",
       start: at(now, -48),
       end: at(now, -40),
@@ -210,7 +210,7 @@ export function buildSeed(now = Date.now()): Db {
     ticketClass({
       id: "cls-konser-reguler",
       eventId: "konser-utara",
-      name: "Reguler",
+      name: "Regular",
       quantity: 100,
       facePrice: 500_000,
       perPersonLimit: 4,
@@ -232,7 +232,7 @@ export function buildSeed(now = Date.now()): Db {
     ticketClass({
       id: "cls-seminar",
       eventId: "seminar-pagi",
-      name: "Umum",
+      name: "General",
       quantity: 40,
       facePrice: 150_000,
       perPersonLimit: 2,
@@ -254,7 +254,7 @@ export function buildSeed(now = Date.now()): Db {
     ticketClass({
       id: "cls-turnamen",
       eventId: "turnamen-kampus",
-      name: "Siswa",
+      name: "Student",
       quantity: 30,
       facePrice: 100_000,
       perPersonLimit: 2,
@@ -265,7 +265,7 @@ export function buildSeed(now = Date.now()): Db {
     ticketClass({
       id: "cls-pameran",
       eventId: "pameran-lama",
-      name: "Masuk",
+      name: "Entry",
       quantity: 10,
       facePrice: 75_000,
       perPersonLimit: 4,

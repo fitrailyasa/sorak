@@ -6,7 +6,7 @@ import { resetSimulation } from "@/lib/store";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  if (!allowSimulationReset()) return fail(404, "Tidak ada.");
+  if (!allowSimulationReset()) return fail(404, "Not found.");
   const blocked = rateLimit(request, "reset", 5);
   if (blocked) return blocked;
   try {

@@ -63,7 +63,7 @@ async fn main() {
         eprintln!("database: {error}");
         std::process::exit(1);
     });
-    let mut store = Store::new(conn, organizers, doors, otp);
+    let mut store = Store::new(database.clone(), conn, organizers, doors, otp);
     store.seed_if_empty().expect("seed");
     println!("starting the mint ledger");
     let ledger = std::sync::Arc::new(sorak::svm::Ledger::start().expect("mint ledger"));

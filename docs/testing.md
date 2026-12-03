@@ -54,9 +54,9 @@ Catalog people who are not those four are not a login. They exist so these state
 | Sale not open | Seminar Pagi |
 | Sold out, a listing remains | Festival Selatan |
 | Door open, sale closed | Turnamen Kampus, `SRK-5001` |
-| Over the personal cap | Dewi, Konser Utara, Reguler |
+| Over the personal cap | Dewi, Konser Utara, Regular |
 | Step-up | Wira, a class that still has stock. The stand-in rule is a phone ending in `99` |
-| Quantity limited | Sari asks for 4 Reguler. She already holds 3 |
+| Quantity limited | Sari asks for 4 Regular. She already holds 3 |
 | Confirming | Sari, `SRK-1007` |
 | Code hidden, too early | Sari's Konser Utara ticket |
 | Own listing, no code | `SRK-1006` |

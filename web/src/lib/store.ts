@@ -103,33 +103,33 @@ function touch(db: Db) {
 }
 
 function assertId(id: string) {
-  if (!/^[A-Za-z0-9-]{1,80}$/.test(id)) throw new StoreError(400, "Pengenal tidak valid.");
+  if (!/^[A-Za-z0-9-]{1,80}$/.test(id)) throw new StoreError(400, "The id is not valid.");
 }
 
 function findTicket(db: Db, id: string): Ticket {
   assertId(id);
   const ticket = db.tickets.find((item) => item.id === id || item.ticketNumber === id);
-  if (!ticket) throw new StoreError(404, "Tiket tidak ditemukan.");
+  if (!ticket) throw new StoreError(404, "Ticket not found.");
   return ticket;
 }
 
 function findPerson(db: Db, id: string): Person {
   const person = db.people.find((item) => item.id === id);
-  if (!person) throw new StoreError(401, "Sesi tidak berlaku.");
+  if (!person) throw new StoreError(401, "The session is not valid.");
   return person;
 }
 
 function findEvent(db: Db, id: string): EventRecord {
   assertId(id);
   const record = db.events.find((item) => item.id === id);
-  if (!record) throw new StoreError(404, "Acara tidak ditemukan.");
+  if (!record) throw new StoreError(404, "Event not found.");
   return record;
 }
 
 function findClass(db: Db, id: string): TicketClass {
   assertId(id);
   const record = db.classes.find((item) => item.id === id);
-  if (!record) throw new StoreError(404, "Kelas tiket tidak ditemukan.");
+  if (!record) throw new StoreError(404, "Category not found.");
   return record;
 }
 
@@ -199,7 +199,7 @@ function classView(db: Db, ticketClass: TicketClass, event: EventRecord, viewerI
 
 function cleanPhone(value: unknown): string {
   const digits = String(value ?? "").replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 15) throw new StoreError(400, "Nomor ponsel tidak valid.");
+  if (digits.length < 10 || digits.length > 15) throw new StoreError(400, "Phone number is not valid.");
   return digits;
 }
 
@@ -222,7 +222,7 @@ function optionalText(value: unknown, max: number): string {
 
 function cleanName(value: unknown): string {
   const text = clip(value);
-  if (text.length < 2 || text.length > 80) throw new StoreError(400, "Nama di pintu harus 2–80 karakter.");
+  if (text.length < 2 || text.length > 80) throw new StoreError(400, "The door name must be 2–80 characters.");
   return text;
 }
 
@@ -251,7 +251,7 @@ function history(db: Db, ticketId: string, type: Db["history"][number]["type"], 
 }
 
 function assertBuyer(person: Person) {
-  if (!person.roles.includes("buyer")) throw new StoreError(403, "Akun ini tidak bisa membeli.");
+  if (!person.roles.includes("buyer")) throw new StoreError(403, "This account cannot buy.");
 }
 
 function ownHold(db: Db, personId: string, holdId: string): Hold {
@@ -259,16 +259,16 @@ function ownHold(db: Db, personId: string, holdId: string): Hold {
   const person = findPerson(db, personId);
   assertBuyer(person);
   const hold = db.holds.find((item) => item.id === holdId);
-  if (!hold || hold.personId !== personId) throw new StoreError(404, "Checkout tidak ditemukan.");
+  if (!hold || hold.personId !== personId) throw new StoreError(404, "Checkout not found.");
   return hold;
 }
 
 function assertOrganizer(person: Person) {
-  if (!person.roles.includes("organizer")) throw new StoreError(403, "Akun ini bukan penyelenggara.");
+  if (!person.roles.includes("organizer")) throw new StoreError(403, "This account cannot manage events.");
 }
 
 function assertDoor(person: Person) {
-  if (!person.roles.includes("door")) throw new StoreError(403, "Akun ini tidak bisa memindai.");
+  if (!person.roles.includes("door")) throw new StoreError(403, "This account cannot scan.");
 }
 
 function codeState(ticket: Ticket, event: EventRecord, now: number): TicketView["codeState"] {
@@ -339,46 +339,46 @@ function validateEvent(input: EventInput) {
   const door = new Date(input.doorTime).getTime();
   const saleOpen = new Date(input.saleOpen).getTime();
   const saleClose = new Date(input.saleClose).getTime();
-  if (!(end > start)) throw new StoreError(400, "Waktu selesai harus setelah waktu mulai.");
-  if (door > end) throw new StoreError(400, "Waktu pintu tidak boleh setelah acara selesai.");
-  if (!(saleClose > saleOpen)) throw new StoreError(400, "Penjualan harus tutup setelah dibuka.");
-  if (input.classes.length < 1 || input.classes.length > 8) throw new StoreError(400, "Jumlah kelas harus 1 sampai 8.");
+  if (!(end > start)) throw new StoreError(400, "The end must be after the start.");
+  if (door > end) throw new StoreError(400, "Door time cannot be after the event ends.");
+  if (!(saleClose > saleOpen)) throw new StoreError(400, "The sale must close after it opens.");
+  if (input.classes.length < 1 || input.classes.length > 8) throw new StoreError(400, "Use 1 to 8 categories.");
   for (const ticketClass of input.classes) {
-    if (!ticketClass.name.trim() || ticketClass.name.length > 80) throw new StoreError(400, "Nama kelas wajib diisi.");
-    if (ticketClass.quantity < 1 || ticketClass.quantity > 5000) throw new StoreError(400, "Jumlah tiket harus 1 sampai 5000.");
-    if (ticketClass.facePrice < 1 || ticketClass.facePrice > 100_000_000) throw new StoreError(400, "Harga tidak valid.");
-    if (ticketClass.perPersonLimit < 1 || ticketClass.perPersonLimit > 20) throw new StoreError(400, "Batas per orang harus 1 sampai 20.");
+    if (!ticketClass.name.trim() || ticketClass.name.length > 80) throw new StoreError(400, "Category name is required.");
+    if (ticketClass.quantity < 1 || ticketClass.quantity > 5000) throw new StoreError(400, "Quantity must be from 1 to 5000.");
+    if (ticketClass.facePrice < 1 || ticketClass.facePrice > 100_000_000) throw new StoreError(400, "The price is not valid.");
+    if (ticketClass.perPersonLimit < 1 || ticketClass.perPersonLimit > 20) throw new StoreError(400, "The per-person limit must be from 1 to 20.");
     if (ticketClass.resaleAllowed && (ticketClass.capPercent === null || ticketClass.capPercent < 100 || ticketClass.capPercent > 1000)) {
-      throw new StoreError(400, "Batas jual kembali wajib diisi, 100% sampai 1000% dari harga muka.");
+      throw new StoreError(400, "The resale cap is required, from 100% to 1000% of the face price.");
     }
   }
 }
 
 function readEventInput(body: Record<string, unknown>): EventInput {
   const classesRaw = Array.isArray(body.classes) ? body.classes : [];
-  if (classesRaw.length > 8) throw new StoreError(400, "Terlalu banyak kelas.");
+  if (classesRaw.length > 8) throw new StoreError(400, "Too many categories.");
   const classes: ClassInput[] = classesRaw.map((item) => {
     const row = item as Record<string, unknown>;
     const resaleAllowed = Boolean(row.resaleAllowed);
     return {
-      name: requireText(row.name, "Nama kelas wajib diisi.", 80),
-      quantity: requireInt(row.quantity, "Jumlah tiket harus 1 sampai 5000.", 1, 5000),
-      facePrice: requireInt(row.facePrice, "Harga tidak valid.", 1, 100_000_000),
-      perPersonLimit: requireInt(row.perPersonLimit, "Batas per orang harus 1 sampai 20.", 1, 20),
+      name: requireText(row.name, "Category name is required.", 80),
+      quantity: requireInt(row.quantity, "Quantity must be from 1 to 5000.", 1, 5000),
+      facePrice: requireInt(row.facePrice, "The price is not valid.", 1, 100_000_000),
+      perPersonLimit: requireInt(row.perPersonLimit, "The per-person limit must be from 1 to 20.", 1, 20),
       resaleAllowed,
-      capPercent: resaleAllowed ? requireInt(row.capPercent, "Batas jual kembali tidak valid.", 100, 1000) : null,
+      capPercent: resaleAllowed ? requireInt(row.capPercent, "The resale cap is not valid.", 100, 1000) : null,
     };
   });
   const input: EventInput = {
-    name: requireText(body.name, "Nama acara wajib diisi.", 120),
+    name: requireText(body.name, "Event name is required.", 120),
     description: optionalText(body.description, 2000),
-    venue: requireText(body.venue, "Tempat wajib diisi.", 160),
-    start: requireTime(body.start, "Waktu mulai tidak valid."),
-    end: requireTime(body.end, "Waktu selesai tidak valid."),
-    doorTime: requireTime(body.doorTime, "Waktu pintu tidak valid."),
+    venue: requireText(body.venue, "Venue is required.", 160),
+    start: requireTime(body.start, "The start time is not valid."),
+    end: requireTime(body.end, "The end time is not valid."),
+    doorTime: requireTime(body.doorTime, "The door time is not valid."),
     artwork: optionalText(body.artwork, 200),
-    saleOpen: requireTime(body.saleOpen, "Waktu buka penjualan tidak valid."),
-    saleClose: requireTime(body.saleClose, "Waktu tutup penjualan tidak valid."),
+    saleOpen: requireTime(body.saleOpen, "The sale opening time is not valid."),
+    saleClose: requireTime(body.saleClose, "The sale closing time is not valid."),
     classes,
   };
   validateEvent(input);
@@ -402,15 +402,15 @@ function mintClass(db: Db, eventId: string, ticketClass: TicketClass) {
       listingPrice: null,
       holdId: null,
     });
-    history(db, id, "issued", "Tiket diterbitkan saat acara dipublikasikan.");
+    history(db, id, "issued", "Issued when the event was published.");
   }
   ticketClass.issuedCount = ticketClass.quantity;
 }
 
 function screenMessage(outcome: ScreenResult["outcome"], allowed: number): string {
-  if (outcome === "step-up") return "Kami perlu pemeriksaan singkat sebelum pembayaran.";
-  if (outcome === "limit" && allowed > 0) return `Akun ini bisa membeli ${allowed} tiket untuk kelas ini.`;
-  if (outcome === "limit") return "Jumlah tiket untuk identitas ini sudah mencapai batas.";
+  if (outcome === "step-up") return "A short check is needed before payment.";
+  if (outcome === "limit" && allowed > 0) return `This account can buy ${allowed} tickets in this category.`;
+  if (outcome === "limit") return "This person is already at the limit for this category.";
   return "";
 }
 
@@ -426,7 +426,7 @@ function completeHold(db: Db, hold: Hold) {
       ticket.heldForId = null;
       ticket.listingPrice = null;
       ticket.holdId = null;
-      history(db, ticket.id, "resale", `Berpindah dari ${previous} ke ${buyer.displayName} pada harga ${hold.amount / hold.ticketIds.length}.`);
+      history(db, ticket.id, "resale", `Moved from ${previous} to ${buyer.displayName} at ${hold.amount / hold.ticketIds.length}.`);
     } else {
       ticket.state = "owned";
       ticket.holderId = buyer.id;
@@ -481,18 +481,18 @@ export function verifyOtp(phoneValue: unknown, code: unknown) {
       throw new StoreError(429, "Too many attempts. Try again shortly.");
     }
     const otp = db.otps.find((item) => item.phone === phone);
-    if (!otp) throw new StoreError(401, "Minta kode dulu.");
+    if (!otp) throw new StoreError(401, "Request a code first.");
     if (otp.attempts >= 5) {
       db.otps = db.otps.filter((item) => item.phone !== phone);
       throw new StoreError(429, "Too many attempts. Request a new code.");
     }
     if (!/^\d{6}$/.test(String(code ?? ""))) {
       otp.attempts += 1;
-      throw new StoreError(401, "Kode tidak tepat.");
+      throw new StoreError(401, "The code is wrong.");
     }
     if (otpHash(phone, String(code ?? "")) !== otp.codeHash) {
       otp.attempts += 1;
-      throw new StoreError(401, "Kode tidak tepat.");
+      throw new StoreError(401, "The code is wrong.");
     }
     db.otps = db.otps.filter((item) => item.phone !== phone);
     let person = db.people.find((item) => item.phone === phone);
@@ -556,7 +556,7 @@ export function submitStepUp(personId: string, pass: boolean) {
   return withDb((db) => {
     const person = findPerson(db, personId);
     assertBuyer(person);
-    if (!person.identityVerified) throw new StoreError(403, "Selesaikan pemeriksaan identitas dulu.", "identity");
+    if (!person.identityVerified) throw new StoreError(403, "Finish the identity check first.", "identity");
     if (!pass) return { passed: false };
     person.stepUpSatisfied = true;
     return { passed: true };
@@ -593,7 +593,7 @@ export function getPublicEvent(eventId: string, viewerId: string | null) {
   return withDb((db) => {
     touch(db);
     const event = findEvent(db, eventId);
-    if (event.status !== "published") throw new StoreError(404, "Acara tidak ditemukan.");
+    if (event.status !== "published") throw new StoreError(404, "Event not found.");
     const now = Date.now();
     const classes = db.classes.filter((item) => item.eventId === event.id).map((item) => classView(db, item, event, viewerId, now));
     const listings = db.tickets
@@ -646,15 +646,15 @@ export function screenPurchase(personId: string, body: Record<string, unknown>) 
     touch(db);
     const person = findPerson(db, personId);
     assertBuyer(person);
-    if (!person.identityVerified) throw new StoreError(403, "Selesaikan pemeriksaan identitas dulu.", "identity");
+    if (!person.identityVerified) throw new StoreError(403, "Finish the identity check first.", "identity");
     const now = Date.now();
 
     if (body.ticketId) {
       const ticket = findTicket(db, String(body.ticketId));
-      if (ticket.holderId === person.id && ticket.state === "listed") throw new StoreError(400, "Kamu tidak bisa membeli listing milikmu.");
-      if (!listingOpen(db, ticket)) throw new StoreError(409, "Listing ini tidak tersedia.");
+      if (ticket.holderId === person.id && ticket.state === "listed") throw new StoreError(400, "You cannot buy your own listing.");
+      if (!listingOpen(db, ticket)) throw new StoreError(409, "This listing is not available.");
       const event = findEvent(db, ticket.eventId);
-      if (now > new Date(event.end).getTime()) throw new StoreError(409, "Acara sudah selesai.");
+      if (now > new Date(event.end).getTime()) throw new StoreError(409, "The event has ended.");
       const allowance = findClass(db, ticket.classId).perPersonLimit - capCount(db, person.id, ticket.classId);
       if (allowance <= 0) return recordScreen(db, person, ticket.classId, 1, "limit", 0);
       if (person.phone.endsWith("99") && !person.stepUpSatisfied) return recordScreen(db, person, ticket.classId, 1, "step-up", 1);
@@ -663,12 +663,12 @@ export function screenPurchase(personId: string, body: Record<string, unknown>) 
 
     const ticketClass = findClass(db, String(body.classId ?? ""));
     const event = findEvent(db, ticketClass.eventId);
-    const quantity = requireInt(body.quantity, "Jumlah harus 1 sampai 20.", 1, 20);
-    if (event.status !== "published") throw new StoreError(404, "Acara tidak ditemukan.");
-    if (now < new Date(event.saleOpen).getTime()) throw new StoreError(409, "Penjualan belum buka.");
-    if (now > new Date(event.saleClose).getTime()) throw new StoreError(409, "Penjualan sudah tutup.");
+    const quantity = requireInt(body.quantity, "Quantity must be from 1 to 20.", 1, 20);
+    if (event.status !== "published") throw new StoreError(404, "Event not found.");
+    if (now < new Date(event.saleOpen).getTime()) throw new StoreError(409, "The sale has not opened.");
+    if (now > new Date(event.saleClose).getTime()) throw new StoreError(409, "The sale has closed.");
     const remaining = classCounts(db, ticketClass).remaining;
-    if (remaining < 1) throw new StoreError(409, "Tiket kelas ini habis.");
+    if (remaining < 1) throw new StoreError(409, "This category is sold out.");
     const allowance = ticketClass.perPersonLimit - capCount(db, person.id, ticketClass.id);
     if (allowance <= 0) return recordScreen(db, person, ticketClass.id, quantity, "limit", 0);
     if (quantity > allowance || quantity > remaining) {
@@ -684,9 +684,9 @@ export function createHold(personId: string, body: Record<string, unknown>) {
     touch(db);
     const person = findPerson(db, personId);
     assertBuyer(person);
-    if (!person.identityVerified) throw new StoreError(403, "Selesaikan pemeriksaan identitas dulu.", "identity");
+    if (!person.identityVerified) throw new StoreError(403, "Finish the identity check first.", "identity");
     if (person.phone.endsWith("99") && !person.stepUpSatisfied) {
-      throw new StoreError(409, "Pemeriksaan singkat belum selesai.", "step-up");
+      throw new StoreError(409, "The extra check is not finished.", "step-up");
     }
     const now = Date.now();
 
@@ -698,12 +698,12 @@ export function createHold(personId: string, body: Record<string, unknown>) {
     if (body.ticketId) {
       const ticket = findTicket(db, String(body.ticketId));
       const event = findEvent(db, ticket.eventId);
-      if (ticket.holderId === person.id && ticket.state === "listed") throw new StoreError(400, "Kamu tidak bisa membeli listing milikmu.");
-      if (!listingOpen(db, ticket) || ticket.listingPrice === null) throw new StoreError(409, "Listing ini tidak tersedia.");
-      if (now > new Date(event.end).getTime()) throw new StoreError(409, "Acara sudah selesai.");
+      if (ticket.holderId === person.id && ticket.state === "listed") throw new StoreError(400, "You cannot buy your own listing.");
+      if (!listingOpen(db, ticket) || ticket.listingPrice === null) throw new StoreError(409, "This listing is not available.");
+      if (now > new Date(event.end).getTime()) throw new StoreError(409, "The event has ended.");
       const ticketClass = findClass(db, ticket.classId);
       if (capCount(db, person.id, ticket.classId) >= ticketClass.perPersonLimit) {
-        throw new StoreError(409, "Jumlah tiket untuk identitas ini sudah mencapai batas.");
+        throw new StoreError(409, "This person is already at the limit for this category.");
       }
       chosen = [ticket];
       amount = ticket.listingPrice;
@@ -714,13 +714,13 @@ export function createHold(personId: string, body: Record<string, unknown>) {
     } else {
       const ticketClass = findClass(db, String(body.classId ?? ""));
       const event = findEvent(db, ticketClass.eventId);
-      const quantity = requireInt(body.quantity, "Jumlah harus 1 sampai 20.", 1, 20);
-      if (now < new Date(event.saleOpen).getTime()) throw new StoreError(409, "Penjualan belum buka.");
-      if (now > new Date(event.saleClose).getTime()) throw new StoreError(409, "Penjualan sudah tutup.");
+      const quantity = requireInt(body.quantity, "Quantity must be from 1 to 20.", 1, 20);
+      if (now < new Date(event.saleOpen).getTime()) throw new StoreError(409, "The sale has not opened.");
+      if (now > new Date(event.saleClose).getTime()) throw new StoreError(409, "The sale has closed.");
       const allowance = ticketClass.perPersonLimit - capCount(db, person.id, ticketClass.id);
       if (quantity > allowance) throw new StoreError(409, screenMessage("limit", Math.max(allowance, 0)));
       const available = db.tickets.filter((ticket) => ticket.classId === ticketClass.id && ticket.state === "issued");
-      if (available.length < quantity) throw new StoreError(409, "Tiket kelas ini habis.");
+      if (available.length < quantity) throw new StoreError(409, "This category is sold out.");
       chosen = available.slice(0, quantity);
       amount = ticketClass.facePrice * quantity;
       classId = ticketClass.id;
@@ -758,7 +758,7 @@ export function cancelHold(personId: string, holdId: string) {
   return withDb((db) => {
     touch(db);
     const hold = ownHold(db, personId, holdId);
-    if (hold.status !== "open") throw new StoreError(409, "Checkout ini sudah selesai.");
+    if (hold.status !== "open") throw new StoreError(409, "This checkout is already finished.");
     hold.status = "cancelled";
     releaseHold(db, hold);
     return { hold: holdView(db, hold) };
@@ -770,7 +770,7 @@ export function payHold(personId: string, holdId: string, result: unknown) {
     touch(db);
     const hold = ownHold(db, personId, holdId);
     if (hold.status === "paid") return { hold: holdView(db, hold), tickets: hold.ticketIds.map((id) => ticketView(db, findTicket(db, id))) };
-    if (hold.status !== "open") throw new StoreError(409, "Pembayaran ini tidak bisa dilanjutkan.");
+    if (hold.status !== "open") throw new StoreError(409, "This payment cannot continue.");
     if (result === "fail") {
       hold.status = "failed";
       releaseHold(db, hold);
@@ -780,7 +780,7 @@ export function payHold(personId: string, holdId: string, result: unknown) {
       hold.status = "confirming";
       return { hold: holdView(db, hold), tickets: hold.ticketIds.map((id) => ticketView(db, findTicket(db, id))) };
     }
-    if (result !== "success") throw new StoreError(400, "Hasil pembayaran tidak dikenal.");
+    if (result !== "success") throw new StoreError(400, "The payment result is not recognized.");
     completeHold(db, hold);
     return { hold: holdView(db, hold), tickets: hold.ticketIds.map((id) => ticketView(db, findTicket(db, id))) };
   });
@@ -791,7 +791,7 @@ export function retryHold(personId: string, holdId: string) {
     touch(db);
     const hold = ownHold(db, personId, holdId);
     if (hold.status === "paid") return { hold: holdView(db, hold), tickets: hold.ticketIds.map((id) => ticketView(db, findTicket(db, id))) };
-    if (hold.status !== "confirming") throw new StoreError(409, "Tidak ada pencatatan yang tertunda.");
+    if (hold.status !== "confirming") throw new StoreError(409, "There is no pending record.");
     completeHold(db, hold);
     return { hold: holdView(db, hold), tickets: hold.ticketIds.map((id) => ticketView(db, findTicket(db, id))) };
   });
@@ -815,11 +815,11 @@ export function ticketDetail(personId: string, ticketId: string) {
     touch(db);
     assertBuyer(findPerson(db, personId));
     const ticket = findTicket(db, ticketId);
-    if (!inWallet(db, ticket, personId)) throw new StoreError(403, "Tiket ini bukan milikmu.");
+    if (!inWallet(db, ticket, personId)) throw new StoreError(403, "This ticket is not yours.");
     const view = ticketView(db, ticket);
     const detail: TicketDetail = {
       ...view,
-      authenticity: "Tiket ini unik. Kepemilikannya tercatat.",
+      authenticity: "This ticket is unique. Ownership is recorded.",
       history: db.history
         .filter((item) => item.ticketId === ticket.id)
         .map((item) => ({ type: item.type, time: item.time, summary: item.summary })),
@@ -833,13 +833,13 @@ export function ticketCode(personId: string, ticketId: string) {
     touch(db);
     assertBuyer(findPerson(db, personId));
     const ticket = findTicket(db, ticketId);
-    if (ticket.holderId !== personId) throw new StoreError(403, "Tiket ini bukan milikmu.");
+    if (ticket.holderId !== personId) throw new StoreError(403, "This ticket is not yours.");
     const event = findEvent(db, ticket.eventId);
     const now = Date.now();
-    if (ticket.state === "redeemed") throw new StoreError(409, "Tiket ini sudah dipakai.", "redeemed");
-    if (ticket.state !== "owned") throw new StoreError(409, "Kode tidak ditampilkan untuk tiket yang sedang dijual atau ditahan.", "hidden");
-    if (now < new Date(event.doorTime).getTime()) throw new StoreError(409, "Kode muncul mulai waktu pintu.", "early");
-    if (now > new Date(event.end).getTime()) throw new StoreError(409, "Waktu masuk sudah lewat.", "past");
+    if (ticket.state === "redeemed") throw new StoreError(409, "This ticket has already been used.", "redeemed");
+    if (ticket.state !== "owned") throw new StoreError(409, "The code is hidden while the ticket is listed or held.", "hidden");
+    if (now < new Date(event.doorTime).getTime()) throw new StoreError(409, "The code appears at door time.", "early");
+    if (now > new Date(event.end).getTime()) throw new StoreError(409, "The entry window has passed.", "past");
     const slice = timeSlice(now);
     const payload: DoorCode = {
       payload: doorPayload(ticket.ticketNumber, slice),
@@ -856,17 +856,17 @@ export function createListing(personId: string, ticketId: string, priceValue: un
     const person = findPerson(db, personId);
     assertBuyer(person);
     const ticket = findTicket(db, ticketId);
-    if (ticket.holderId !== person.id || ticket.state !== "owned") throw new StoreError(409, "Tiket ini tidak bisa dijual.");
+    if (ticket.holderId !== person.id || ticket.state !== "owned") throw new StoreError(409, "This ticket cannot be listed.");
     const ticketClass = findClass(db, ticket.classId);
     const event = findEvent(db, ticket.eventId);
-    if (Date.now() > new Date(event.end).getTime()) throw new StoreError(409, "Acara sudah selesai.");
-    if (!ticketClass.resaleAllowed || ticketClass.capPercent === null) throw new StoreError(409, "Kelas ini tidak membuka jual kembali.");
-    const price = requireInt(priceValue, "Harga tidak valid.", 1, 100_000_000);
+    if (Date.now() > new Date(event.end).getTime()) throw new StoreError(409, "The event has ended.");
+    if (!ticketClass.resaleAllowed || ticketClass.capPercent === null) throw new StoreError(409, "This category does not allow resale.");
+    const price = requireInt(priceValue, "The price is not valid.", 1, 100_000_000);
     const ceiling = maxResale(ticketClass.facePrice, ticketClass.capPercent);
-    if (price > ceiling) throw new StoreError(400, `Harga di atas batas ${idr(ceiling)}.`);
+    if (price > ceiling) throw new StoreError(400, `The price is above the cap of ${idr(ceiling)}.`);
     ticket.state = "listed";
     ticket.listingPrice = price;
-    history(db, ticket.id, "listed", `Dijual kembali pada harga ${price}.`);
+    history(db, ticket.id, "listed", `Listed for resale at ${price}.`);
     return ticketView(db, ticket);
   });
 }
@@ -876,9 +876,9 @@ export function cancelListing(personId: string, ticketId: string) {
     touch(db);
     assertBuyer(findPerson(db, personId));
     const ticket = findTicket(db, ticketId);
-    if (ticket.holderId !== personId) throw new StoreError(403, "Tiket ini bukan milikmu.");
+    if (ticket.holderId !== personId) throw new StoreError(403, "This ticket is not yours.");
     if (ticket.state === "held") throw new StoreError(409, "Listing sedang di checkout.");
-    if (ticket.state !== "listed") throw new StoreError(409, "Tiket ini tidak sedang dijual.");
+    if (ticket.state !== "listed") throw new StoreError(409, "This ticket is not listed.");
     ticket.state = "owned";
     ticket.listingPrice = null;
     return ticketView(db, ticket);
@@ -993,12 +993,12 @@ export function updateOrganizerEvent(personId: string, eventId: string, body: Re
       const ticketClass = db.classes.find((item) => item.id === row.id && item.eventId === event.id);
       if (!ticketClass) continue;
       if (row.resaleAllowed === true && !ticketClass.resaleAllowed) {
-        throw new StoreError(400, "Jual kembali yang sudah dimatikan tidak bisa dibuka lagi.");
+        throw new StoreError(400, "Resale that is off cannot be turned back on.");
       }
       let nextCap: number | null = null;
       if (row.capPercent !== undefined && row.capPercent !== null && ticketClass.capPercent !== null) {
-        nextCap = requireInt(row.capPercent, "Batas jual kembali tidak valid.", 100, 1000);
-        if (nextCap > ticketClass.capPercent) throw new StoreError(400, "Batas jual kembali tidak bisa dilonggarkan.");
+        nextCap = requireInt(row.capPercent, "The resale cap is not valid.", 100, 1000);
+        if (nextCap > ticketClass.capPercent) throw new StoreError(400, "The resale cap cannot be raised.");
       }
       changes.push({ ticketClass, resaleOff: row.resaleAllowed === false, nextCap });
     }
@@ -1071,8 +1071,8 @@ export function eventOverview(personId: string, eventId: string) {
         limited,
         sentence:
           suspicious.length > 0
-            ? `${suspicious.length} percobaan pembelian yang mencurigakan dari ${groups.size} kelompok.`
-            : "Belum ada percobaan yang mencurigakan.",
+            ? `${suspicious.length} suspicious purchase attempts from ${groups.size} groups.`
+            : "No suspicious attempts yet.",
       },
     };
     return overview;
@@ -1098,7 +1098,7 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
     assertDoor(person);
     const event = findEvent(db, eventId);
     const code = String(codeValue ?? "").trim();
-    if (code.length < 6 || code.length > 80) throw new StoreError(400, "Kode tidak valid.");
+    if (code.length < 6 || code.length > 80) throw new StoreError(400, "The code is not valid.");
     const now = Date.now();
     const current = timeSlice(now);
     let ticket: Ticket | undefined;
@@ -1144,7 +1144,7 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
       return { result: "not_valid", holderName: null, className: null, ticketNumber: ticket.ticketNumber } satisfies ScanResponse;
     }
     ticket.state = "redeemed";
-    history(db, ticket.id, "redeemed", "Masuk lewat pemindaian pintu.");
+    history(db, ticket.id, "redeemed", "Admitted at the door.");
     return {
       result: "admit",
       holderName: displayName(db, ticket.holderId),

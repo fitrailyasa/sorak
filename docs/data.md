@@ -75,7 +75,7 @@ One row, `id = site`.
 | Column | Contents |
 | --- | --- |
 | `title` | At most 80. Default `sorak` |
-| `description` | At most 400. Default `Tiket untuk penonton, bukan untuk calo.` |
+| `description` | At most 400. Default `Tickets for the audience, not for scalpers.` |
 | `google_json` | `clientId`, `clientSecret`, `redirectUri` |
 | `twilio_json` | `accountSid`, `authToken`, `from` |
 | `otp_enabled` | `0` or `1`. Default `0` |
