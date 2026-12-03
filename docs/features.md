@@ -92,7 +92,7 @@ Notes: a second impersonation does not nest. If the impersonator cookie is alrea
 
 ### Gateway checkout
 
-The admin chooses one gateway for checkout: Midtrans Snap or Paymenku. The other gateway's keys stay saved and are not used. A buyer pays the hold in rupiah through that gateway. The ticket is recorded only after the gateway confirms the same amount.
+The admin chooses one gateway for checkout: Midtrans Snap or Paymenku. The other gateway's keys stay saved and are not used. A buyer pays the hold in rupiah through that gateway. The ticket is recorded only after the gateway confirms the payment. Returning from the gateway checks that status several times, then opens the wallet.
 
 Uses: `payment_json` on the `site` row. `POST /api/checkout/holds/{holdId}/gateway` starts Snap or the Paymenku redirect. `POST .../confirm` and the notification routes `POST /api/payments/midtrans` and `POST /api/payments/paymenku` settle the hold. Midtrans notifications are SHA-512 of the order id, status code, gross amount, and server key. Paymenku notifications are HMAC-SHA256 over the timestamp, a dot, and the raw body, accepted within five minutes. The paid amount has to match the hold.
 

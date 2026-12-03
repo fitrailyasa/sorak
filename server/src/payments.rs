@@ -87,22 +87,22 @@ pub fn start(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, origin:
     }
 }
 
-pub fn confirmed(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<bool> {
+pub fn confirmed(payment: &Value, hold_id: &str, amount: i64, provider_ref: &str) -> ApiResult<bool> {
     if !ready(payment) {
         return Ok(false);
     }
     if active(payment) == "paymenku" {
-        paymenku_status(payment, hold_id, "", amount)
+        paymenku_status(payment, hold_id, provider_ref, amount)
     } else {
         midtrans_status(payment, hold_id, amount)
     }
 }
 
-pub fn paymenku_settled(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<bool> {
+pub fn paymenku_settled(payment: &Value, hold_id: &str, amount: i64, provider_ref: &str) -> ApiResult<bool> {
     if text(payment, &["paymenku", "baseUrl"]).is_empty() || text(payment, &["paymenku", "token"]).is_empty() {
         return Ok(false);
     }
-    paymenku_status(payment, hold_id, "", amount)
+    paymenku_status(payment, hold_id, provider_ref, amount)
 }
 
 pub struct Notice {
@@ -199,10 +199,17 @@ fn midtrans_status(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<boo
         None,
         &[("authorization", &format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"])))))],
     )?;
+    if response.as_object().map(|item| item.is_empty()).unwrap_or(true) {
+        return Ok(false);
+    }
     let status = response.get("transaction_status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let fraud = response.get("fraud_status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let remote = money(response.get("gross_amount"));
-    Ok((status == "settlement" || status == "capture") && fraud != "deny" && fraud != "challenge" && remote == amount)
+    let paid = (status == "settlement" || status == "capture" || status == "success") && fraud != "deny" && fraud != "challenge" && (remote == 0 || remote == amount);
+    if !paid {
+        eprintln!("midtrans not settled yet: status={status} fraud={fraud} amount={remote} expected={amount}");
+    }
+    Ok(paid)
 }
 
 fn paymenku_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, origin: &str) -> ApiResult<Value> {
@@ -233,15 +240,23 @@ fn paymenku_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, o
     if redirect.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_GATEWAY, "Could not start payment. Try again."));
     }
-    Ok(json!({ "provider": "paymenku", "redirectUrl": redirect }))
+    let reference = response.get("trx_id").and_then(Value::as_str).or_else(|| response.get("data").and_then(|item| item.get("trx_id")).and_then(Value::as_str)).unwrap_or("").trim();
+    Ok(json!({ "provider": "paymenku", "redirectUrl": redirect, "reference": reference }))
 }
 
 fn paymenku_status(payment: &Value, hold_id: &str, trx_id: &str, amount: i64) -> ApiResult<bool> {
     let body = paymenku_check(payment, hold_id, trx_id)?;
+    if body.as_object().map(|item| item.is_empty()).unwrap_or(true) {
+        return Ok(false);
+    }
     let data = body.get("data").filter(|item| item.is_object()).unwrap_or(&body);
-    let status = data.get("status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
-    let remote = ["amount_received", "amount", "gross_amount"].iter().map(|key| money(data.get(*key))).find(|item| *item > 0).unwrap_or(0);
-    Ok(is_paid(&status) && remote == amount && amount > 0)
+    let status = data.get("status").and_then(Value::as_str).or_else(|| data.get("payment_status").and_then(Value::as_str)).unwrap_or("").to_ascii_lowercase();
+    let remote = ["amount_received", "amount", "gross_amount", "total_amount", "total", "bill_amount"].iter().map(|key| money(data.get(*key))).find(|item| *item > 0).unwrap_or(0);
+    let paid = is_paid(&status) && amount > 0 && (remote == 0 || remote == amount);
+    if !paid {
+        eprintln!("paymenku not settled yet: status={status} amount={remote} expected={amount}");
+    }
+    Ok(paid)
 }
 
 fn paymenku_check(payment: &Value, hold_id: &str, trx_id: &str) -> ApiResult<Value> {
@@ -270,7 +285,10 @@ fn http_json(method: &str, url: &str, payload: Option<&Value>, headers: &[(&str,
         let text = response.text().unwrap_or_default();
         if !status.is_success() {
             eprintln!("payment gateway {method} {url} status {}", status.as_u16());
-            return Err("Could not start payment. Try again.".into());
+            if method == "GET" && matches!(status.as_u16(), 404 | 202 | 409) {
+                return Ok(json!({}));
+            }
+            return Err(if method == "GET" { "The payment could not be confirmed yet." } else { "Could not start payment. Try again." }.into());
         }
         serde_json::from_str(&text).map_err(|_| "Could not start payment. Try again.".to_string())
     };

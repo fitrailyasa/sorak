@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
@@ -13,6 +13,8 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [provider, setProvider] = useState<"midtrans" | "paymenku" | "">("");
   const [ready, setReady] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const watching = useRef(false);
 
   useEffect(() => {
     api<{ paymentProvider?: string; paymentReady?: boolean }>("/api/settings/public")
@@ -40,17 +42,33 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!holdId || !ready || hold?.status !== "open") return;
-    api<{ paid?: boolean }>(`/api/checkout/holds/${holdId}/confirm`, { method: "POST" })
-      .then((body) => {
-        if (body.paid) window.location.href = "/wallet";
-      })
-      .catch(() => undefined);
+    if (window.sessionStorage.getItem(payingKey(holdId)) !== "1") return;
+    void watch(holdId);
   }, [holdId, ready, hold?.status]);
 
-  async function finish() {
-    const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${holdId}/confirm`, { method: "POST" });
-    if (body.paid) window.location.href = "/wallet";
-    else setError("Payment is still pending.");
+  async function watch(id: string) {
+    if (watching.current) return;
+    watching.current = true;
+    setConfirming(true);
+    setBusy(false);
+    setError("");
+    try {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${id}/confirm`, { method: "POST" });
+        if (body.paid) {
+          window.sessionStorage.removeItem(payingKey(id));
+          window.location.href = "/wallet";
+          return;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      }
+      setError("Payment is still pending. The ticket shows in your wallet after the gateway confirms it.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      watching.current = false;
+      setConfirming(false);
+    }
   }
 
   async function pay() {
@@ -61,6 +79,7 @@ export default function CheckoutPage() {
         method: "POST",
         body: JSON.stringify({ origin: window.location.origin }),
       });
+      window.sessionStorage.setItem(payingKey(holdId), "1");
       if (started.provider === "paymenku" && started.redirectUrl) {
         window.location.href = started.redirectUrl;
         return;
@@ -68,10 +87,10 @@ export default function CheckoutPage() {
       if (started.provider === "midtrans" && started.snapToken && started.clientKey && started.snapJsUrl) {
         await loadSnap(started.snapJsUrl, started.clientKey);
         window.snap?.pay(started.snapToken, {
-          onSuccess: () => { void finish().catch((caught) => setError(caught instanceof Error ? caught.message : "Failed.")); },
-          onPending: () => { void finish().catch((caught) => setError(caught instanceof Error ? caught.message : "Failed.")); },
-          onError: () => setError("The payment failed."),
-          onClose: () => setBusy(false),
+          onSuccess: () => { void watch(holdId); },
+          onPending: () => { void watch(holdId); },
+          onError: () => { setError("The payment failed."); setBusy(false); },
+          onClose: () => { void watch(holdId); },
         });
         return;
       }
@@ -110,13 +129,15 @@ export default function CheckoutPage() {
       {error ? <p className="banner">{error}</p> : null}
       {hold?.status === "open" ? (
         <div className="stack">
-          {ready ? (
+          {confirming ? (
+            <p>Confirming the payment…</p>
+          ) : ready ? (
             <p>Pay {idr(hold.amount)} with {label}. The ticket is recorded after the gateway confirms the payment.</p>
           ) : (
             <p>Online payment is not configured.</p>
           )}
           <div className="row">
-            <button type="button" onClick={() => void pay()} disabled={busy || !ready}>
+            <button type="button" onClick={() => void pay()} disabled={busy || confirming || !ready}>
               Pay
             </button>
             <button type="button" onClick={() => void cancel()} disabled={busy}>
@@ -127,6 +148,10 @@ export default function CheckoutPage() {
       ) : null}
     </div>
   );
+}
+
+function payingKey(holdId: string) {
+  return `paying-${holdId}`;
 }
 
 function loadSnap(url: string, clientKey: string) {

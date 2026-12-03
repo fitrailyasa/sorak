@@ -335,6 +335,7 @@ pub fn open(url: &str) -> Result<Connection> {
     ignore_duplicate(conn.query_drop("ALTER TABLE people ADD COLUMN password_hash VARCHAR(128) NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE permissions ADD COLUMN surface VARCHAR(16) NOT NULL DEFAULT 'client'"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN payment_json TEXT NULL"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN provider_ref VARCHAR(120) NULL"))?;
     conn.query_drop("UPDATE permissions SET surface = 'admin' WHERE permission LIKE 'admin.%'").map_err(mysql_err)?;
     conn.query_drop("ALTER TABLE events MODIFY venue VARCHAR(160) NOT NULL").map_err(mysql_err)?;
     Ok(Connection { conn: RefCell::new(conn) })
@@ -513,6 +514,7 @@ CREATE TABLE IF NOT EXISTS payments (
     amount BIGINT NOT NULL,
     status VARCHAR(20) NOT NULL,
     created_at VARCHAR(40) NOT NULL,
+    provider_ref VARCHAR(120) NULL,
     UNIQUE KEY payments_hold (hold_id)
 );
 CREATE TABLE IF NOT EXISTS settings (

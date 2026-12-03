@@ -884,13 +884,45 @@ impl Store {
             }
             let site = ensure_site(conn)?;
             let buyer = crate::payments::Buyer { name: person.display_name.clone(), email: person.email.clone(), phone: person.phone.clone() };
-            crate::payments::start(&site.payment, &hold.id, hold.amount, &buyer, &origin)
+            let started = crate::payments::start(&site.payment, &hold.id, hold.amount, &buyer, &origin)?;
+            let reference = started.get("reference").and_then(Value::as_str).unwrap_or("").trim();
+            if !reference.is_empty() {
+                remember_gateway(conn, &hold, reference)?;
+            }
+            Ok(started)
         })
     }
 
     pub fn confirm_gateway(&self, session: &str, hold_id: &str) -> ApiResult<Value> {
         valid_id(hold_id)?;
         let chain = self.ledger.clone();
+        let pending = self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let hold = own_hold(conn, &person.id, hold_id)?;
+            if hold.status == "paid" {
+                return Ok(None);
+            }
+            if hold.status != "open" && hold.status != "confirming" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
+            }
+            let site = ensure_site(conn)?;
+            let reference = gateway_ref(conn, &hold.id)?;
+            Ok(Some((site.payment, hold.amount, reference)))
+        })?;
+        let Some((payment, amount, reference)) = pending else {
+            return self.with(|conn| {
+                let person = require_buyer(conn, session)?;
+                let hold = own_hold(conn, &person.id, hold_id)?;
+                Ok(json!({ "hold": hold_view(conn, &hold)?, "paid": true }))
+            });
+        };
+        if !crate::payments::confirmed(&payment, hold_id, amount, &reference)? {
+            return self.with(|conn| {
+                let person = require_buyer(conn, session)?;
+                let hold = own_hold(conn, &person.id, hold_id)?;
+                Ok(json!({ "hold": hold_view(conn, &hold)?, "paid": false }))
+            });
+        }
         self.with(|conn| {
             let tx = conn.unchecked_transaction().map_err(db_err)?;
             let person = require_buyer(&tx, session)?;
@@ -900,10 +932,6 @@ impl Store {
             }
             if hold.status != "open" && hold.status != "confirming" {
                 return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
-            }
-            let site = ensure_site(&tx)?;
-            if !crate::payments::confirmed(&site.payment, &hold.id, hold.amount)? {
-                return Ok(json!({ "hold": hold_view(&tx, &hold)?, "paid": false }));
             }
             record_payment(&tx, &hold, "paid")?;
             settle_hold(&tx, &hold, chain.as_deref())?;
@@ -1960,8 +1988,24 @@ fn save_ticket(conn: &Connection, ticket: &TicketRow) -> ApiResult<()> {
 }
 
 fn record_payment(conn: &Connection, hold: &HoldRow, status: &str) -> ApiResult<()> {
-    conn.execute("INSERT IGNORE INTO payments (id, hold_id, amount, status, created_at) VALUES (?1,?2,?3,?4,?5)", params![Uuid::new_v4().to_string(), hold.id, hold.amount, status, now_stamp()]).map_err(db_err)?;
+    conn.execute(
+        "INSERT INTO payments (id, hold_id, amount, status, created_at) VALUES (?1,?2,?3,?4,?5) ON DUPLICATE KEY UPDATE status = ?4",
+        params![Uuid::new_v4().to_string(), hold.id, hold.amount, status, now_stamp()],
+    ).map_err(db_err)?;
     Ok(())
+}
+
+fn remember_gateway(conn: &Connection, hold: &HoldRow, reference: &str) -> ApiResult<()> {
+    conn.execute(
+        "INSERT INTO payments (id, hold_id, amount, status, created_at, provider_ref) VALUES (?1,?2,?3,'open',?4,?5) ON DUPLICATE KEY UPDATE provider_ref = ?5",
+        params![Uuid::new_v4().to_string(), hold.id, hold.amount, now_stamp(), reference],
+    ).map_err(db_err)?;
+    Ok(())
+}
+
+fn gateway_ref(conn: &Connection, hold_id: &str) -> ApiResult<String> {
+    let found: Option<Option<String>> = conn.query_row("SELECT provider_ref FROM payments WHERE hold_id = ?1", params![hold_id], |row| row.get(0)).optional().map_err(db_err)?;
+    Ok(found.flatten().unwrap_or_default())
 }
 
 fn listing_open(ticket: &TicketRow, class: &ClassRow) -> ApiResult<bool> {
@@ -2965,7 +3009,8 @@ fn apply_gateway_notice(conn: &Connection, chain: Option<&sorak::svm::Ledger>, r
     let paid = if midtrans {
         notice.paid && notice.amount == hold.amount
     } else if notice.paid {
-        crate::payments::paymenku_settled(&site.payment, &hold.id, hold.amount)?
+        let reference = gateway_ref(conn, &hold.id)?;
+        crate::payments::paymenku_settled(&site.payment, &hold.id, hold.amount, &reference)?
     } else {
         false
     };
