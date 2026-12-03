@@ -45,6 +45,8 @@ services:
   web:
     build:
       context: ./web
+      args:
+        API_URL: http://api:8080
     ports:
       - "${PORT:-3000}:3000"
     environment:
