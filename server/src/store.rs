@@ -1886,7 +1886,13 @@ fn release_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Le
         chain_ticket.hold_id = hold_bytes;
         state::release_hold(&mut chain_ticket, hold_bytes).map_err(chain::map_rule)?;
         if let Some(ledger) = chain {
-            ledger.release(ticket_key(&ticket), hold_bytes).map_err(chain_err)?;
+            let key = ticket_key(&ticket);
+            let released = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ledger.release(key, hold_bytes)));
+            match released {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => eprintln!("ledger release: {error}"),
+                Err(_) => eprintln!("ledger release panicked"),
+            }
         }
         if hold.kind == "resale" {
             ticket.state = "listed".into();
@@ -1911,7 +1917,10 @@ fn expire_holds(conn: &Connection, chain: Option<&sorak::svm::Ledger>) -> ApiRes
     let holds = stmt.query_map(params![now], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     for hold in holds {
-        release_hold(conn, &hold, chain)?;
+        if let Err(error) = release_hold(conn, &hold, chain) {
+            eprintln!("expire hold {}: {}", hold.id, error.message);
+            continue;
+        }
         conn.execute("UPDATE holds SET status = 'expired' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
     }
     Ok(())
