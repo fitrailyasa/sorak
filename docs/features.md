@@ -1,0 +1,119 @@
+# Features
+
+What each feature is for, what it is built with, and the notes that keep it inside the product rules. Step-by-step behavior is in [workflows](workflows.md). Endpoints are in [routes](routes.md). Requirements IDs are in [product](product.md). Records are in [data](data.md). The first-release cut is in [release](release.md). Middleware, validation, filters, and rate limits are in [guards](guards.md). The checks that prove a sale are in [testing](testing.md).
+
+Core features are the loop a fan and an organizer can finish: publish, verify, buy, hold a ticket, resell under the cap, enter once. Additional features make that loop operable and clearer. They do not replace it.
+
+## Core
+
+### Events and issuance
+
+An organizer publishes a fixed allotment. Each seat becomes one ticket number.
+
+Uses: the organizer pages in the client layout, `events.manage`, MySQL `events` and `classes`, and the Anchor program specified in [contracts](contracts.md). Publish asks the API to mint. The API is the only caller.
+
+Notes: one Token-2022 mint per ticket, supply 1, decimals 0. Mint authority is revoked in that same transaction. Freeze authority and the permanent delegate stay with the program. A second publish does not mint again. Quantity, face price, and a looser cap cannot be edited after issue. The cap can be tightened, and resale can be turned off. Turning resale off cannot be turned back on. WF-1 and WF-2.
+
+### Identity before a purchase
+
+A purchase cap belongs to a person, not to an extra login.
+
+Uses: email and password on `POST /api/auth/login`, the identity page, and `POST /api/identity` with `face` or `linked-account`. The password is stored as a hash and is never returned. Caps count `Owned`, `Listed`, live `Held`, and already `Redeemed` tickets for that person and class.
+
+Notes: a missing identity check stops payment. That is a failed check, not an AI ban. Phone numbers and face data are not sent to the organizer or to door staff. Door staff see the display name. WF-3.
+
+### Screening
+
+Every primary and resale attempt is scored before a hold starts.
+
+Uses: `POST /api/checkout/screen`. Outcomes are `allow`, `step-up`, and `limit`. The attempt row stores the outcome, the allowed quantity, and a group id when the attempt joined a cluster. The organizer overview reads those counts.
+
+Notes: there is no banned outcome. A low-risk buyer sees no risk language. The current scorer is a stand-in, in this order: missing identity returns 403 `identity`; over stock or over the personal cap returns `limit`; a phone ending in `99` that has not passed step-up returns `step-up`; otherwise `allow`. A hold is refused when a required step-up was skipped. WF-4 and WF-8.
+
+### Checkout and the ticket wallet
+
+Rupiah assigns specific tickets. The fan's wallet lists them.
+
+Uses: `POST /api/checkout/holds` (10 minutes), the checkout page, `payments` (one row per hold), and the program move from the event account to the buyer's program-derived token account. The wallet reads `GET /api/wallet/tickets`. History lines are plain language. The mint address is only in the disclosure.
+
+Notes: timeout, cancel, or a failed payment returns a primary ticket to `Issued`. The same hold and the same buyer can be completed again. A completion after another holder already owns the ticket fails, and that extra payment is refunded. It does not become a second ticket. If money is taken and the write has not landed, the wallet shows confirming and the retry does not charge again. The fan does not see gas, a seed phrase, or a request to sign for the NFT. WF-5.
+
+### Resale under the cap
+
+A holder who cannot attend lists that same ticket on sorak.
+
+Uses: `POST /api/tickets/{id}/listing` with a price in IDR, the public listing on the event page, and the same screening and checkout as a primary buy. The program stores the asking price on the ticket account and the cap on the class. The resale instruction reads those stored values.
+
+Notes: a price above the cap is refused in the form and again in the program. The seller cannot buy their own listing. While listed, that ticket has no door code. Cancel returns it to `Owned` only when checkout does not already hold it. A failed resale payment returns the ticket to `Listed`. The same mint moves. The ticket number does not change. WF-6.
+
+### Door
+
+Staff admit the holder once. A photograph of an older code does not enter.
+
+Uses: the holder page inside the check-in window (door time until event end), `GET /api/wallet/tickets/{id}/code`, and `POST /api/door/events/{eventId}/scans`. The payload is `SRK.[ticket-number].[time-slice]`. The six-digit fallback uses the same slice. Default rotation is 30 seconds. `door.scan` is the permission.
+
+Notes: the code exists only for the owner, state `Owned`, inside the window. Results are `admit`, `already_used`, `expired`, `wrong_event`, and `not_valid`. The admit word on the client screen is "Admit". Admit shows the display name and the class, then sets `Redeemed` on the ticket account. The NFT stays where it is. It is not burned. A second scan does not admit. Staff do not see a risk score. WF-7.
+
+## Additional
+
+These sit on top of the loop. The loop still works if a pilot turns the optional ones off.
+
+### Two layouts and the permission surface
+
+Role names do not get folders. A permission row stores `surface` as `client` or `admin`. That column chooses the shell.
+
+Uses: the `permissions` table (`role_name`, `permission`, `surface`), `GET /api/me` returning `permissions` as `{ key, surface }[]`, one `(client)` layout, and one `(admin)` layout. Seeded surfaces: `admin.users`, `admin.settings`, `admin.roles`, and `admin.catalog` are `admin`. `events.manage`, `door.scan`, and `tickets.buy` are `client`. The same key always has the same surface.
+
+Notes: an account may hold both surfaces and then sees both shells. The client header shows a destination only when the account has that client permission. The admin shell opens when any permission has surface `admin`. Both sites are English. The client site stays black on white, Arial. The screen contracts are [ui-client](ui-client.md) and [ui-admin](ui-admin.md).
+
+### Admin console
+
+Operators edit accounts, roles, the site row, and the live catalog without opening the database. The catalog is events, ticket categories (`classes`), and tickets.
+
+Uses: shadcn/ui `base-nova` on Tailwind v4, Base UI, Lucide, and the pieces named in [ui-admin](ui-admin.md). Users and roles are paged by the API at 10, 50, or 100. The user role filter is a multi-select: an account matches when it has any selected role. Settings is an in-place form. Create, edit, and delete open a dialog.
+
+Notes: icons are only the theme control, create, edit, delete, save, cancel, back, impersonate, sidebar destinations, page previous and next, and badges. Filters, columns, and the signed-in name stay text. The name sits at the right of the admin header and opens that account's profile. The last admin cannot be removed or lose the admin role. The `admin` role cannot be deleted or lose `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`. A role that is still assigned cannot be deleted. Catalog writes follow the same limits as a published event: quantity, face price, and a looser cap stay fixed after tickets are issued, and resale that is off stays off. Admin does not mint and does not change a ticket state. List reads allow 600 per 10 minutes. Writes allow 30. WF-10.
+
+### Sign-in extras
+
+Password login is the way in. One-time codes and Google are optional.
+
+Uses: the `site` settings row for `otp_enabled`, `google_json`, and `twilio_json`. Codes are 6 digits, stored as a hash, valid for 5 minutes, and lock after 5 failures. The pending step uses the `pending` cookie. Google uses `oauth` for state.
+
+Notes: the one-time-code switch defaults to off. While it is off, register collects name, email, phone, and password and creates the session immediately. While it is on, manual registration verifies email and then phone. Google asks only for the phone. If Twilio is empty, codes go to the API log and `DATA_DIR/otp-outbox.log` (default directory `data`). They are not returned in JSON. If the Google id or secret is empty, the button returns to `/login?error=google`. Seeded logins, inserted only when the email is missing, are `admin@admin.com`, `organizer@admin.com`, `door@admin.com`, and `user@user.com`. Each password is `password`.
+
+### Impersonation
+
+An operator with `admin.users` opens the site as another account, then returns.
+
+Uses: `POST /api/admin/users/{personId}/impersonate` and `POST /api/admin/impersonate/stop`. The browser session becomes the target. The admin session id stays in the `impersonator` cookie (`httpOnly`, 14 days). `GET /api/me` reports `impersonating`.
+
+Notes: a second impersonation does not nest. If the impersonator cookie is already set, that cookie is the actor. Stop restores the admin session and deletes the temporary one. Logout deletes both sessions and clears both cookies. The client header button is "Back to admin". The admin header button is "Stop impersonating". Both return to `/admin`.
+
+### Local wallet payment
+
+Checkout can take a browser signature for the rupiah amount on the in-process ledger. This is an extra way to pay a hold. It is not how the fan holds the ticket.
+
+Uses: `POST /api/checkout/holds/{holdId}/payment` with `{ publicKey }`, which funds that wallet on the local ledger and returns the treasury, the lamport amount, and a blockhash. `POST .../pay` accepts `{ publicKey, transaction }` or the test body `{ result: success | fail | confirming }`. The signed transaction is a System Program transfer of that hold's amount to the ledger treasury. The browser uses `signTransaction`. It does not use `signAndSendTransaction`.
+
+Notes: the NFT still moves only through the program, into a program-derived frozen token account. The hot API key is not the token owner and not the upgrade authority. The wallet signature does not thaw the ticket and does not place the mint in Phantom. The ledger is the in-process one started with `CHAIN_MODE=memory`. These transactions are not sent to a public Solana cluster. A proof link may point at the local ledger at `http://127.0.0.1:8080/rpc`.
+
+### Site copy and the demo catalog
+
+The public title and description come from MySQL, not from the environment. The default title is `sorak`. The default description is `Tickets for the audience, not for scalpers.`
+
+Uses: `GET /api/settings/public` for the title, the description, `otpEnabled`, and `googleEnabled`. Secrets stay on the admin settings response. `POST /api/sim/reset` rebuilds the event catalog when `SIM_ALLOW_RESET` is not `false`.
+
+Notes: reset does not delete the settings row and does not clear the ledger, so minting the same seats again is skipped. Catalog people who are not the four logins stay so the route-map states can be seen. They are not a way to sign in.
+
+### Later
+
+Specified so the first release does not block them. Not part of the loop above.
+
+| Feature | Uses when it ships | Note |
+| --- | --- | --- |
+| Resale royalty | A percent of the recorded listing price, split inside settlement. WF-9 | The buyer still pays one price. Off-platform premiums are not royalty |
+| Face match at the door | The identity already on file, compared at scan | Aimed at people who sell the account. The rotating code stays |
+| Appeals and a review queue | An operator list of repeated step-ups and clusters | A score still does not close an account by itself |
+| Refunds and cancellation | A path from `Owned` to a non-redeemable state | Not a second mint |
+| Seat maps, promo codes, waitlists | Extra fields on the class and the event page | Allotment rules stay the same |
