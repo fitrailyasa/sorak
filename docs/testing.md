@@ -206,7 +206,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 
 Do these in the running site after the API cases, on a wide window and on a narrow one.
 
-1. Sign in as `user@user.com`. The header shows `Events` and `Wallet`. It does not show `Organizer` or `Door`.
+1. Sign in as `user@user.com`. The header shows `Events` and `My tickets`. It does not show `Organizer` or `Door`.
 2. Open the Konser Utara ticket that is before door time. No QR.
 3. Open a sold-out event. No primary buy. A listing under the cap is still shown.
 4. Sign in as `organizer@admin.com`. Create a draft, publish, and confirm a second publish does not add tickets.

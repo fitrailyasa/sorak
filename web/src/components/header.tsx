@@ -43,7 +43,7 @@ export function Header({ siteName }: { siteName: string }) {
         </Link>
         <nav>
           <Link href="/events">Events</Link>
-          {client("tickets.buy") ? <Link href="/wallet">Wallet</Link> : null}
+          {client("tickets.buy") ? <Link href="/my-tickets">My tickets</Link> : null}
           {client("events.manage") ? <Link href="/organizer">Organizer</Link> : null}
           {client("door.scan") ? <Link href="/door">Door</Link> : null}
           {admin ? <Link href="/admin">Admin</Link> : null}

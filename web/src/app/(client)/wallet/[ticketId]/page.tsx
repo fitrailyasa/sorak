@@ -86,6 +86,9 @@ export default function TicketPage() {
 
   return (
     <div className="stack">
+      <p>
+        <Link href="/my-tickets">My tickets</Link>
+      </p>
       <h1>{ticket.eventName}</h1>
       <p>
         {ticket.className} · {ticket.ticketNumber}

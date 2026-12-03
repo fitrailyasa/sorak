@@ -10,7 +10,7 @@ The client shell is plain page CSS, not shadcn.
 
 | Piece | What it is for |
 | --- | --- |
-| Next.js route group `(client)` | Home, events, login, register, verify phone, identity, step-up, checkout, wallet, organizer, and door. One layout wraps them in `SiteShell` |
+| Next.js route group `(client)` | Home, events, login, register, verify phone, identity, step-up, checkout, my tickets, wallet ticket, organizer, and door. One layout wraps them in `SiteShell` |
 | `.site` | Unlayered CSS. White background, black text, Arial. It beats layered Tailwind, so admin utilities do not restyle these pages |
 | `web/src/components/header.tsx` | The top bar. The title comes from public settings |
 | `api()` in `web/src/lib/api-client.ts` | `credentials: "include"`, `cache: "no-store"`. A failure without an `error` field shows `Request failed.` A server or proxy failure shows `The server is unavailable. Try again.` |
@@ -24,7 +24,7 @@ Always: the site title and `Events`.
 
 | Permission | Surface | Link |
 | --- | --- | --- |
-| `tickets.buy` | client | `Wallet` |
+| `tickets.buy` | client | `My tickets` |
 | `events.manage` | client | `Organizer` |
 | `door.scan` | client | `Door` |
 | any permission | admin | `Admin`, which opens the other layout |
@@ -46,7 +46,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
 | `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes |
-| `/wallet` | Upcoming and past. A confirming ticket has no second pay button |
+| `/my-tickets` | Upcoming and past tickets for the signed-in buyer. A confirming ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR appears only inside the door window and changes every 30 seconds. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
 | `/organizer` | That account's events and create |

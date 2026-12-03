@@ -42,7 +42,7 @@ web/src/app
   layout.tsx    html and body only
   (client)      client layout: user header, English, black and white
                 home, events, login, register, verify phone,
-                identity, step-up, checkout, wallet,
+                identity, step-up, checkout, my tickets, wallet,
                 organizer pages, door pages
   (admin)       admin layout: shadcn sidebar, no client header
     admin       dashboard, users, settings, roles
@@ -97,7 +97,7 @@ One row, `id = site`.
 
 ## Pages
 
-The user-site top menu always shows Events. Wallet, Organizer, and Door appear only when the account has `tickets.buy`, `events.manage`, or `door.scan`. Admin appears when any permission has surface `admin` and opens the other layout. Opening an address without that permission returns home. `/admin` without an admin-surface permission also returns home. The screen contracts are [ui-client](ui-client.md) and [ui-admin](ui-admin.md).
+The user-site top menu always shows Events. My tickets, Organizer, and Door appear only when the account has `tickets.buy`, `events.manage`, or `door.scan`. Admin appears when any permission has surface `admin` and opens the other layout. Opening an address without that permission returns home. `/admin` without an admin-surface permission also returns home. The screen contracts are [ui-client](ui-client.md) and [ui-admin](ui-admin.md).
 
 | Route | Who | Contents |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ The user-site top menu always shows Events. Wallet, Organizer, and Door appear o
 | `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
 | `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed |
-| `/wallet` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button |
+| `/my-tickets` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, code only inside the door window, sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
 | `/organizer` | `events.manage` | Their events and a create button |
@@ -308,9 +308,9 @@ Publish is refused when quantity is below 1, price is below 1, the resale cap is
 
 | Role | Default permission | May | May not |
 | --- | --- | --- | --- |
-| Buyer | `tickets.buy` | Wallet, buy, resale, identity, step-up | Publish an event, scan, open the admin panel |
-| Organizer | `events.manage` | Draft, publish, overview of their own events | Wallet and buy, someone else's event, the admin panel |
-| Door staff | `door.scan` | Event list and scan | Change a price, wallet, buy, the admin panel |
+| Buyer | `tickets.buy` | My tickets, buy, resale, identity, step-up | Publish an event, scan, open the admin panel |
+| Organizer | `events.manage` | Draft, publish, overview of their own events | My tickets and buy, someone else's event, the admin panel |
+| Door staff | `door.scan` | Event list and scan | Change a price, my tickets, buy, the admin panel |
 | Admin | `admin.users`, `admin.settings`, `admin.roles`, `admin.catalog` | Dashboard, paged users, in-place settings, paged roles, and the event, category, and ticket lists | Buy and scan, unless that role is also checked |
 
 One account may hold more than one role. Pages follow the permission, not the role name alone. Without a cookie, an endpoint that needs an account returns 401.

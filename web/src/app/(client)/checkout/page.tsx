@@ -57,12 +57,12 @@ export default function CheckoutPage() {
         const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${id}/confirm`, { method: "POST" });
         if (body.paid) {
           window.sessionStorage.removeItem(payingKey(id));
-          window.location.href = "/wallet";
+          window.location.href = "/my-tickets";
           return;
         }
         await new Promise((resolve) => window.setTimeout(resolve, 2000));
       }
-      setError("Payment is still pending. The ticket shows in your wallet after the gateway confirms it.");
+      setError("Payment is still pending. The ticket shows on My tickets after the gateway confirms it.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
     } finally {
