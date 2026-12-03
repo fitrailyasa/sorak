@@ -33,6 +33,7 @@ export default function UsersPage() {
   const [total, setTotal] = useState(0);
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
+  const [ready, setReady] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -42,6 +43,13 @@ export default function UsersPage() {
   const [form, setForm] = useState(empty);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q") ?? "";
+    setDraft(q);
+    setSearch(q);
+    setReady(true);
+  }, []);
 
   useEffect(() => {
     const next = draft.trim();
@@ -55,6 +63,7 @@ export default function UsersPage() {
   }, [draft]);
 
   useEffect(() => {
+    if (!ready) return;
     const params = new URLSearchParams({ q: search, page: String(page), pageSize: String(pageSize) });
     if (picked.length > 0) params.set("role", picked.join(","));
     api<{ users: AdminUser[]; total: number }>(`/api/admin/users?${params}`)
@@ -64,7 +73,7 @@ export default function UsersPage() {
         setError("");
       })
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
-  }, [search, picked, page, pageSize, reload]);
+  }, [ready, search, picked, page, pageSize, reload]);
 
   useEffect(() => {
     api<{ roles: RoleRow[]; total: number }>("/api/admin/roles?pageSize=100")

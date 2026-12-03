@@ -175,7 +175,7 @@ Create, edit, and delete open a modal. Create and delete are only for a draft ev
 | State | All, or `issued`, `held`, `owned`, `listed`, `redeemed` |
 | Show | 10, 50, or 100 |
 
-Columns are number, event, category, seat, state, holder, and listing price. The holder is the display name. An empty holder is shown as a dash. The mint address stays off this table.
+Columns are number, event, category, seat, state, holder, and listing price. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table.
 
 ## Limits
 

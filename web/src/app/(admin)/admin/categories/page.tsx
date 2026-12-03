@@ -46,6 +46,7 @@ export default function CategoriesPage() {
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [eventId, setEventId] = useState("all");
+  const [ready, setReady] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
@@ -54,6 +55,16 @@ export default function CategoriesPage() {
   const [form, setForm] = useState(blank);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q") ?? "";
+    const event = params.get("event") ?? "";
+    setDraft(q);
+    setSearch(q);
+    if (event) setEventId(event);
+    setReady(true);
+  }, []);
 
   useEffect(() => {
     const next = draft.trim();
@@ -67,6 +78,7 @@ export default function CategoriesPage() {
   }, [draft]);
 
   useEffect(() => {
+    if (!ready) return;
     const params = new URLSearchParams({ q: search, page: String(page), pageSize: String(pageSize) });
     if (eventId !== "all") params.set("event", eventId);
     api<{ categories: Category[]; total: number }>(`/api/admin/categories?${params}`)
@@ -76,7 +88,7 @@ export default function CategoriesPage() {
         setError("");
       })
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
-  }, [search, eventId, page, pageSize, reload]);
+  }, [ready, search, eventId, page, pageSize, reload]);
 
   useEffect(() => {
     api<{ events: EventOption[]; total: number }>("/api/admin/events?pageSize=100")

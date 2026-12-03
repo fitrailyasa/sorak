@@ -35,6 +35,7 @@ export default function EventsPage() {
   const [total, setTotal] = useState(0);
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
+  const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -43,6 +44,13 @@ export default function EventsPage() {
   const [editing, setEditing] = useState<AdminEvent | null>(null);
   const [form, setForm] = useState<AdminEvent | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q") ?? "";
+    setDraft(q);
+    setSearch(q);
+    setReady(true);
+  }, []);
 
   useEffect(() => {
     const next = draft.trim();
@@ -58,6 +66,7 @@ export default function EventsPage() {
   useEffect(() => {
     const params = new URLSearchParams({ q: search, page: String(page), pageSize: String(pageSize) });
     if (status !== "all") params.set("status", status);
+    if (!ready) return;
     api<{ events: AdminEvent[]; total: number }>(`/api/admin/events?${params}`)
       .then((body) => {
         setRows(body.events);
@@ -65,7 +74,7 @@ export default function EventsPage() {
         setError("");
       })
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
-  }, [search, status, page, pageSize, reload]);
+  }, [ready, search, status, page, pageSize, reload]);
 
   function openEdit(row: AdminEvent) {
     setForm({ ...row });

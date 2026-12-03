@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Notice, Pager, ToneBadge } from "@/app/(admin)/admin/chrome";
@@ -144,11 +145,17 @@ export default function TicketsPage() {
             {rows.map((row) => (
               <TableRow key={row.ticketNumber}>
                 <TableCell>{row.ticketNumber}</TableCell>
-                <TableCell>{row.eventName}</TableCell>
-                <TableCell>{row.categoryName}</TableCell>
+                <TableCell>
+                  <Link className="underline underline-offset-4" href={`/admin/events?q=${encodeURIComponent(row.eventName)}`}>{row.eventName}</Link>
+                </TableCell>
+                <TableCell>
+                  <Link className="underline underline-offset-4" href={`/admin/categories?event=${encodeURIComponent(row.eventId)}&q=${encodeURIComponent(row.categoryName)}`}>{row.categoryName}</Link>
+                </TableCell>
                 <TableCell>{row.seat}</TableCell>
                 <TableCell><ToneBadge tone={row.state}>{row.state}</ToneBadge></TableCell>
-                <TableCell>{row.holderName || "—"}</TableCell>
+                <TableCell>
+                  {row.holderName ? <Link className="underline underline-offset-4" href={`/admin/users?q=${encodeURIComponent(row.holderName)}`}>{row.holderName}</Link> : "—"}
+                </TableCell>
                 <TableCell>{row.listingPrice ?? "—"}</TableCell>
               </TableRow>
             ))}
