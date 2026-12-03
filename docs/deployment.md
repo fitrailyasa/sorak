@@ -60,7 +60,7 @@ Process settings only. Site title, description, Google, and Twilio are the MySQL
 | `SESSION_COOKIE` | API | Default `session` |
 | `CHAIN_MODE` | API | `memory`. Any other value exits |
 | `SIM_ALLOW_RESET` | API | `false` on a server |
-| `API_URL` | Web | `http://api:8080` in compose. `http://127.0.0.1:8080` when Next runs on the host. The `/api` proxy is fixed when the web image is built, so a change needs `docker compose up -d --build` |
+| `API_URL` | Web | `http://api:8080` in compose. `http://127.0.0.1:8080` when Next runs on the host. The site reads this when a request arrives, so the container environment is the address it calls |
 
 Removed and not read: `SITE_NAME`, `SITE_TAGLINE`, `SITE_INTRO`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN`, `ORGANIZER_PHONES`, `DOOR_PHONES`.
 
