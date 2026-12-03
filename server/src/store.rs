@@ -2180,6 +2180,7 @@ fn phase(now: i64, event: &EventRow, remaining: i64) -> &'static str {
     if now < open { "upcoming" } else if now > close { "closed" } else if remaining <= 0 { "soldout" } else { "open" }
 }
 
+#[cfg(test)]
 fn ensure_person(conn: &Connection, phone: &str, organizers: &[String], doors: &[String]) -> ApiResult<Person> {
     if let Some(person) = load_person_phone(conn, phone)? {
         return Ok(person);

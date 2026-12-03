@@ -341,6 +341,7 @@ pub fn open(url: &str) -> Result<Connection> {
     Ok(Connection { conn: RefCell::new(conn) })
 }
 
+#[cfg(test)]
 pub fn drop_database(url: &str, name: &str) -> Result<()> {
     if !name.chars().all(|item| item.is_ascii_alphanumeric() || item == '_') {
         return Err(Error::Message("database name is not valid".into()));
@@ -351,6 +352,7 @@ pub fn drop_database(url: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn database_url(name: &str) -> String {
     let base = std::env::var("DATABASE_URL").unwrap_or_else(|_| "mysql://root@127.0.0.1:3306/sorak".into());
     let (server, _) = split_database(&base).unwrap_or(("mysql://root@127.0.0.1:3306/mysql".into(), "sorak".into()));
