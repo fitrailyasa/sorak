@@ -834,22 +834,9 @@ impl Store {
         })
     }
 
-    pub fn prepare_payment(&self, session: &str, hold_id: &str, body: &Value) -> ApiResult<Value> {
+    pub fn prepare_payment(&self, _session: &str, hold_id: &str, _body: &Value) -> ApiResult<Value> {
         valid_id(hold_id)?;
-        let wallet = body.get("publicKey").and_then(Value::as_str).unwrap_or("");
-        let payer = wallet.parse::<Pubkey>().map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet is not valid."))?;
-        let ledger = self.ledger.clone().ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "The ledger is not running."))?;
-        let amount = self.with(|conn| {
-            let person = require_buyer(conn, session)?;
-            let hold = own_hold(conn, &person.id, hold_id)?;
-            if hold.status != "open" {
-                return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
-            }
-            Ok(hold.amount as u64)
-        })?;
-        ledger.fund(payer, amount).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The wallet could not be funded: {error}")))?;
-        let blockhash = ledger.latest_blockhash().map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The wallet could not be funded: {error}")))?;
-        Ok(json!({ "publicKey": payer.to_string(), "treasury": ledger.treasury().to_string(), "lamports": amount, "blockhash": blockhash }))
+        Err(ApiError::new(StatusCode::BAD_REQUEST, "Payment is in rupiah."))
     }
 
     pub fn pay(&self, session: &str, hold_id: &str, body: &Value) -> ApiResult<Value> {
@@ -862,17 +849,9 @@ impl Store {
             if hold.status != "open" {
                 return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
             }
-            let signed = body.get("transaction").and_then(Value::as_str).unwrap_or("");
-            let wallet = body.get("publicKey").and_then(Value::as_str).unwrap_or("");
             let result = body.get("result").and_then(Value::as_str).unwrap_or("");
-            if !signed.is_empty() {
-                let payer = wallet.parse::<Pubkey>().map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet is not valid."))?;
-                let bytes = decode_base64(signed).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet transaction is not valid."))?;
-                let ledger = chain.clone().ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "The ledger is not running."))?;
-                ledger.submit_payment(bytes, payer, hold.amount as u64).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("The wallet payment failed: {error}")))?;
-                record_payment(&tx, &hold, "paid")?;
-                settle_hold(&tx, &hold, chain.as_deref())?;
-                hold.status = "paid".into();
+            if body.get("transaction").and_then(Value::as_str).is_some() || body.get("publicKey").and_then(Value::as_str).is_some() {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "Payment is in rupiah."));
             } else if result == "fail" {
                 release_hold(&tx, &hold, chain.as_deref())?;
                 tx.execute("UPDATE holds SET status = 'failed' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
@@ -3122,31 +3101,6 @@ fn mint_job(event_id: &str, class: &ClassRow, seats: u32) -> sorak::svm::MintJob
     }
 }
 
-fn decode_base64(value: &str) -> Result<Vec<u8>, ()> {
-    fn val(byte: u8) -> Result<u8, ()> {
-        match byte {
-            b'A'..=b'Z' => Ok(byte - b'A'),
-            b'a'..=b'z' => Ok(byte - b'a' + 26),
-            b'0'..=b'9' => Ok(byte - b'0' + 52),
-            b'+' => Ok(62),
-            b'/' => Ok(63),
-            _ => Err(()),
-        }
-    }
-    let bytes = value.trim().as_bytes();
-    if bytes.len() % 4 != 0 { return Err(()); }
-    let mut out = Vec::new();
-    for chunk in bytes.chunks(4) {
-        let (a, b, c, d) = (chunk[0], chunk[1], chunk[2], chunk[3]);
-        let (c_pad, d_pad) = (c == b'=', d == b'=');
-        let word = ((val(a)? as u32) << 18) | ((val(b)? as u32) << 12) | ((if c_pad { 0 } else { val(c)? as u32 }) << 6) | if d_pad { 0 } else { val(d)? as u32 };
-        out.push((word >> 16) as u8);
-        if !c_pad { out.push((word >> 8) as u8); }
-        if !d_pad { out.push(word as u8); }
-    }
-    Ok(out)
-}
-
 fn db_err(error: db::Error) -> ApiError {
     let text = error.to_string();
     eprintln!("database: {text}");
@@ -3401,7 +3355,7 @@ mod tests {
         store.identity(&buyer, &json!({ "displayName": "Sari", "method": "face" })).unwrap();
         let hold = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
         let hold_id = hold["hold"]["id"].as_str().unwrap();
-        assert_eq!(pay_from_wallet(&store, &buyer, hold_id)["hold"]["status"], "paid");
+        assert_eq!(pay_hold(&store, &buyer, hold_id)["hold"]["status"], "paid");
         assert_eq!(ledger.inspect(mint).unwrap().amount, 0);
         let seller_token = token_account_of(&store);
         let seller_holding = ledger.holding(seller_token.parse().unwrap()).unwrap();
@@ -3416,7 +3370,7 @@ mod tests {
         store.identity(&next, &json!({ "displayName": "Dewi", "method": "face" })).unwrap();
         let resale = store.create_hold(&next, &json!({ "ticketId": ticket_id })).unwrap();
         let resale_id = resale["hold"]["id"].as_str().unwrap();
-        pay_from_wallet(&store, &next, resale_id);
+        pay_hold(&store, &next, resale_id);
         assert_eq!(ledger.holding(seller_token.parse().unwrap()).unwrap().amount, 0);
         let buyer_token = token_account_of(&store);
         let buyer_holding = ledger.holding(buyer_token.parse().unwrap()).unwrap();
@@ -3425,48 +3379,8 @@ mod tests {
         assert_ne!(seller_token, buyer_token);
     }
 
-    fn pay_from_wallet(store: &Store, session: &str, hold_id: &str) -> Value {
-        use solana_sdk::signature::{Keypair, Signer};
-        use solana_sdk::system_instruction;
-        use solana_sdk::transaction::Transaction;
-        let key = Keypair::new();
-        let prepared = store.prepare_payment(session, hold_id, &json!({ "publicKey": key.pubkey().to_string() })).expect("prepare wallet payment");
-        let blockhash = prepared["blockhash"].as_str().unwrap().parse().unwrap();
-        let treasury = prepared["treasury"].as_str().unwrap().parse().unwrap();
-        let lamports = prepared["lamports"].as_u64().unwrap();
-        let instruction = system_instruction::transfer(&key.pubkey(), &treasury, lamports);
-        let transaction = Transaction::new_signed_with_payer(&[instruction], Some(&key.pubkey()), &[&key], blockhash);
-        let raw = encode_base64(&bincode::serialize(&transaction).unwrap());
-        store.pay(session, hold_id, &json!({ "publicKey": key.pubkey().to_string(), "transaction": raw })).expect("wallet payment")
-    }
-
-    fn encode_base64(data: &[u8]) -> String {
-        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        let mut index = 0;
-        while index + 3 <= data.len() {
-            let word = ((data[index] as u32) << 16) | ((data[index + 1] as u32) << 8) | data[index + 2] as u32;
-            out.push(TABLE[((word >> 18) & 63) as usize] as char);
-            out.push(TABLE[((word >> 12) & 63) as usize] as char);
-            out.push(TABLE[((word >> 6) & 63) as usize] as char);
-            out.push(TABLE[(word & 63) as usize] as char);
-            index += 3;
-        }
-        let rest = data.len() - index;
-        if rest == 1 {
-            let word = (data[index] as u32) << 16;
-            out.push(TABLE[((word >> 18) & 63) as usize] as char);
-            out.push(TABLE[((word >> 12) & 63) as usize] as char);
-            out.push('=');
-            out.push('=');
-        } else if rest == 2 {
-            let word = ((data[index] as u32) << 16) | ((data[index + 1] as u32) << 8);
-            out.push(TABLE[((word >> 18) & 63) as usize] as char);
-            out.push(TABLE[((word >> 12) & 63) as usize] as char);
-            out.push(TABLE[((word >> 6) & 63) as usize] as char);
-            out.push('=');
-        }
-        out
+    fn pay_hold(store: &Store, session: &str, hold_id: &str) -> Value {
+        store.pay(session, hold_id, &json!({ "result": "success" })).expect("pay")
     }
 
     fn token_account_of(store: &Store) -> String {

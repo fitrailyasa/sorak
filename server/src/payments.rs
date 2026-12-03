@@ -78,7 +78,7 @@ pub struct Buyer {
 
 pub fn start(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, origin: &str) -> ApiResult<Value> {
     if !ready(payment) {
-        return Ok(json!({ "provider": "wallet" }));
+        return Err(ApiError::new(StatusCode::CONFLICT, "Online payment is not configured."));
     }
     if active(payment) == "paymenku" {
         paymenku_create(payment, hold_id, amount, buyer, origin)

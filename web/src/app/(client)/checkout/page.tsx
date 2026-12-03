@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
-import { connectWallet, savedWallet, signTransfer } from "@/lib/wallet";
 import type { HoldView } from "@/lib/types";
 
 export default function CheckoutPage() {
@@ -12,14 +11,16 @@ export default function CheckoutPage() {
   const [error, setError] = useState("");
   const [holdId, setHoldId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [wallet, setWallet] = useState("");
-  const [provider, setProvider] = useState<"wallet" | "midtrans" | "paymenku">("wallet");
+  const [provider, setProvider] = useState<"midtrans" | "paymenku" | "">("");
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    setWallet(savedWallet());
     api<{ paymentProvider?: string; paymentReady?: boolean }>("/api/settings/public")
-      .then((body) => setProvider(body.paymentReady && body.paymentProvider === "paymenku" ? "paymenku" : body.paymentReady ? "midtrans" : "wallet"))
-      .catch(() => setProvider("wallet"));
+      .then((body) => {
+        setReady(Boolean(body.paymentReady));
+        setProvider(body.paymentProvider === "paymenku" ? "paymenku" : "midtrans");
+      })
+      .catch(() => setReady(false));
   }, []);
 
   useEffect(() => {
@@ -38,25 +39,13 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    if (!holdId || provider === "wallet" || hold?.status !== "open") return;
+    if (!holdId || !ready || hold?.status !== "open") return;
     api<{ paid?: boolean }>(`/api/checkout/holds/${holdId}/confirm`, { method: "POST" })
       .then((body) => {
         if (body.paid) window.location.href = "/wallet";
       })
       .catch(() => undefined);
-  }, [holdId, provider, hold?.status]);
-
-  async function connect() {
-    setError("");
-    setBusy(true);
-    try {
-      setWallet(await connectWallet());
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [holdId, ready, hold?.status]);
 
   async function finish() {
     const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${holdId}/confirm`, { method: "POST" });
@@ -86,16 +75,8 @@ export default function CheckoutPage() {
         });
         return;
       }
-      const prepared = await api<{ treasury: string; lamports: number; blockhash: string }>(`/api/checkout/holds/${holdId}/payment`, {
-        method: "POST",
-        body: JSON.stringify({ publicKey: wallet }),
-      });
-      const transaction = await signTransfer(wallet, prepared.treasury, prepared.lamports, prepared.blockhash);
-      await api(`/api/checkout/holds/${holdId}/pay`, {
-        method: "POST",
-        body: JSON.stringify({ publicKey: wallet, transaction }),
-      });
-      window.location.href = "/wallet";
+      setError("Online payment is not configured.");
+      setBusy(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
       setBusy(false);
@@ -108,6 +89,8 @@ export default function CheckoutPage() {
   }
 
   if (!hold && !error) return <p>Loading…</p>;
+
+  const label = provider === "paymenku" ? "Paymenku" : "Midtrans";
 
   return (
     <div className="stack">
@@ -127,24 +110,15 @@ export default function CheckoutPage() {
       {error ? <p className="banner">{error}</p> : null}
       {hold?.status === "open" ? (
         <div className="stack">
-          {provider === "wallet" ? (
-            <>
-              <p>Pay with Phantom. The ticket stays recorded in this site&apos;s wallet.</p>
-              {wallet ? <p>Wallet {wallet}</p> : null}
-            </>
+          {ready ? (
+            <p>Pay {idr(hold.amount)} with {label}. The ticket is recorded after the gateway confirms the payment.</p>
           ) : (
-            <p>{provider === "midtrans" ? "Pay with Midtrans." : "Pay with Paymenku."} The ticket is recorded after the gateway confirms the payment.</p>
+            <p>Online payment is not configured.</p>
           )}
           <div className="row">
-            {provider !== "wallet" || wallet ? (
-              <button type="button" onClick={() => void pay()} disabled={busy}>
-                Pay
-              </button>
-            ) : (
-              <button type="button" onClick={() => void connect()} disabled={busy}>
-                Connect wallet
-              </button>
-            )}
+            <button type="button" onClick={() => void pay()} disabled={busy || !ready}>
+              Pay
+            </button>
             <button type="button" onClick={() => void cancel()} disabled={busy}>
               Cancel
             </button>

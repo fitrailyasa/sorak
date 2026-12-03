@@ -96,15 +96,7 @@ The admin chooses one gateway for checkout: Midtrans Snap or Paymenku. The other
 
 Uses: `payment_json` on the `site` row. `POST /api/checkout/holds/{holdId}/gateway` starts Snap or the Paymenku redirect. `POST .../confirm` and the notification routes `POST /api/payments/midtrans` and `POST /api/payments/paymenku` settle the hold. Midtrans notifications are SHA-512 of the order id, status code, gross amount, and server key. Paymenku notifications are HMAC-SHA256 over the timestamp, a dot, and the raw body, accepted within five minutes. The paid amount has to match the hold.
 
-Notes: until the active gateway has its keys, checkout still uses the local wallet payment below. Switching the gateway does not delete the unused keys.
-
-### Local wallet payment
-
-Checkout can take a browser signature for the rupiah amount on the in-process ledger. This is an extra way to pay a hold. It is not how the fan holds the ticket.
-
-Uses: `POST /api/checkout/holds/{holdId}/payment` with `{ publicKey }`, which funds that wallet on the local ledger and returns the treasury, the lamport amount, and a blockhash. `POST .../pay` accepts `{ publicKey, transaction }` or the test body `{ result: success | fail | confirming }`. The signed transaction is a System Program transfer of that hold's amount to the ledger treasury. The browser uses `signTransaction`. It does not use `signAndSendTransaction`.
-
-Notes: the NFT still moves only through the program, into a program-derived frozen token account. The hot API key is not the token owner and not the upgrade authority. The wallet signature does not thaw the ticket and does not place the mint in Phantom. The ledger is the in-process one started with `CHAIN_MODE=memory`. These transactions are not sent to a public Solana cluster. A proof link may point at the local ledger at `http://127.0.0.1:8080/rpc`.
+Notes: checkout does not take a crypto payment. If the active gateway has no keys, the buyer sees `Online payment is not configured.` Switching the gateway does not delete the unused keys. After the rupiah payment is confirmed, the program mints or moves the ticket on the in-process ledger. That ledger is not a public Solana cluster, and the mint is not placed in a browser wallet. A proof link may point at `http://127.0.0.1:8080/rpc`. `POST .../pay` with `{ result: success | fail | confirming }` remains for tests. A body that carries `publicKey` or `transaction` is refused with `Payment is in rupiah.`
 
 ### Site copy and the demo catalog
 

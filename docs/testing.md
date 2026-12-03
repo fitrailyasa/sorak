@@ -125,7 +125,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | `{ "result": "confirming" }` | Wallet shows confirming. Retry does not create a second payment |
 | Same hold and same buyer paid twice | Still one owner |
 | A second payer for a ticket already owned | The instruction fails. That payment is refunded. No second mint |
-| Prepare payment then a signed transfer | The signature moves lamports of the hold amount to the treasury. The NFT moves only in the program instruction after that. The mint is not in the browser wallet |
+| Rupiah payment then ticket record | The gateway amount matches the hold. The NFT moves only in the program instruction after that. The mint is not in a browser wallet |
 | `signAndSendTransaction` | Not used |
 | Low-risk purchase screens | No seed phrase, no gas line, no request to sign the NFT |
 

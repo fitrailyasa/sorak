@@ -56,7 +56,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/door` | Pick an event |
 | `/door/[eventId]` | Camera or manual code entry, and a full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. The camera reads the ticket QR on this device and sends only the decoded text |
 
-Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah. A local-ledger signature, when that path is used, signs the transfer of the hold amount. It does not sign the NFT move, and the mint is not placed in the browser wallet. The test body `{ "result": "success" \| "fail" \| "confirming" }` remains for the API.
+Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah through Midtrans or Paymenku. The chain records the ticket after that payment. The mint is not placed in a browser wallet.
 
 The mint address sits in a disclosure on the ticket. Its proof link reads the local ledger at `http://127.0.0.1:8080/rpc`.
 

@@ -124,7 +124,7 @@ export default function SettingsPage() {
         </div>
         <Separator />
         <h2 className="text-lg font-medium">Payment</h2>
-        <p className="text-sm text-muted-foreground">Only the selected gateway is used at checkout. The other set of keys stays saved and unused. Phantom is used until the active gateway has its keys.</p>
+        <p className="text-sm text-muted-foreground">Checkout charges rupiah through the selected gateway. The other set of keys stays saved and unused. The chain mints the ticket after that payment is confirmed.</p>
         <Label className="grid gap-2 md:max-w-sm">
           Gateway used for checkout
           <Select value={form.payment.active} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, active: value === "paymenku" ? "paymenku" : "midtrans" } })}>

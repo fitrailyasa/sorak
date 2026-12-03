@@ -116,7 +116,7 @@ The user-site top menu always shows Events. Wallet, Organizer, and Door appear o
 | `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create, edit, and delete open a modal |
 | `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
-| `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. The active gateway is Midtrans or Paymenku when its keys are set. Otherwise the local-ledger signature pays the hold. Neither path moves the NFT by itself |
+| `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed |
 | `/wallet` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button |
 | `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, code only inside the door window, sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
@@ -241,9 +241,9 @@ When the caller is signed in, each class includes `ownedByViewer` for the per-pe
 | POST | `/api/checkout/holds` | The same body, with a quantity that matches the screen result | A 10-minute hold. The ticket moves to `held` |
 | GET | `/api/checkout/holds/[holdId]` | - | Checkout summary |
 | DELETE | `/api/checkout/holds/[holdId]` | - | Cancel. A primary ticket becomes available again. A listing goes back on sale |
-| POST | `/api/checkout/holds/[holdId]/payment` | `{ "publicKey" }` | Funds the wallet on the local ledger and returns `{ "treasury", "lamports", "blockhash" }` |
-| POST | `/api/checkout/holds/[holdId]/pay` | `{ "publicKey", "transaction" }` or `{ "result": "success" \| "fail" \| "confirming" }` | The wallet transaction moves lamports equal to the rupiah total, then the NFT moves to the buyer. `result` remains for tests |
-| POST | `/api/checkout/holds/[holdId]/gateway` | `{ "origin" }` | Starts the active gateway. Midtrans returns a Snap token. Paymenku returns a redirect URL. `{ "provider": "wallet" }` when that gateway has no keys |
+| POST | `/api/checkout/holds/[holdId]/payment` | - | Refused. Payment is in rupiah |
+| POST | `/api/checkout/holds/[holdId]/pay` | `{ "result": "success" \| "fail" \| "confirming" }` | Test settlement only. A `publicKey` or `transaction` is refused with `Payment is in rupiah.` |
+| POST | `/api/checkout/holds/[holdId]/gateway` | `{ "origin" }` | Starts the active gateway for the rupiah amount. Midtrans returns a Snap token. Paymenku returns a redirect URL. Missing keys return `Online payment is not configured.` |
 | POST | `/api/checkout/holds/[holdId]/confirm` | - | Asks the active gateway whether this hold is paid, then records the ticket |
 | POST | `/api/payments/midtrans` | Midtrans notification JSON | Checks the SHA-512 signature and the amount, then records the ticket |
 | POST | `/api/payments/paymenku` | Paymenku JSON, `X-PaymenKu-Timestamp`, `X-PaymenKu-Signature` | Checks the HMAC, then asks Paymenku for the status and the amount |
