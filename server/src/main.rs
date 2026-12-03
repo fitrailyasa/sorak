@@ -142,7 +142,6 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(address).await.expect("bind");
     println!("API on http://{address}");
     let catchup = app;
-    store::set_catching_up(true);
     std::thread::Builder::new().name("sorak-mint".into()).spawn(move || {
         if let Err(error) = catchup.store.mint_saved() {
             eprintln!("mint saved tickets: {}", error.message);
@@ -150,7 +149,6 @@ async fn main() {
         if let Err(error) = catchup.store.sync_saved() {
             eprintln!("record saved tickets: {}", error.message);
         }
-        store::set_catching_up(false);
         println!("mint ledger ready");
     }).expect("mint thread");
     axum::serve(listener, router).await.expect("server");

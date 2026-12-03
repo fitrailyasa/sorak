@@ -1,12 +1,5 @@
 ﻿use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-
-static CATCHING_UP: AtomicBool = AtomicBool::new(false);
-
-pub fn set_catching_up(active: bool) {
-    CATCHING_UP.store(active, Ordering::Release);
-}
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Datelike, SecondsFormat, Utc};
@@ -205,10 +198,7 @@ impl Store {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Connection) -> ApiResult<T>) -> ApiResult<T> {
-        let mut conn = match self.conn.lock() {
-            Ok(conn) => conn,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut conn = self.conn.lock().expect("database");
         if conn.ping().is_err() {
             *conn = db::open(&self.database).map_err(db_err)?;
         }
@@ -1909,9 +1899,6 @@ fn release_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Le
 }
 
 fn expire_holds(conn: &Connection, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
-    if CATCHING_UP.load(Ordering::Acquire) {
-        return Ok(());
-    }
     let now = now_stamp();
     let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
     let holds = stmt.query_map(params![now], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
