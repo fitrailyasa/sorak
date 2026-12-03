@@ -1,0 +1,63 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use axum::http::HeaderMap;
+
+pub struct Limiter {
+    hits: Mutex<HashMap<String, Vec<Instant>>>,
+    redis: Option<Mutex<redis::Connection>>,
+}
+
+impl Limiter {
+    pub fn new() -> Self {
+        Self { hits: Mutex::new(HashMap::new()), redis: None }
+    }
+
+    pub fn shared(url: &str) -> Result<Self, String> {
+        let client = redis::Client::open(url).map_err(|error| error.to_string())?;
+        let connection = client.get_connection().map_err(|error| error.to_string())?;
+        Ok(Self { hits: Mutex::new(HashMap::new()), redis: Some(Mutex::new(connection)) })
+    }
+
+    pub fn allow(&self, key: &str, max: usize, window: Duration) -> bool {
+        if let Some(redis) = &self.redis {
+            let Ok(mut connection) = redis.lock() else { return false };
+            return allow_redis(&mut connection, key, max, window);
+        }
+        let mut hits = self.hits.lock().expect("limiter");
+        let now = Instant::now();
+        let recent = hits.entry(key.to_string()).or_default();
+        recent.retain(|time| now.duration_since(*time) < window);
+        if recent.len() >= max {
+            return false;
+        }
+        recent.push(now);
+        true
+    }
+}
+
+fn allow_redis(connection: &mut redis::Connection, key: &str, max: usize, window: Duration) -> bool {
+    let count: i64 = match redis::cmd("INCR").arg(key).query(connection) {
+        Ok(count) => count,
+        Err(_) => return false,
+    };
+    if count == 1 {
+        let seconds = window.as_secs().max(1);
+        let _: Result<i64, _> = redis::cmd("EXPIRE").arg(key).arg(seconds).query(connection);
+    }
+    count > 0 && (count as usize) <= max
+}
+
+pub fn client_ip(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("local")
+        .chars()
+        .take(80)
+        .collect()
+}

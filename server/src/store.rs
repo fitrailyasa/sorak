@@ -1,0 +1,3365 @@
+﻿use std::str::FromStr;
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use chrono::{DateTime, Datelike, SecondsFormat, Utc};
+use crate::db::{self, params, Connection, OptionalExtension, Row};
+use serde_json::{json, Value};
+use sorak::state::{self, escrow_pda, token_pda};
+use sorak::Pubkey;
+use uuid::Uuid;
+
+use crate::chain::{self, person_key};
+use crate::error::{ApiError, ApiResult};
+use crate::otp::{self, OtpSender};
+
+pub struct Store {
+    conn: std::sync::Mutex<Connection>,
+    otp: Arc<dyn OtpSender>,
+    organizers: Vec<String>,
+    doors: Vec<String>,
+    ledger: Option<std::sync::Arc<sorak::svm::Ledger>>,
+}
+
+#[derive(Clone)]
+struct Person {
+    id: String,
+    phone: String,
+    email: String,
+    display_name: String,
+    identity_verified: bool,
+    step_up: bool,
+    email_verified: bool,
+    phone_verified: bool,
+    google_sub: String,
+    roles: Vec<String>,
+}
+
+#[derive(Clone)]
+struct EventRow {
+    id: String,
+    organizer_id: String,
+    name: String,
+    description: String,
+    venue: String,
+    start: String,
+    end: String,
+    door_time: String,
+    artwork: String,
+    sale_open: String,
+    sale_close: String,
+    status: String,
+}
+
+#[derive(Clone)]
+struct ClassRow {
+    id: String,
+    event_id: String,
+    name: String,
+    quantity: i64,
+    face_price: i64,
+    per_person_limit: i64,
+    resale_allowed: bool,
+    cap_percent: Option<i64>,
+    issued_count: i64,
+}
+
+#[derive(Clone)]
+struct TicketRow {
+    id: String,
+    ticket_number: String,
+    class_id: String,
+    event_id: String,
+    seat: u32,
+    state: String,
+    holder_id: Option<String>,
+    held_for_id: Option<String>,
+    mint_address: String,
+    escrow_address: String,
+    token_account: String,
+    listing_price: Option<i64>,
+    hold_id: Option<String>,
+    settled_hold: Option<String>,
+    hold_origin: u8,
+    primary_done: bool,
+}
+
+#[derive(Clone)]
+struct HoldRow {
+    id: String,
+    person_id: String,
+    class_id: String,
+    amount: i64,
+    status: String,
+    kind: String,
+    expires_at: String,
+    ticket_ids: Vec<String>,
+}
+
+pub enum AuthFinish {
+    Session(Value, String),
+    NeedPhone(Value, String),
+    Sent(Value),
+}
+
+impl Store {
+    pub fn new(conn: Connection, organizers: Vec<String>, doors: Vec<String>, otp: Arc<dyn OtpSender>) -> Self {
+        Self { conn: std::sync::Mutex::new(conn), otp, organizers, doors, ledger: None }
+    }
+
+    pub fn chain_account(&self, address: &str) -> Result<Option<sorak::svm::ChainAccount>, String> {
+        let ledger = self.ledger.clone().ok_or_else(|| "Mint ledger is not running.".to_string())?;
+        let key = address.parse::<Pubkey>().map_err(|_| "Address is not a public key.".to_string())?;
+        let read = || ledger.account(key);
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(read)
+        } else {
+            read()
+        }
+    }
+
+    pub fn chain_blockhash(&self) -> Result<String, String> {
+        let ledger = self.ledger.clone().ok_or_else(|| "Mint ledger is not running.".to_string())?;
+        let read = || ledger.latest_blockhash();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(read)
+        } else {
+            read()
+        }
+    }
+
+    pub fn set_ledger(&mut self, ledger: std::sync::Arc<sorak::svm::Ledger>) {
+        self.ledger = Some(ledger);
+    }
+
+    pub fn mint_saved(&self) -> ApiResult<()> {
+        let Some(ledger) = self.ledger.clone() else { return Ok(()) };
+        let jobs = self.with(|conn| {
+            let mut stmt = conn.prepare("SELECT id, event_id, face_price, quantity, resale_allowed, cap_percent, issued_count FROM classes WHERE issued_count > 0").map_err(db_err)?;
+            let rows = stmt.query_map(params![], |row| {
+                Ok((
+                    row.get::<String>(0)?,
+                    row.get::<String>(1)?,
+                    row.get::<i64>(2)?,
+                    row.get::<i64>(3)?,
+                    row.get::<i64>(4)? == 1,
+                    row.get::<Option<i64>>(5)?,
+                    row.get::<i64>(6)?,
+                ))
+            }).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(rows)
+        })?;
+        for (id, event_id, face, quantity, resale, cap, issued) in jobs {
+            println!("minting {issued} tickets for {id}");
+            let class = ClassRow {
+                id, event_id, name: String::new(), quantity, face_price: face, per_person_limit: 1,
+                resale_allowed: resale, cap_percent: cap, issued_count: issued,
+            };
+            ledger.issue(&mint_job(&class.event_id, &class, issued as u32)).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("NFT gagal dicetak: {error}")))?;
+        }
+        Ok(())
+    }
+
+    pub fn sync_saved(&self) -> ApiResult<()> {
+        let Some(ledger) = self.ledger.clone() else { return Ok(()) };
+        let tickets = self.with(|conn| {
+            let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE state != 'issued'").map_err(db_err)?;
+            let rows = stmt.query_map(params![], read_ticket).map_err(db_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+        })?;
+        for ticket in tickets {
+            println!("recording {} as {}", ticket.ticket_number, ticket.state);
+            catch_up(&ledger, &ticket)?;
+        }
+        Ok(())
+    }
+
+    pub fn seed_if_empty(&self) -> ApiResult<()> {
+        self.with(|conn| {
+            let count: i64 = conn.query_row("SELECT COUNT(*) FROM events", params![], |row| row.get(0)).map_err(db_err)?;
+            if count == 0 {
+                crate::seed::apply(conn).map_err(db_err)?;
+            } else {
+                crate::seed::logins(conn).map_err(db_err)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn reset(&self) -> ApiResult<Value> {
+        self.with(|conn| {
+            conn.execute_batch(
+                "DELETE FROM payments; DELETE FROM attempts; DELETE FROM history; DELETE FROM holds; DELETE FROM tickets; DELETE FROM classes; DELETE FROM events; DELETE FROM otps; DELETE FROM pending; DELETE FROM sessions; DELETE FROM people;",
+            ).map_err(db_err)?;
+            crate::seed::apply(conn).map_err(db_err)?;
+            Ok(json!({ "reset": true }))
+        })
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> ApiResult<T>) -> ApiResult<T> {
+        let mut conn = self.conn.lock().expect("database");
+        f(&mut conn)
+    }
+
+    pub fn register(&self, body: &Value) -> ApiResult<AuthFinish> {
+        let name = require_name(body.get("displayName"))?;
+        let email = clean_email(body.get("email").and_then(Value::as_str).unwrap_or(""))?;
+        let phone = clean_phone(body.get("phone").and_then(Value::as_str).unwrap_or(""))?;
+        let password = clean_password(body.get("password").and_then(Value::as_str).unwrap_or(""))?;
+        let hash = otp::hash_password(&password);
+        let otp_on = self.with(|conn| {
+            save_person(conn, &name, &email, &phone, &hash, &self.organizers, &self.doors)?;
+            otp_enabled(conn)
+        })?;
+        if !otp_on {
+            return self.with(|conn| {
+                conn.execute("UPDATE people SET email_verified = 1, phone_verified = 1 WHERE email = ?1", params![email]).map_err(db_err)?;
+                let person = load_person_email(conn, &email)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Account not found."))?;
+                let session = issue_session(conn, &person.id)?;
+                Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session))
+            });
+        }
+        self.send_code("email", &email)?;
+        Ok(AuthFinish::Sent(json!({ "sent": true })))
+    }
+
+    pub fn login(&self, email: &str, password: &str) -> ApiResult<AuthFinish> {
+        let email = clean_email(email)?;
+        let password = clean_password(password)?;
+        self.with(|conn| {
+            let person = load_person_email(conn, &email)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Email or password is wrong."))?;
+            let stored: Option<String> = conn.query_row("SELECT password_hash FROM people WHERE id = ?1", params![person.id], |row| row.get(0)).map_err(db_err)?;
+            if !otp::password_matches(stored.as_deref().unwrap_or(""), &password) {
+                return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Email or password is wrong."));
+            }
+            let session = issue_session(conn, &person.id)?;
+            Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session))
+        })
+    }
+
+    pub fn request_email_code(&self, email: &str) -> ApiResult<Value> {
+        let email = clean_email(email)?;
+        self.with(|conn| {
+            let person = load_person_email(conn, &email)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Register first."))?;
+            if !person.email_verified {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Selesaikan verifikasi email dulu."));
+            }
+            Ok(())
+        })?;
+        self.send_code("email", &email)?;
+        Ok(json!({ "sent": true }))
+    }
+
+    pub fn verify_email(&self, email: &str, code: &str) -> ApiResult<AuthFinish> {
+        let email = clean_email(email)?;
+        self.with(|conn| {
+            with_otp(conn, "email", &email, code, |tx| {
+                tx.execute("UPDATE people SET email_verified = 1 WHERE email = ?1", params![email]).map_err(db_err)?;
+                let person = load_person_email(tx, &email)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Account not found."))?;
+                finish_auth(tx, &person)
+            })
+        })
+    }
+
+    pub fn request_phone_code(&self, pending_id: &str, phone: &str) -> ApiResult<Value> {
+        let phone = clean_phone(phone)?;
+        let target = self.with(|conn| {
+            let person = pending_person(conn, pending_id)?;
+            if !person.email_verified {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Verifikasi email dulu."));
+            }
+            if let Some(owner) = load_person_phone(conn, &phone)? {
+                if owner.id != person.id {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "This phone number is already in use."));
+                }
+            }
+            if person.phone != phone {
+                let mut roles = roles_for(&phone, &self.organizers, &self.doors);
+                if person.roles.iter().any(|role| role == "admin") {
+                    roles.push("admin".into());
+                }
+                conn.execute("UPDATE people SET phone = ?1, roles = ?2 WHERE id = ?3", params![phone, roles.join(","), person.id]).map_err(db_err)?;
+            }
+            Ok(phone)
+        })?;
+        self.send_code("phone", &target)?;
+        Ok(json!({ "sent": true }))
+    }
+
+    pub fn verify_phone(&self, pending_id: &str, phone: &str, code: &str) -> ApiResult<AuthFinish> {
+        let phone = clean_phone(phone)?;
+        self.with(|conn| {
+            let person = pending_person(conn, pending_id)?;
+            if person.phone != phone {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "This phone number does not match the one the code was sent to."));
+            }
+            with_otp(conn, "phone", &phone, code, |tx| {
+                let mut roles = roles_for(&phone, &self.organizers, &self.doors);
+                if person.roles.iter().any(|role| role == "admin") {
+                    roles.push("admin".into());
+                }
+                tx.execute("UPDATE people SET phone_verified = 1, roles = ?1 WHERE id = ?2", params![roles.join(","), person.id]).map_err(db_err)?;
+                tx.execute("DELETE FROM pending WHERE id = ?1", params![pending_id]).map_err(db_err)?;
+                let person = load_person(tx, &person.id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Account not found."))?;
+                let session = issue_session(tx, &person.id)?;
+                Ok(AuthFinish::Session(json!({ "person": person_view(&person) }), session))
+            })
+        })
+    }
+
+    pub fn pending(&self, pending_id: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = pending_person(conn, pending_id)?;
+            Ok(json!({
+                "email": person.email,
+                "phone": person.phone,
+                "displayName": person.display_name,
+                "emailVerified": person.email_verified,
+                "phoneVerified": person.phone_verified
+            }))
+        })
+    }
+
+    pub fn finish_google(&self, sub: &str, email: &str, name: &str) -> ApiResult<AuthFinish> {
+        let email = clean_email(email)?;
+        let sub = sub.trim();
+        if sub.is_empty() || sub.len() > 255 {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "The Google account is not valid."));
+        }
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let by_sub = load_person_google(&tx, sub)?;
+            let by_email = load_person_email(&tx, &email)?;
+            let person = if let Some(person) = by_sub {
+                if !person.email.is_empty() && person.email != email {
+                    tx.execute("UPDATE people SET email = ?1, email_verified = 1 WHERE id = ?2", params![email, person.id]).map_err(db_err)?;
+                } else {
+                    tx.execute("UPDATE people SET email_verified = 1 WHERE id = ?1", params![person.id]).map_err(db_err)?;
+                }
+                load_person(&tx, &person.id)?.unwrap()
+            } else if let Some(person) = by_email {
+                if !person.google_sub.is_empty() && person.google_sub != sub {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "This email is already linked to another Google account."));
+                }
+                tx.execute("UPDATE people SET google_sub = ?1, email_verified = 1 WHERE id = ?2", params![sub, person.id]).map_err(db_err)?;
+                load_person(&tx, &person.id)?.unwrap()
+            } else {
+                let id = Uuid::new_v4().to_string();
+                let display = if (2..=80).contains(&name.chars().count()) { name.to_string() } else { String::new() };
+                let roles = opening_roles(&tx, "", &self.organizers, &self.doors)?.join(",");
+                tx.execute(
+                    "INSERT INTO people (id, phone, display_name, identity_verified, step_up, roles, email, email_verified, phone_verified, google_sub) VALUES (?1,NULL,?2,0,0,?3,?4,1,0,?5)",
+                    params![id, display, roles, email, sub],
+                ).map_err(db_err)?;
+                load_person(&tx, &id)?.unwrap()
+            };
+            let done = finish_auth(&tx, &person)?;
+            tx.commit().map_err(db_err)?;
+            Ok(done)
+        })
+    }
+
+    fn send_code(&self, channel: &str, target: &str) -> ApiResult<()> {
+        let code = otp::random_code();
+        let hash = otp::code_hash(target, &code);
+        self.with(|conn| {
+            let expires = (Utc::now() + chrono::Duration::minutes(5)).to_rfc3339();
+            conn.execute(
+                "INSERT INTO otps (channel, target, code_hash, expires_at, attempts) VALUES (?1, ?2, ?3, ?4, 0) ON DUPLICATE KEY UPDATE code_hash = VALUES(code_hash), expires_at = VALUES(expires_at), attempts = 0",
+                params![channel, target, hash, expires],
+            ).map_err(db_err)?;
+            Ok(())
+        })?;
+        let twilio = if channel == "phone" { self.twilio_creds().ok().flatten() } else { None };
+        let sent = if let Some((sid, token, from)) = twilio {
+            let send = || otp::send_twilio(&sid, &token, &from, target, &code);
+            if tokio::runtime::Handle::try_current().is_ok() { tokio::task::block_in_place(send) } else { send() }
+        } else if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(|| deliver(self.otp.as_ref(), channel, target, &code))
+        } else {
+            deliver(self.otp.as_ref(), channel, target, &code)
+        };
+        if let Err(error) = sent {
+            let _ = self.with(|conn| {
+                conn.execute("DELETE FROM otps WHERE channel = ?1 AND target = ?2 AND code_hash = ?3", params![channel, target, hash]).map_err(db_err)?;
+                Ok(())
+            });
+            eprintln!("otp send failed: {error}");
+            return Err(ApiError::new(StatusCode::BAD_GATEWAY, "The code could not be sent. Try again."));
+        }
+        Ok(())
+    }
+
+    pub fn public_settings(&self) -> ApiResult<Value> {
+        self.with(|conn| {
+            let site = ensure_site(conn)?;
+            Ok(json!({
+                "title": site.title,
+                "description": site.description,
+                "otpEnabled": site.otp_enabled,
+                "googleEnabled": !site.google["clientId"].as_str().unwrap_or("").trim().is_empty() && !site.google["clientSecret"].as_str().unwrap_or("").trim().is_empty()
+            }))
+        })
+    }
+
+    pub fn google_from_db(&self) -> ApiResult<Option<crate::google::Config>> {
+        self.with(|conn| {
+            let site = ensure_site(conn)?;
+            let id = site.google["clientId"].as_str().unwrap_or("").trim().to_string();
+            let secret = site.google["clientSecret"].as_str().unwrap_or("").trim().to_string();
+            let redirect = site.google["redirectUri"].as_str().unwrap_or("").trim().to_string();
+            if id.is_empty() || secret.is_empty() {
+                return Ok(None);
+            }
+            let redirect = if redirect.is_empty() { "http://localhost:3000/api/auth/google/callback".into() } else { redirect };
+            Ok(Some(crate::google::Config { client_id: id, client_secret: secret, redirect_uri: redirect }))
+        })
+    }
+
+    pub fn admin_settings(&self, session: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            require_permission(conn, session, "admin.settings")?;
+            let site = ensure_site(conn)?;
+            Ok(settings_view(&site))
+        })
+    }
+
+    pub fn save_settings(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let title = admin_text(body.get("title"), "Title is required.", 80)?;
+        let description = admin_text(body.get("description"), "Description is required.", 400)?;
+        let otp_on = body.get("otpEnabled").and_then(Value::as_bool).unwrap_or(false);
+        let google = object_text(body.get("google"), &["clientId", "clientSecret", "redirectUri"])?;
+        let twilio = object_text(body.get("twilio"), &["accountSid", "authToken", "from"])?;
+        let redirect = google.get("redirectUri").and_then(Value::as_str).unwrap_or("");
+        if !redirect.is_empty() && (!redirect.starts_with("https://") && !redirect.starts_with("http://") || redirect.contains(' ')) {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Redirect URL is not valid."));
+        }
+        self.with(|conn| {
+            require_permission(conn, session, "admin.settings")?;
+            ensure_site(conn)?;
+            conn.execute(
+                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, updated_at = ?6 WHERE id = 'site'",
+                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), now_stamp()],
+            ).map_err(db_err)?;
+            let site = ensure_site(conn)?;
+            Ok(settings_view(&site))
+        })
+    }
+
+    pub fn admin_users(&self, session: &str, q: &str, role: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+        let (q, page, page_size) = list_page(q, page, page_size)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.users")?;
+            let roles = selected_roles(conn, role)?;
+            let (limit, offset) = page_window(page, page_size)?;
+            let pattern = like_contains(&q);
+            let match_sql = role_match_sql(roles.len());
+            let where_sql = format!("(LOWER(display_name) LIKE ?1 OR LOWER(IFNULL(email, '')) LIKE ?1 OR LOWER(IFNULL(phone, '')) LIKE ?1) AND {match_sql}");
+            let total: i64 = conn.query_row(
+                &format!("SELECT COUNT(*) FROM people WHERE {where_sql}"),
+                people_params(&pattern, &roles),
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            let stmt = conn.prepare(&format!(
+                "SELECT {PERSON_COLUMNS} FROM people WHERE {where_sql} ORDER BY display_name, id LIMIT {limit} OFFSET {offset}"
+            )).map_err(db_err)?;
+            let people = stmt.query_map(people_params(&pattern, &roles), read_person).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(json!({ "users": people.iter().map(person_view).collect::<Vec<_>>(), "page": page, "pageSize": page_size, "total": total }))
+        })
+    }
+
+    pub fn impersonate(&self, actor: &str, person_id: &str) -> ApiResult<Value> {
+        admin_id(person_id)?;
+        self.with(|conn| {
+            require_admin(conn, actor, "admin.users")?;
+            let person = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
+            let token = issue_session(conn, &person.id)?;
+            Ok(json!({ "person": person_view(&person), "impersonating": true, "token": token }))
+        })
+    }
+
+    pub fn stop_impersonation(&self, actor: &str, current: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            let admin = require_admin(conn, actor, "admin.users")?;
+            if !current.is_empty() && current != actor {
+                conn.execute("DELETE FROM sessions WHERE id = ?1", params![current]).map_err(db_err)?;
+            }
+            Ok(json!({ "person": person_view(&admin), "impersonating": false }))
+        })
+    }
+
+    pub fn create_user(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let name = admin_text(body.get("displayName"), "Name is required.", 80)?;
+        let email = admin_email(body.get("email").and_then(Value::as_str).unwrap_or(""))?;
+        let phone = admin_phone(body.get("phone").and_then(Value::as_str).unwrap_or(""))?;
+        let password = admin_password(body.get("password").and_then(Value::as_str).unwrap_or(""))?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.users")?;
+            let roles = user_roles(conn, body.get("roles"))?;
+            if load_person_email(conn, &email)?.is_some() {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Email is already in use."));
+            }
+            if load_person_phone(conn, &phone)?.is_some() {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Phone is already in use."));
+            }
+            let id = Uuid::new_v4().to_string();
+            let hash = otp::hash_password(&password);
+            conn.execute(
+                "INSERT INTO people (id, phone, display_name, identity_verified, step_up, roles, email, email_verified, phone_verified, password_hash) VALUES (?1,?2,?3,0,0,?4,?5,1,1,?6)",
+                params![id, phone, name, roles.join(","), email, hash],
+            ).map_err(db_err)?;
+            let person = load_person(conn, &id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
+            Ok(json!({ "person": person_view(&person) }))
+        })
+    }
+
+    pub fn save_user(&self, session: &str, person_id: &str, body: &Value) -> ApiResult<Value> {
+        admin_id(person_id)?;
+        let name = admin_text(body.get("displayName"), "Name is required.", 80)?;
+        let email = admin_email(body.get("email").and_then(Value::as_str).unwrap_or(""))?;
+        let phone = admin_phone(body.get("phone").and_then(Value::as_str).unwrap_or(""))?;
+        let password = body.get("password").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if !password.is_empty() {
+            admin_password(&password)?;
+        }
+        self.with(|conn| {
+            require_admin(conn, session, "admin.users")?;
+            let current = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
+            let roles = user_roles(conn, body.get("roles"))?;
+            if current.roles.iter().any(|role| role == "admin") && !roles.iter().any(|role| role == "admin") && admin_count(conn)? <= 1 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Keep at least one admin."));
+            }
+            if load_person_email(conn, &email)?.is_some_and(|other| other.id != current.id) {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Email is already in use."));
+            }
+            if load_person_phone(conn, &phone)?.is_some_and(|other| other.id != current.id) {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Phone is already in use."));
+            }
+            let joined = roles.join(",");
+            if password.is_empty() {
+                conn.execute("UPDATE people SET display_name = ?1, email = ?2, phone = ?3, roles = ?4 WHERE id = ?5", params![name, email, phone, joined, person_id]).map_err(db_err)?;
+            } else {
+                let hash = otp::hash_password(&password);
+                conn.execute("UPDATE people SET display_name = ?1, email = ?2, phone = ?3, roles = ?4, password_hash = ?5 WHERE id = ?6", params![name, email, phone, joined, hash, person_id]).map_err(db_err)?;
+            }
+            let person = load_person(conn, person_id)?.unwrap_or(current);
+            Ok(json!({ "person": person_view(&person) }))
+        })
+    }
+
+    pub fn save_profile(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let name = admin_text(body.get("displayName"), "Name is required.", 80)?;
+        let email = admin_email(body.get("email").and_then(Value::as_str).unwrap_or(""))?;
+        let phone = admin_phone(body.get("phone").and_then(Value::as_str).unwrap_or(""))?;
+        let password = body.get("password").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if !password.is_empty() {
+            admin_password(&password)?;
+        }
+        self.with(|conn| {
+            let current = person_by_session(conn, session)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
+            if load_person_email(conn, &email)?.is_some_and(|other| other.id != current.id) {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Email is already in use."));
+            }
+            if load_person_phone(conn, &phone)?.is_some_and(|other| other.id != current.id) {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Phone is already in use."));
+            }
+            if password.is_empty() {
+                conn.execute("UPDATE people SET display_name = ?1, email = ?2, phone = ?3 WHERE id = ?4", params![name, email, phone, current.id]).map_err(db_err)?;
+            } else {
+                let hash = otp::hash_password(&password);
+                conn.execute("UPDATE people SET display_name = ?1, email = ?2, phone = ?3, password_hash = ?4 WHERE id = ?5", params![name, email, phone, hash, current.id]).map_err(db_err)?;
+            }
+            let person = load_person(conn, &current.id)?.unwrap_or(current);
+            Ok(json!({ "person": person_view(&person) }))
+        })
+    }
+
+    pub fn delete_user(&self, session: &str, person_id: &str) -> ApiResult<Value> {
+        admin_id(person_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.users")?;
+            let current = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
+            if current.roles.iter().any(|role| role == "admin") && admin_count(conn)? <= 1 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Keep at least one admin."));
+            }
+            if account_in_use(conn, person_id)? {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This account still has a ticket, hold, or event."));
+            }
+            conn.execute("DELETE FROM sessions WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+            conn.execute("DELETE FROM pending WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+            conn.execute("DELETE FROM attempts WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+            conn.execute("DELETE FROM people WHERE id = ?1", params![person_id]).map_err(db_err)?;
+            Ok(json!({ "deleted": true }))
+        })
+    }
+
+    pub fn admin_roles(&self, session: &str, q: &str, permission: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+        let (q, page, page_size) = list_page(q, page, page_size)?;
+        let permission = permission.trim().to_string();
+        if !permission.is_empty() {
+            known_permission(&permission)?;
+        }
+        self.with(|conn| {
+            require_admin(conn, session, "admin.roles")?;
+            let (limit, offset) = page_window(page, page_size)?;
+            let pattern = like_contains(&q);
+            let total: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM (SELECT role_name FROM permissions WHERE LOWER(role_name) LIKE ?1 GROUP BY role_name HAVING (?2 = '' OR SUM(CASE WHEN permission = ?2 THEN 1 ELSE 0 END) > 0)) roles",
+                params![pattern, permission],
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            let stmt = conn.prepare(&format!(
+                "SELECT role_name FROM permissions WHERE LOWER(role_name) LIKE ?1 GROUP BY role_name HAVING (?2 = '' OR SUM(CASE WHEN permission = ?2 THEN 1 ELSE 0 END) > 0) ORDER BY role_name LIMIT {limit} OFFSET {offset}"
+            )).map_err(db_err)?;
+            let names = stmt.query_map(params![pattern, permission], |row| row.get(0)).map_err(db_err)?.collect::<Result<Vec<String>, _>>().map_err(db_err)?;
+            let mut roles = Vec::new();
+            for name in names {
+                roles.push(role_view(conn, &name)?);
+            }
+            Ok(json!({ "roles": roles, "page": page, "pageSize": page_size, "total": total }))
+        })
+    }
+
+    pub fn create_role(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let role = role_key(body.get("role").and_then(Value::as_str).unwrap_or(""))?;
+        let permissions = permission_set(body.get("permissions"))?;
+        guard_admin_permissions(&role, &permissions)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.roles")?;
+            if role_exists(conn, &role)? {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Role already exists."));
+            }
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            for permission in &permissions {
+                tx.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, ?2, ?3)", params![role, permission, permission_surface(permission)]).map_err(db_err)?;
+            }
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "role": role_view(conn, &role)? }))
+        })
+    }
+
+    pub fn save_role(&self, session: &str, role: &str, body: &Value) -> ApiResult<Value> {
+        let role = role_key(role)?;
+        let permissions = permission_set(body.get("permissions"))?;
+        guard_admin_permissions(&role, &permissions)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.roles")?;
+            if !role_exists(conn, &role)? {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "Role not found."));
+            }
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            tx.execute("DELETE FROM permissions WHERE role_name = ?1", params![role]).map_err(db_err)?;
+            for permission in &permissions {
+                tx.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, ?2, ?3)", params![role, permission, permission_surface(permission)]).map_err(db_err)?;
+            }
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "role": role_view(conn, &role)? }))
+        })
+    }
+
+    pub fn delete_role(&self, session: &str, role: &str) -> ApiResult<Value> {
+        let role = role_key(role)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.roles")?;
+            if !role_exists(conn, &role)? {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "Role not found."));
+            }
+            if role == "admin" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "The admin role cannot be deleted."));
+            }
+            if user_count(conn, &role)? > 0 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This role is still assigned."));
+            }
+            conn.execute("DELETE FROM permissions WHERE role_name = ?1", params![role]).map_err(db_err)?;
+            Ok(json!({ "deleted": true }))
+        })
+    }
+
+    fn twilio_creds(&self) -> ApiResult<Option<(String, String, String)>> {
+        self.with(|conn| {
+            let site = ensure_site(conn)?;
+            let sid = text_field(&site.twilio, "accountSid");
+            let token = text_field(&site.twilio, "authToken");
+            let from = text_field(&site.twilio, "from");
+            if sid.is_empty() || token.is_empty() || from.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some((sid, token, from)))
+        })
+    }
+
+    pub fn logout(&self, session: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            conn.execute("DELETE FROM sessions WHERE id = ?1", params![session]).map_err(db_err)?;
+            Ok(json!({ "loggedOut": true }))
+        })
+    }
+
+    pub fn me(&self, session: Option<&str>, actor: Option<&str>) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = session.and_then(|token| person_by_session(conn, token).ok()).flatten();
+            let impersonating = match actor {
+                Some(token) => person_by_session(conn, token)?.map(|admin| allows(conn, &admin.roles, "admin.users")).transpose()?.unwrap_or(false),
+                None => false,
+            };
+            let permissions = match &person {
+                Some(item) => person_permissions(conn, &item.roles)?,
+                None => Vec::new(),
+            };
+            Ok(json!({ "person": person.map(|item| person_view(&item)), "permissions": permissions, "impersonating": impersonating }))
+        })
+    }
+
+    pub fn identity(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let name = require_name(body.get("displayName"))?;
+            let method = body.get("method").and_then(Value::as_str).unwrap_or("");
+            if method != "face" && method != "linked-account" {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a check."));
+            }
+            conn.execute("UPDATE people SET display_name = ?1, identity_verified = 1 WHERE id = ?2", params![name, person.id]).map_err(db_err)?;
+            let mut next = person;
+            next.display_name = name;
+            next.identity_verified = true;
+            Ok(json!({ "person": person_view(&next) }))
+        })
+    }
+
+    pub fn step_up(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let pass = body.get("pass").and_then(Value::as_bool).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Choose a check."))?;
+            if pass {
+                conn.execute("UPDATE people SET step_up = 1 WHERE id = ?1", params![person.id]).map_err(db_err)?;
+            }
+            Ok(json!({ "passed": pass }))
+        })
+    }
+
+    pub fn events(&self) -> ApiResult<Value> {
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            expire_holds(conn, chain.as_deref())?;
+            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' ORDER BY start_at")?;
+            let mut cards = Vec::new();
+            for event in events {
+                let classes = load_classes(conn, &event.id)?;
+                let remaining: i64 = classes.iter().map(|item| count_state(conn, &item.id, "issued").unwrap_or(0)).sum();
+                let lowest = classes.iter().map(|item| item.face_price).min().unwrap_or(0);
+                let phase = phase(now_ms(), &event, remaining);
+                cards.push(json!({
+                    "id": event.id, "name": event.name, "venue": event.venue, "start": event.start,
+                    "lowestFacePrice": lowest, "soldOut": remaining == 0,
+                    "phase": if remaining == 0 && phase == "open" { "soldout" } else { phase }
+                }));
+            }
+            Ok(json!({ "events": cards }))
+        })
+    }
+
+    pub fn event(&self, event_id: &str, session: Option<&str>) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            expire_holds(conn, chain.as_deref())?;
+            let event = published_event(conn, event_id)?;
+            let viewer = session.and_then(|token| person_by_session(conn, token).ok()).flatten();
+            Ok(public_event(conn, &event, viewer.as_ref())?)
+        })
+    }
+
+    pub fn screen(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            expire_holds(conn, chain.as_deref())?;
+            let person = require_buyer(conn, session)?;
+            if !person.identity_verified {
+                return Err(ApiError::code(StatusCode::FORBIDDEN, "Selesaikan pemeriksaan identitas dulu.", "identity"));
+            }
+            screen(conn, &person, body)
+        })
+    }
+
+    pub fn create_hold(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            expire_holds(&tx, chain.as_deref())?;
+            let person = require_buyer(&tx, session)?;
+            if !person.identity_verified {
+                return Err(ApiError::code(StatusCode::FORBIDDEN, "Selesaikan pemeriksaan identitas dulu.", "identity"));
+            }
+            if person.phone.ends_with("99") && !person.step_up {
+                return Err(ApiError::code(StatusCode::CONFLICT, "The extra check is not finished.", "step-up"));
+            }
+            let hold = open_hold(&tx, &person, body, chain.as_deref())?;
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "hold": hold_view(conn, &hold)? }))
+        })
+    }
+
+    pub fn get_hold(&self, session: &str, hold_id: &str) -> ApiResult<Value> {
+        valid_id(hold_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            expire_holds(conn, chain.as_deref())?;
+            let person = require_buyer(conn, session)?;
+            let hold = own_hold(conn, &person.id, hold_id)?;
+            Ok(json!({ "hold": hold_view(conn, &hold)? }))
+        })
+    }
+
+    pub fn cancel_hold(&self, session: &str, hold_id: &str) -> ApiResult<Value> {
+        valid_id(hold_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let person = require_buyer(&tx, session)?;
+            let hold = own_hold(&tx, &person.id, hold_id)?;
+            if hold.status != "open" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This checkout is already finished."));
+            }
+            release_hold(&tx, &hold, chain.as_deref())?;
+            tx.execute("UPDATE holds SET status = 'cancelled' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "cancelled": true }))
+        })
+    }
+
+    pub fn prepare_payment(&self, session: &str, hold_id: &str, body: &Value) -> ApiResult<Value> {
+        valid_id(hold_id)?;
+        let wallet = body.get("publicKey").and_then(Value::as_str).unwrap_or("");
+        let payer = wallet.parse::<Pubkey>().map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet is not valid."))?;
+        let ledger = self.ledger.clone().ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "The ledger is not running."))?;
+        let amount = self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let hold = own_hold(conn, &person.id, hold_id)?;
+            if hold.status != "open" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
+            }
+            Ok(hold.amount as u64)
+        })?;
+        ledger.fund(payer, amount).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("Dompet gagal diisi: {error}")))?;
+        let blockhash = ledger.latest_blockhash().map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("Dompet gagal diisi: {error}")))?;
+        Ok(json!({ "publicKey": payer.to_string(), "treasury": ledger.treasury().to_string(), "lamports": amount, "blockhash": blockhash }))
+    }
+
+    pub fn pay(&self, session: &str, hold_id: &str, body: &Value) -> ApiResult<Value> {
+        valid_id(hold_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let person = require_buyer(&tx, session)?;
+            let mut hold = own_hold(&tx, &person.id, hold_id)?;
+            if hold.status != "open" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
+            }
+            let signed = body.get("transaction").and_then(Value::as_str).unwrap_or("");
+            let wallet = body.get("publicKey").and_then(Value::as_str).unwrap_or("");
+            let result = body.get("result").and_then(Value::as_str).unwrap_or("");
+            if !signed.is_empty() {
+                let payer = wallet.parse::<Pubkey>().map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet is not valid."))?;
+                let bytes = decode_base64(signed).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The wallet transaction is not valid."))?;
+                let ledger = chain.clone().ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "The ledger is not running."))?;
+                ledger.submit_payment(bytes, payer, hold.amount as u64).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("Pembayaran dompet gagal: {error}")))?;
+                record_payment(&tx, &hold, "paid")?;
+                settle_hold(&tx, &hold, chain.as_deref())?;
+                hold.status = "paid".into();
+            } else if result == "fail" {
+                release_hold(&tx, &hold, chain.as_deref())?;
+                tx.execute("UPDATE holds SET status = 'failed' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+                hold.status = "failed".into();
+            } else if result == "confirming" {
+                record_payment(&tx, &hold, "confirming")?;
+                tx.execute("UPDATE holds SET status = 'confirming' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+                hold.status = "confirming".into();
+            } else if result == "success" {
+                record_payment(&tx, &hold, "paid")?;
+                settle_hold(&tx, &hold, chain.as_deref())?;
+                hold.status = "paid".into();
+            } else {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown payment result."));
+            }
+            let view = hold_view(&tx, &hold)?;
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "hold": view }))
+        })
+    }
+
+    pub fn retry(&self, session: &str, hold_id: &str) -> ApiResult<Value> {
+        valid_id(hold_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let person = require_buyer(&tx, session)?;
+            let mut hold = own_hold(&tx, &person.id, hold_id)?;
+            if hold.status == "paid" {
+                let view = hold_view(&tx, &hold)?;
+                return Ok(json!({ "hold": view }));
+            }
+            if hold.status != "confirming" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "There is no pending record."));
+            }
+            settle_hold(&tx, &hold, chain.as_deref())?;
+            tx.execute("UPDATE holds SET status = 'paid' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+            tx.execute("UPDATE payments SET status = 'paid' WHERE hold_id = ?1", params![hold.id]).map_err(db_err)?;
+            hold.status = "paid".into();
+            let view = hold_view(&tx, &hold)?;
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "hold": view }))
+        })
+    }
+
+    pub fn wallet(&self, session: &str) -> ApiResult<Value> {
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            expire_holds(conn, chain.as_deref())?;
+            let person = require_buyer(conn, session)?;
+            let tickets = wallet_tickets(conn, &person.id)?;
+            let now = now_ms();
+            let mut upcoming = Vec::new();
+            let mut past = Vec::new();
+            for ticket in tickets {
+                let view = ticket_view(conn, &ticket)?;
+                let ended = parse_time(view.get("eventEnd").and_then(Value::as_str).unwrap_or(""))? < now;
+                let redeemed = ticket.state == "redeemed";
+                if !redeemed && !ended { upcoming.push(view); } else { past.push(view); }
+            }
+            Ok(json!({ "upcoming": upcoming, "past": past }))
+        })
+    }
+
+    pub fn ticket(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
+        valid_id(ticket_id)?;
+        self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let ticket = load_ticket(conn, ticket_id)?;
+            if !in_wallet(conn, &ticket, &person.id)? {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
+            }
+            let mut view = ticket_view(conn, &ticket)?;
+            view["authenticity"] = json!("This ticket is unique. Ownership is recorded.");
+            view["history"] = json!(history_of(conn, ticket_id)?);
+            Ok(view)
+        })
+    }
+
+    pub fn door_code(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
+        valid_id(ticket_id)?;
+        self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let ticket = load_ticket(conn, ticket_id)?;
+            if ticket.holder_id.as_deref() != Some(person.id.as_str()) {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
+            }
+            let event = load_event(conn, &ticket.event_id)?;
+            let now = now_ms();
+            if ticket.state == "redeemed" {
+                return Err(ApiError::code(StatusCode::CONFLICT, "This ticket has already been used.", "redeemed"));
+            }
+            if ticket.state != "owned" {
+                return Err(ApiError::code(StatusCode::CONFLICT, "The code is hidden while the ticket is listed or held.", "hidden"));
+            }
+            if now < parse_time(&event.door_time)? {
+                return Err(ApiError::code(StatusCode::CONFLICT, "The code appears at door time.", "early"));
+            }
+            if now > parse_time(&event.end)? {
+                return Err(ApiError::code(StatusCode::CONFLICT, "The entry window has passed.", "past"));
+            }
+            let slice = now / 30_000;
+            Ok(json!({
+                "payload": format!("SRK.{}.{}", ticket.ticket_number, slice),
+                "fallback": fallback_code(&ticket.ticket_number, slice),
+                "expiresAt": DateTime::<Utc>::from_timestamp_millis((slice + 1) * 30_000).unwrap_or_else(Utc::now).to_rfc3339()
+            }))
+        })
+    }
+
+    pub fn list_ticket(&self, session: &str, ticket_id: &str, body: &Value) -> ApiResult<Value> {
+        valid_id(ticket_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let person = require_buyer(&tx, session)?;
+            let mut ticket = load_ticket(&tx, ticket_id)?;
+            if ticket.holder_id.as_deref() != Some(person.id.as_str()) || ticket.state != "owned" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This ticket cannot be sold."));
+            }
+            let class = load_class(&tx, &ticket.class_id)?;
+            let event = load_event(&tx, &ticket.event_id)?;
+            if now_ms() > parse_time(&event.end)? {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This event has ended."));
+            }
+            let (allowed, cap) = resale_cap(&class)?;
+            let price = require_i64(body.get("price"), "The price is not valid.", 1, 100_000_000)?;
+            let ceiling = chain::ceiling(class.face_price as u64, cap).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, format!("The price is above the cap of {}.", idr(chain::ceiling(class.face_price as u64, cap).unwrap_or(0) as i64))))?;
+            if price as u64 > ceiling {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, format!("The price is above the cap of {}.", idr(ceiling as i64))));
+            }
+            let mut chain_ticket = to_chain(&ticket)?;
+            state::list_ticket(&mut chain_ticket, person_key(&person.id), price as u64, class.face_price as u64, allowed, cap, now_ms() / 1000).map_err(chain::map_rule)?;
+            if let Some(ledger) = chain.as_deref() {
+                ledger.list(ticket_key(&ticket), load_class_key(&ticket.event_id, &ticket.class_id), person_seed(&person.id), price as u64).map_err(chain_err)?;
+            }
+            ticket.state = "listed".into();
+            ticket.listing_price = Some(price);
+            save_ticket(&tx, &ticket)?;
+            add_history(&tx, &ticket.id, "listed", &format!("Listed for resale at {price}."))?;
+            let view = ticket_view(&tx, &ticket)?;
+            tx.commit().map_err(db_err)?;
+            Ok(view)
+        })
+    }
+
+    pub fn cancel_listing(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
+        valid_id(ticket_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let person = require_buyer(&tx, session)?;
+            let mut ticket = load_ticket(&tx, ticket_id)?;
+            if ticket.holder_id.as_deref() != Some(person.id.as_str()) {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
+            }
+            if ticket.state == "held" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Listing sedang di checkout."));
+            }
+            let mut chain_ticket = to_chain(&ticket)?;
+            state::cancel_listing(&mut chain_ticket, person_key(&person.id)).map_err(chain::map_rule)?;
+            if let Some(ledger) = chain.as_deref() {
+                ledger.cancel_listing(ticket_key(&ticket), person_seed(&person.id)).map_err(chain_err)?;
+            }
+            ticket.state = "owned".into();
+            ticket.listing_price = None;
+            save_ticket(&tx, &ticket)?;
+            let view = ticket_view(&tx, &ticket)?;
+            tx.commit().map_err(db_err)?;
+            Ok(view)
+        })
+    }
+
+    pub fn organizer_list(&self, session: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = require_organizer(conn, session)?;
+            let mut stmt = conn.prepare("SELECT id, organizer_id, name, description, venue, start_at, end_at, door_time, artwork, sale_open, sale_close, status FROM events WHERE organizer_id = ?1 ORDER BY start_at").map_err(db_err)?;
+            let events = stmt.query_map(params![person.id], read_event_row).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            drop(stmt);
+            let cards: Vec<_> = events.into_iter().map(|event| json!({
+                "id": event.id, "name": event.name, "status": event.status, "start": event.start, "venue": event.venue
+            })).collect();
+            Ok(json!({ "events": cards }))
+        })
+    }
+
+    pub fn create_event(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = require_organizer(conn, session)?;
+            let input = read_event(body)?;
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let id = Uuid::new_v4().to_string();
+            insert_event(&tx, &id, &person.id, &input)?;
+            tx.commit().map_err(db_err)?;
+            organizer_event(conn, &id)
+        })
+    }
+
+    pub fn organizer_event(&self, session: &str, event_id: &str) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        self.with(|conn| {
+            let person = require_organizer(conn, session)?;
+            let event = load_event(conn, event_id)?;
+            if event.organizer_id != person.id {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+            }
+            organizer_event(conn, event_id)
+        })
+    }
+
+    pub fn patch_event(&self, session: &str, event_id: &str, body: &Value) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        self.with(|conn| {
+            let person = require_organizer(conn, session)?;
+            let event = load_event(conn, event_id)?;
+            if event.organizer_id != person.id {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+            }
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            if event.status == "draft" {
+                let input = read_event(body)?;
+                tx.execute("DELETE FROM classes WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
+                tx.execute("UPDATE events SET name=?1, description=?2, venue=?3, start_at=?4, end_at=?5, door_time=?6, artwork=?7, sale_open=?8, sale_close=?9 WHERE id=?10", params![input.name, input.description, input.venue, input.start, input.end, input.door_time, input.artwork, input.sale_open, input.sale_close, event.id]).map_err(db_err)?;
+                insert_classes(&tx, &event.id, &input.classes)?;
+            } else {
+                let description = if body.get("description").is_some() { optional_text(body.get("description"), 2000)? } else { event.description.clone() };
+                let artwork = if body.get("artwork").is_some() { optional_text(body.get("artwork"), 200)? } else { event.artwork.clone() };
+                let rows = body.get("classes").and_then(Value::as_array).cloned().unwrap_or_default();
+                let mut changes = Vec::new();
+                for row in rows {
+                    let Some(id) = row.get("id").and_then(Value::as_str) else { continue };
+                    let Ok(class) = load_class(&tx, id) else { continue };
+                    if class.event_id != event.id { continue };
+                    if row.get("resaleAllowed").and_then(Value::as_bool) == Some(true) && !class.resale_allowed {
+                        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Resale that is off stays off."));
+                    }
+                    let mut next_cap = None;
+                    if let Some(value) = row.get("capPercent").filter(|item| !item.is_null()) {
+                        if let Some(current) = class.cap_percent {
+                            let next = require_i64(Some(value), "The resale cap is not valid.", 100, 1000)?;
+                            if next > current {
+                                return Err(ApiError::new(StatusCode::BAD_REQUEST, "The resale cap cannot be raised."));
+                            }
+                            next_cap = Some(next);
+                        }
+                    }
+                    changes.push((class, row.get("resaleAllowed").and_then(Value::as_bool) == Some(false), next_cap));
+                }
+                tx.execute("UPDATE events SET description = ?1, artwork = ?2 WHERE id = ?3", params![description, artwork, event.id]).map_err(db_err)?;
+                for (mut class, off, next_cap) in changes {
+                    let mut account = chain::class_account(&event.id, &class.id, class.face_price as u64, class.quantity as u32, class.issued_count as u32, class.resale_allowed, class.cap_percent.unwrap_or(0) as u16);
+                    if off {
+                        state::tighten(&mut account, None).map_err(chain::map_rule)?;
+                        class.resale_allowed = false;
+                    }
+                    if let Some(next) = next_cap {
+                        state::tighten(&mut account, Some(next as u16)).map_err(chain::map_rule)?;
+                        class.cap_percent = Some(next);
+                    }
+                    tx.execute("UPDATE classes SET resale_allowed = ?1, cap_percent = ?2 WHERE id = ?3", params![class.resale_allowed as i64, class.cap_percent, class.id]).map_err(db_err)?;
+                }
+            }
+            tx.commit().map_err(db_err)?;
+            organizer_event(conn, event_id)
+        })
+    }
+
+    pub fn publish(&self, session: &str, event_id: &str) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        let ledger = self.ledger.clone();
+        self.with(|conn| {
+            let person = require_organizer(conn, session)?;
+            let event = load_event(conn, event_id)?;
+            if event.organizer_id != person.id {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+            }
+            let classes = load_classes(conn, event_id)?;
+            validate_saved(&event, &classes)?;
+            if let Some(ledger) = &ledger {
+                for class in classes.iter().filter(|class| class.issued_count == 0) {
+                    ledger.issue(&mint_job(&event.id, class, class.quantity as u32)).map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, format!("NFT gagal dicetak: {error}")))?;
+                }
+            }
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            for class in &classes {
+                if class.issued_count > 0 { continue; }
+                chain::check_class(class.face_price as u64, class.quantity as u32, class.resale_allowed, class.cap_percent.unwrap_or(0) as u16)?;
+                let mut account = chain::class_account(&event.id, &class.id, class.face_price as u64, class.quantity as u32, 0, class.resale_allowed, class.cap_percent.unwrap_or(0) as u16);
+                for seat in 0..class.quantity as u32 {
+                    state::note_issued(&mut account, seat).map_err(chain::map_rule)?;
+                    let class_key = state::class_pda(&account.event_id, &account.class_id).0;
+                    let mint = state::mint_pda(&class_key, seat).0;
+                    let escrow = escrow_pda(&mint).0;
+                    let number = format!("SRK-{}-{:03}", &class.id[..8].to_uppercase(), seat + 1);
+                    let id = Uuid::new_v4().to_string();
+                    tx.execute(
+                        "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, mint_address, escrow_address, token_account) VALUES (?1,?2,?3,?4,?5,'issued',?6,?7,?8)",
+                        params![id, number, class.id, event.id, seat, mint.to_string(), escrow.to_string(), escrow.to_string()],
+                    ).map_err(db_err)?;
+                    add_history(&tx, &id, "issued", "Issued when the event was published.")?;
+                }
+                tx.execute("UPDATE classes SET issued_count = ?1 WHERE id = ?2", params![class.quantity, class.id]).map_err(db_err)?;
+            }
+            tx.execute("UPDATE events SET status = 'published' WHERE id = ?1", params![event.id]).map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+            organizer_event(conn, event_id)
+        })
+    }
+
+    pub fn overview(&self, session: &str, event_id: &str) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        self.with(|conn| {
+            let person = require_organizer(conn, session)?;
+            let event = load_event(conn, event_id)?;
+            if event.organizer_id != person.id {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+            }
+            let classes = load_classes(conn, event_id)?;
+            let mut class_views = Vec::new();
+            for class in &classes {
+                class_views.push(class_view(conn, class, &event, None)?);
+            }
+            let mut allowed = 0;
+            let mut stepped = 0;
+            let mut limited = 0;
+            let mut groups = std::collections::HashSet::new();
+            let mut stmt = conn.prepare("SELECT outcome, group_id FROM attempts WHERE class_id = ?1").map_err(db_err)?;
+            for class in &classes {
+                let rows = stmt.query_map(params![class.id], |row| Ok((row.get::<String>(0)?, row.get::<Option<String>>(1)?))).map_err(db_err)?;
+                for row in rows {
+                    let (outcome, group) = row.map_err(db_err)?;
+                    match outcome.as_str() {
+                        "allow" => allowed += 1,
+                        "step-up" => stepped += 1,
+                        "limit" => limited += 1,
+                        _ => {}
+                    }
+                    if outcome != "allow" {
+                        if let Some(group) = group { groups.insert(group); }
+                    }
+                }
+            }
+            let suspicious = stepped + limited;
+            let sentence = if suspicious > 0 {
+                format!("{suspicious} suspicious purchase attempts from {} groups.", groups.len())
+            } else {
+                "No suspicious attempts yet.".into()
+            };
+            Ok(json!({
+                "event": event_json(&event),
+                "classes": class_views,
+                "risk": { "suspiciousAttempts": suspicious, "groups": groups.len(), "allowed": allowed, "steppedUp": stepped, "limited": limited, "sentence": sentence }
+            }))
+        })
+    }
+
+    pub fn door_events(&self, session: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            require_door(conn, session)?;
+            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' ORDER BY door_time")?;
+            let cards: Vec<_> = events.into_iter().map(|event| json!({
+                "id": event.id, "name": event.name, "venue": event.venue, "doorTime": event.door_time, "end": event.end
+            })).collect();
+            Ok(json!({ "events": cards }))
+        })
+    }
+
+    pub fn scan(&self, session: &str, event_id: &str, body: &Value) -> ApiResult<Value> {
+        let chain = self.ledger.clone();
+        self.scan_with(session, event_id, body, chain.as_deref())
+    }
+
+    fn scan_with(&self, session: &str, event_id: &str, body: &Value, chain: Option<&sorak::svm::Ledger>) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        self.with(|conn| {
+            require_door(conn, session)?;
+            let event = published_event(conn, event_id)?;
+            let code = body.get("code").and_then(Value::as_str).unwrap_or("").trim();
+            if !(6..=80).contains(&code.len()) {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "The code is not valid."));
+            }
+            let now = now_ms();
+            let current = now / 30_000;
+            let tickets = tickets_for_event(conn, event_id)?;
+            let mut ticket: Option<TicketRow> = None;
+            let mut slice: Option<i64> = None;
+            let parts: Vec<_> = code.split('.').collect();
+            if parts.len() == 3 && parts[0] == "SRK" {
+                ticket = find_ticket_number(conn, parts[1])?;
+                slice = parts[2].parse().ok();
+            } else if code.len() == 6 && code.chars().all(|item| item.is_ascii_digit()) {
+                if let Some(found) = tickets.iter().find(|item| fallback_code(&item.ticket_number, current) == code) {
+                    slice = Some(current);
+                    ticket = Some(found.clone());
+                } else if let Some(found) = tickets.iter().find(|item| fallback_code(&item.ticket_number, current - 1) == code) {
+                    return Ok(scan_json("expired", None, None, Some(&found.ticket_number)));
+                }
+            }
+            let Some(ticket) = ticket else {
+                return Ok(scan_json("not_valid", None, None, None));
+            };
+            let Some(slice) = slice else {
+                return Ok(scan_json("not_valid", None, None, None));
+            };
+            if ticket.event_id != event.id {
+                return Ok(scan_json("wrong_event", None, None, Some(&ticket.ticket_number)));
+            }
+            if slice != current {
+                return Ok(scan_json("expired", None, None, Some(&ticket.ticket_number)));
+            }
+            let class = load_class(conn, &ticket.class_id)?;
+            if ticket.state == "redeemed" {
+                let name = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten();
+                return Ok(scan_json("already_used", name.as_deref(), Some(&class.name), Some(&ticket.ticket_number)));
+            }
+            if ticket.state != "owned" || now < parse_time(&event.door_time)? || now > parse_time(&event.end)? {
+                return Ok(scan_json("not_valid", None, None, Some(&ticket.ticket_number)));
+            }
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let mut chain_ticket = to_chain(&ticket)?;
+            state::redeem(&mut chain_ticket, now / 1000).map_err(chain::map_rule)?;
+            if let Some(ledger) = chain {
+                ledger.redeem(ticket_key(&ticket)).map_err(chain_err)?;
+            }
+            tx.execute("UPDATE tickets SET state = 'redeemed' WHERE id = ?1", params![ticket.id]).map_err(db_err)?;
+            add_history(&tx, &ticket.id, "redeemed", "Admitted at the door.")?;
+            tx.commit().map_err(db_err)?;
+            let name = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten();
+            Ok(scan_json("admit", name.as_deref(), Some(&class.name), Some(&ticket.ticket_number)))
+        })
+    }
+
+    pub fn admin_events(&self, session: &str, q: &str, status: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+        let (q, page, page_size) = list_page(q, page, page_size)?;
+        let status = catalog_status(status)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let (limit, offset) = page_window(page, page_size)?;
+            let pattern = like_contains(&q);
+            let total: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM events WHERE (LOWER(name) LIKE ?1 OR LOWER(venue) LIKE ?1) AND (?2 = '' OR status = ?2)",
+                params![pattern, status],
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            let stmt = conn.prepare(&format!(
+                "SELECT e.id, e.name, e.venue, e.status, e.start_at, e.end_at, e.door_time, e.sale_open, e.sale_close, e.description, e.artwork, IFNULL(p.display_name, ''), (SELECT COUNT(*) FROM classes c WHERE c.event_id = e.id), (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id) FROM events e LEFT JOIN people p ON p.id = e.organizer_id WHERE (LOWER(e.name) LIKE ?1 OR LOWER(e.venue) LIKE ?1) AND (?2 = '' OR e.status = ?2) ORDER BY e.name, e.id LIMIT {limit} OFFSET {offset}"
+            )).map_err(db_err)?;
+            let events = stmt.query_map(params![pattern, status], read_admin_event).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(json!({ "events": events, "page": page, "pageSize": page_size, "total": total }))
+        })
+    }
+
+    pub fn admin_save_event(&self, session: &str, event_id: &str, body: &Value) -> ApiResult<Value> {
+        admin_id(event_id)?;
+        let name = admin_text(body.get("name"), "Name is required.", 120)?;
+        let description = admin_optional(body.get("description"), 2000)?;
+        let venue = admin_text(body.get("venue"), "Venue is required.", 160)?;
+        let artwork = admin_optional(body.get("artwork"), 200)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let event = admin_event(conn, event_id)?;
+            let (start, end, door, sale_open, sale_close) = if event.status == "draft" {
+                let start = require_date(body.get("start"), "Start time is not valid.")?;
+                let end = require_date(body.get("end"), "End time is not valid.")?;
+                let door = require_date(body.get("doorTime"), "Door time is not valid.")?;
+                let sale_open = require_date(body.get("saleOpen"), "Sale open is not valid.")?;
+                let sale_close = require_date(body.get("saleClose"), "Sale close is not valid.")?;
+                admin_window(&start, &end, &door, &sale_open, &sale_close)?;
+                (start, end, door, sale_open, sale_close)
+            } else {
+                (event.start.clone(), event.end.clone(), event.door_time.clone(), event.sale_open.clone(), event.sale_close.clone())
+            };
+            conn.execute(
+                "UPDATE events SET name=?1, description=?2, venue=?3, artwork=?4, start_at=?5, end_at=?6, door_time=?7, sale_open=?8, sale_close=?9 WHERE id=?10",
+                params![name, description, venue, artwork, start, end, door, sale_open, sale_close, event_id],
+            ).map_err(db_err)?;
+            let saved = admin_event(conn, event_id)?;
+            Ok(admin_event_one(conn, &saved)?)
+        })
+    }
+
+    pub fn admin_categories(&self, session: &str, q: &str, event_id: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+        let (q, page, page_size) = list_page(q, page, page_size)?;
+        let event_id = filter_id(event_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            if !event_id.is_empty() {
+                admin_event(conn, &event_id)?;
+            }
+            let (limit, offset) = page_window(page, page_size)?;
+            let pattern = like_contains(&q);
+            let total: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM classes c WHERE LOWER(c.name) LIKE ?1 AND (?2 = '' OR c.event_id = ?2)",
+                params![pattern, event_id],
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            let stmt = conn.prepare(&format!(
+                "SELECT c.id, c.event_id, e.name, c.name, c.quantity, c.face_price, c.per_person_limit, c.resale_allowed, c.cap_percent, c.issued_count, e.status FROM classes c JOIN events e ON e.id = c.event_id WHERE LOWER(c.name) LIKE ?1 AND (?2 = '' OR c.event_id = ?2) ORDER BY e.name, c.name, c.id LIMIT {limit} OFFSET {offset}"
+            )).map_err(db_err)?;
+            let categories = stmt.query_map(params![pattern, event_id], read_admin_category).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(json!({ "categories": categories, "page": page, "pageSize": page_size, "total": total }))
+        })
+    }
+
+    pub fn admin_create_category(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let event_id = filter_id(body.get("eventId").and_then(Value::as_str).unwrap_or(""))?;
+        if event_id.is_empty() {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose an event."));
+        }
+        let input = admin_class_input(body)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let event = admin_event(conn, &event_id)?;
+            if event.status != "draft" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Add a category only while the event is a draft."));
+            }
+            let count: i64 = conn.query_row("SELECT COUNT(*) FROM classes WHERE event_id = ?1", params![event_id], |row| row.get(0)).map_err(db_err)?;
+            if count >= 8 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "An event can have at most 8 categories."));
+            }
+            let id = Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT INTO classes (id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0)",
+                params![id, event_id, input.name, input.quantity, input.face_price, input.per_person_limit, input.resale_allowed as i64, input.cap_percent],
+            ).map_err(db_err)?;
+            category_view(conn, &id)
+        })
+    }
+
+    pub fn admin_save_category(&self, session: &str, category_id: &str, body: &Value) -> ApiResult<Value> {
+        admin_id(category_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let class = admin_class(conn, category_id)?;
+            if class.issued_count == 0 {
+                let input = admin_class_input(body)?;
+                conn.execute(
+                    "UPDATE classes SET name=?1, quantity=?2, face_price=?3, per_person_limit=?4, resale_allowed=?5, cap_percent=?6 WHERE id=?7",
+                    params![input.name, input.quantity, input.face_price, input.per_person_limit, input.resale_allowed as i64, input.cap_percent, category_id],
+                ).map_err(db_err)?;
+            } else {
+                refuse_changed(body, "quantity", class.quantity, "Quantity stays fixed after tickets are issued.")?;
+                refuse_changed(body, "facePrice", class.face_price, "Face price stays fixed after tickets are issued.")?;
+                refuse_changed(body, "perPersonLimit", class.per_person_limit, "The per-person limit stays fixed after tickets are issued.")?;
+                let turn_on = body.get("resaleAllowed").and_then(Value::as_bool) == Some(true);
+                let turn_off = body.get("resaleAllowed").and_then(Value::as_bool) == Some(false);
+                if turn_on && !class.resale_allowed {
+                    return Err(ApiError::new(StatusCode::BAD_REQUEST, "Resale that is off stays off."));
+                }
+                let mut next_cap = None;
+                if let Some(value) = body.get("capPercent").filter(|item| !item.is_null()) {
+                    if class.cap_percent.is_some() {
+                        let next = require_i64(Some(value), "The resale cap must be 100 to 1000.", 100, 1000)?;
+                        if class.cap_percent.is_some_and(|current| next > current) {
+                            return Err(ApiError::new(StatusCode::BAD_REQUEST, "The resale cap cannot be raised."));
+                        }
+                        next_cap = Some(next);
+                    }
+                }
+                let mut saved = class.clone();
+                saved.name = admin_text(body.get("name"), "Name is required.", 80)?;
+                let event = admin_event(conn, &class.event_id)?;
+                let mut account = chain::class_account(&event.id, &class.id, class.face_price as u64, class.quantity as u32, class.issued_count as u32, class.resale_allowed, class.cap_percent.unwrap_or(0) as u16);
+                if turn_off && class.resale_allowed {
+                    state::tighten(&mut account, None).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Resale that is off stays off."))?;
+                    saved.resale_allowed = false;
+                }
+                if let Some(next) = next_cap {
+                    state::tighten(&mut account, Some(next as u16)).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The resale cap cannot be raised."))?;
+                    saved.cap_percent = Some(next);
+                }
+                conn.execute(
+                    "UPDATE classes SET name=?1, resale_allowed=?2, cap_percent=?3 WHERE id=?4",
+                    params![saved.name, saved.resale_allowed as i64, saved.cap_percent, category_id],
+                ).map_err(db_err)?;
+            }
+            category_view(conn, category_id)
+        })
+    }
+
+    pub fn admin_delete_category(&self, session: &str, category_id: &str) -> ApiResult<Value> {
+        admin_id(category_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let class = admin_class(conn, category_id)?;
+            let event = admin_event(conn, &class.event_id)?;
+            if event.status != "draft" || class.issued_count > 0 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Delete a category only while the event is a draft and it has no tickets."));
+            }
+            let tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1", params![category_id], |row| row.get(0)).map_err(db_err)?;
+            let holds: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE class_id = ?1", params![category_id], |row| row.get(0)).map_err(db_err)?;
+            if tickets > 0 || holds > 0 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Delete a category only while the event is a draft and it has no tickets."));
+            }
+            conn.execute("DELETE FROM classes WHERE id = ?1", params![category_id]).map_err(db_err)?;
+            Ok(json!({ "deleted": true }))
+        })
+    }
+
+    pub fn admin_tickets(&self, session: &str, q: &str, event_id: &str, category_id: &str, state: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+        let (q, page, page_size) = list_page(q, page, page_size)?;
+        let event_id = filter_id(event_id)?;
+        let category_id = filter_id(category_id)?;
+        let state = ticket_state_filter(state)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            if !event_id.is_empty() {
+                admin_event(conn, &event_id)?;
+            }
+            if !category_id.is_empty() {
+                admin_class(conn, &category_id)?;
+            }
+            let (limit, offset) = page_window(page, page_size)?;
+            let pattern = like_contains(&q);
+            let where_sql = "LOWER(t.ticket_number) LIKE ?1 AND (?2 = '' OR t.event_id = ?2) AND (?3 = '' OR t.class_id = ?3) AND (?4 = '' OR t.state = ?4)";
+            let total: i64 = conn.query_row(
+                &format!("SELECT COUNT(*) FROM tickets t WHERE {where_sql}"),
+                params![pattern, event_id, category_id, state],
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            let stmt = conn.prepare(&format!(
+                "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, '') FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE {where_sql} ORDER BY t.ticket_number LIMIT {limit} OFFSET {offset}"
+            )).map_err(db_err)?;
+            let tickets = stmt.query_map(params![pattern, event_id, category_id, state], read_admin_ticket).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(json!({ "tickets": tickets, "page": page, "pageSize": page_size, "total": total }))
+        })
+    }
+}
+
+struct EventInput {
+    name: String,
+    description: String,
+    venue: String,
+    start: String,
+    end: String,
+    door_time: String,
+    artwork: String,
+    sale_open: String,
+    sale_close: String,
+    classes: Vec<ClassInput>,
+}
+
+struct ClassInput {
+    name: String,
+    quantity: i64,
+    face_price: i64,
+    per_person_limit: i64,
+    resale_allowed: bool,
+    cap_percent: Option<i64>,
+}
+
+fn read_event(body: &Value) -> ApiResult<EventInput> {
+    let classes = body.get("classes").and_then(Value::as_array).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "A class count must be 1 to 8."))?;
+    if !(1..=8).contains(&classes.len()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "A class count must be 1 to 8."));
+    }
+    let mut parsed = Vec::new();
+    for class in classes {
+        let name = require_text(class.get("name"), "The category name is required.", 80)?;
+        let quantity = require_i64(class.get("quantity"), "Ticket quantity must be 1 to 5000.", 1, 5000)?;
+        let face_price = require_i64(class.get("facePrice"), "The price is not valid.", 1, 100_000_000)?;
+        let per_person_limit = require_i64(class.get("perPersonLimit"), "The per-person limit must be 1 to 20.", 1, 20)?;
+        let resale_allowed = class.get("resaleAllowed").and_then(Value::as_bool).unwrap_or(false);
+        let cap_percent = if resale_allowed {
+            Some(require_i64(class.get("capPercent"), "The resale cap is required, from 100% to 1000% of the face price.", 100, 1000)?)
+        } else {
+            None
+        };
+        chain::check_class(face_price as u64, quantity as u32, resale_allowed, cap_percent.unwrap_or(0) as u16)?;
+        parsed.push(ClassInput { name, quantity, face_price, per_person_limit, resale_allowed, cap_percent });
+    }
+    let input = EventInput {
+        name: require_text(body.get("name"), "The event name is required.", 120)?,
+        description: optional_text(body.get("description"), 2000)?,
+        venue: require_text(body.get("venue"), "The venue is required.", 160)?,
+        start: require_date(body.get("start"), "The start time is not valid.")?,
+        end: require_date(body.get("end"), "The end time is not valid.")?,
+        door_time: require_date(body.get("doorTime"), "The door time is not valid.")?,
+        artwork: optional_text(body.get("artwork"), 200)?,
+        sale_open: require_date(body.get("saleOpen"), "The sale opening time is not valid.")?,
+        sale_close: require_date(body.get("saleClose"), "The sale closing time is not valid.")?,
+        classes: parsed,
+    };
+    check_window(&input)?;
+    Ok(input)
+}
+
+fn validate_saved(event: &EventRow, classes: &[ClassRow]) -> ApiResult<()> {
+    if classes.is_empty() || classes.len() > 8 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "A class count must be 1 to 8."));
+    }
+    for class in classes {
+        chain::check_class(class.face_price as u64, class.quantity as u32, class.resale_allowed, class.cap_percent.unwrap_or(0) as u16)?;
+    }
+    let input = EventInput {
+        name: event.name.clone(),
+        description: event.description.clone(),
+        venue: event.venue.clone(),
+        start: event.start.clone(),
+        end: event.end.clone(),
+        door_time: event.door_time.clone(),
+        artwork: event.artwork.clone(),
+        sale_open: event.sale_open.clone(),
+        sale_close: event.sale_close.clone(),
+        classes: Vec::new(),
+    };
+    check_window(&input)
+}
+
+fn check_window(input: &EventInput) -> ApiResult<()> {
+    if parse_time(&input.end)? <= parse_time(&input.start)? {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The end time must be after the start time."));
+    }
+    if parse_time(&input.door_time)? > parse_time(&input.end)? {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Door time cannot be after the event ends."));
+    }
+    if parse_time(&input.sale_close)? <= parse_time(&input.sale_open)? {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The sale must close after it opens."));
+    }
+    Ok(())
+}
+
+fn insert_event(conn: &Connection, id: &str, organizer: &str, input: &EventInput) -> ApiResult<()> {
+    conn.execute("INSERT INTO events (id, organizer_id, name, description, venue, start_at, end_at, door_time, artwork, sale_open, sale_close, status) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'draft')", params![id, organizer, input.name, input.description, input.venue, input.start, input.end, input.door_time, input.artwork, input.sale_open, input.sale_close]).map_err(db_err)?;
+    insert_classes(conn, id, &input.classes)
+}
+
+fn insert_classes(conn: &Connection, event_id: &str, classes: &[ClassInput]) -> ApiResult<()> {
+    for class in classes {
+        conn.execute("INSERT INTO classes (id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0)", params![Uuid::new_v4().to_string(), event_id, class.name, class.quantity, class.face_price, class.per_person_limit, class.resale_allowed as i64, class.cap_percent]).map_err(db_err)?;
+    }
+    Ok(())
+}
+
+fn screen(conn: &Connection, person: &Person, body: &Value) -> ApiResult<Value> {
+    if let Some(ticket_id) = body.get("ticketId").and_then(Value::as_str) {
+        valid_id(ticket_id)?;
+        let ticket = load_ticket(conn, ticket_id)?;
+        if ticket.holder_id.as_deref() == Some(person.id.as_str()) && ticket.state == "listed" {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "You cannot buy your own listing."));
+        }
+        let class = load_class(conn, &ticket.class_id)?;
+        if !listing_open(&ticket, &class)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This listing is not available."));
+        }
+        let event = load_event(conn, &ticket.event_id)?;
+        if now_ms() > parse_time(&event.end)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This event has ended."));
+        }
+        let allowance = class.per_person_limit - cap_count(conn, &person.id, &class.id)?;
+        if allowance <= 0 {
+            return record_screen(conn, person, &class.id, 1, "limit", 0);
+        }
+        if person.phone.ends_with("99") && !person.step_up {
+            return record_screen(conn, person, &class.id, 1, "step-up", 1);
+        }
+        return record_screen(conn, person, &class.id, 1, "allow", 1);
+    }
+    let class_id = body.get("classId").and_then(Value::as_str).unwrap_or("");
+    valid_id(class_id)?;
+    let class = load_class(conn, class_id)?;
+    let event = published_event(conn, &class.event_id)?;
+    let quantity = require_i64(body.get("quantity"), "Quantity must be 1 to 20.", 1, 20)?;
+    let now = now_ms();
+    if now < parse_time(&event.sale_open)? {
+        return Err(ApiError::new(StatusCode::CONFLICT, "The sale has not opened."));
+    }
+    if now > parse_time(&event.sale_close)? {
+        return Err(ApiError::new(StatusCode::CONFLICT, "The sale has closed."));
+    }
+    let remaining = count_state(conn, &class.id, "issued")?;
+    if remaining < 1 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This category is sold out."));
+    }
+    let allowance = class.per_person_limit - cap_count(conn, &person.id, &class.id)?;
+    if allowance <= 0 {
+        return record_screen(conn, person, &class.id, quantity, "limit", 0);
+    }
+    if quantity > allowance || quantity > remaining {
+        return record_screen(conn, person, &class.id, quantity, "limit", allowance.min(remaining));
+    }
+    if person.phone.ends_with("99") && !person.step_up {
+        return record_screen(conn, person, &class.id, quantity, "step-up", quantity);
+    }
+    record_screen(conn, person, &class.id, quantity, "allow", quantity)
+}
+
+fn record_screen(conn: &Connection, person: &Person, class_id: &str, requested: i64, outcome: &str, allowed: i64) -> ApiResult<Value> {
+    let id = Uuid::new_v4().to_string();
+    let group = if outcome == "allow" { None } else if outcome == "step-up" { Some("g-step") } else { Some("g-cap") };
+    conn.execute("INSERT INTO attempts (id, person_id, class_id, requested_quantity, outcome, allowed_quantity, group_id, time) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![id, person.id, class_id, requested, outcome, allowed, group, now_stamp()]).map_err(db_err)?;
+    let message = if outcome == "step-up" {
+        "We need a short check before payment."
+    } else if outcome == "limit" && allowed > 0 {
+        return Ok(json!({ "outcome": outcome, "allowedQuantity": allowed, "message": format!("This account can buy {allowed} tickets in this category."), "attemptId": id }));
+    } else if outcome == "limit" {
+        "This identity is already at the ticket limit."
+    } else {
+        ""
+    };
+    Ok(json!({ "outcome": outcome, "allowedQuantity": allowed, "message": message, "attemptId": id }))
+}
+
+fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&sorak::svm::Ledger>) -> ApiResult<HoldRow> {
+    let hold_id = Uuid::new_v4().to_string();
+    let mut chosen = Vec::new();
+    let amount;
+    let mut kind = "primary".to_string();
+    let class_id;
+    if let Some(ticket_id) = body.get("ticketId").and_then(Value::as_str) {
+        valid_id(ticket_id)?;
+        let ticket = load_ticket(conn, ticket_id)?;
+        let event = load_event(conn, &ticket.event_id)?;
+        let class = load_class(conn, &ticket.class_id)?;
+        if ticket.holder_id.as_deref() == Some(person.id.as_str()) && ticket.state == "listed" {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "You cannot buy your own listing."));
+        }
+        if !listing_open(&ticket, &class)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This listing is not available."));
+        }
+        if now_ms() > parse_time(&event.end)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This event has ended."));
+        }
+        if cap_count(conn, &person.id, &class.id)? >= class.per_person_limit {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This identity is already at the ticket limit."));
+        }
+        amount = ticket.listing_price.unwrap_or(0);
+        kind = "resale".into();
+        class_id = class.id.clone();
+        hold_one(conn, &ticket, person, true, &hold_id, chain)?;
+        chosen.push(ticket.id);
+    } else {
+        let id = body.get("classId").and_then(Value::as_str).unwrap_or("");
+        valid_id(id)?;
+        let class = load_class(conn, id)?;
+        let event = load_event(conn, &class.event_id)?;
+        let quantity = require_i64(body.get("quantity"), "Quantity must be 1 to 20.", 1, 20)?;
+        let now = now_ms();
+        if now < parse_time(&event.sale_open)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "The sale has not opened."));
+        }
+        if now > parse_time(&event.sale_close)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "The sale has closed."));
+        }
+        let allowance = class.per_person_limit - cap_count(conn, &person.id, &class.id)?;
+        if quantity > allowance {
+            let message = if allowance > 0 { format!("This account can buy {allowance} tickets in this category.") } else { "This identity is already at the ticket limit.".into() };
+            return Err(ApiError::new(StatusCode::CONFLICT, message));
+        }
+        let available = issued_tickets(conn, &class.id, quantity)?;
+        if available.len() < quantity as usize {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This category is sold out."));
+        }
+        amount = class.face_price * quantity;
+        class_id = class.id.clone();
+        for ticket in &available {
+            hold_one(conn, ticket, person, false, &hold_id, chain)?;
+            chosen.push(ticket.id.clone());
+        }
+    }
+    let hold = HoldRow {
+        id: hold_id,
+        person_id: person.id.clone(),
+        class_id,
+        amount,
+        status: "open".into(),
+        kind,
+        expires_at: (Utc::now() + chrono::Duration::minutes(10)).to_rfc3339(),
+        ticket_ids: chosen,
+    };
+    conn.execute("INSERT INTO holds (id, person_id, class_id, amount, status, kind, expires_at, ticket_ids) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![hold.id, hold.person_id, hold.class_id, hold.amount, hold.status, hold.kind, hold.expires_at, serde_json::to_string(&hold.ticket_ids).unwrap_or_else(|_| "[]".into())]).map_err(db_err)?;
+    for ticket_id in &hold.ticket_ids {
+        conn.execute("UPDATE tickets SET hold_id = ?1 WHERE id = ?2", params![hold.id, ticket_id]).map_err(db_err)?;
+    }
+    Ok(hold)
+}
+
+fn hold_one(conn: &Connection, ticket: &TicketRow, person: &Person, resale: bool, hold_id: &str, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
+    let mut chain_ticket = to_chain(ticket)?;
+    let buyer = person_key(&person.id);
+    let hold_bytes = chain::hold_seed(hold_id);
+    if resale {
+        state::hold_resale(&mut chain_ticket, buyer, hold_bytes).map_err(chain::map_rule)?;
+    } else {
+        state::hold_primary(&mut chain_ticket, buyer, hold_bytes).map_err(chain::map_rule)?;
+    }
+    if let Some(ledger) = chain {
+        ledger.hold(ticket_key(ticket), person_seed(&person.id), hold_bytes, resale).map_err(chain_err)?;
+    }
+    conn.execute("UPDATE tickets SET state = 'held', held_for_id = ?1, hold_origin = ?2 WHERE id = ?3", params![person.id, if resale { 2 } else { 1 }, ticket.id]).map_err(db_err)?;
+    Ok(())
+}
+
+fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
+    let buyer = person_key(&hold.person_id);
+    let seed = person_seed(&hold.person_id);
+    let hold_bytes = chain::hold_seed(&hold.id);
+    for ticket_id in &hold.ticket_ids {
+        let mut ticket = load_ticket(conn, ticket_id)?;
+        let class = load_class(conn, &ticket.class_id)?;
+        let mint = ticket.mint_address.parse::<Pubkey>().map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "This ticket has no mint."))?;
+        let destination = token_pda(&buyer, &mint).0;
+        let mut chain_ticket = to_chain(&ticket)?;
+        chain_ticket.hold_id = hold_bytes;
+        if hold.kind == "resale" {
+            let cap = class.cap_percent.unwrap_or(0) as u16;
+            state::complete_resale(&mut chain_ticket, buyer, hold_bytes, destination, class.face_price as u64, class.resale_allowed, cap, now_ms() / 1000).map_err(chain::map_rule)?;
+            if let Some(ledger) = chain {
+                let mint = parse_key(&ticket.mint_address)?;
+                let source = parse_key(&ticket.token_account)?;
+                ledger.complete_resale(ticket_key(&ticket), load_class_key(&ticket.event_id, &ticket.class_id), seed, hold_bytes, mint, source).map_err(chain_err)?;
+            }
+            let previous = ticket.holder_id.clone();
+            ticket.holder_id = Some(hold.person_id.clone());
+            ticket.state = "owned".into();
+            ticket.held_for_id = None;
+            ticket.listing_price = None;
+            ticket.token_account = destination.to_string();
+            ticket.settled_hold = Some(hold.id.clone());
+            ticket.hold_id = None;
+            ticket.hold_origin = 0;
+            ticket.primary_done = true;
+            save_ticket(conn, &ticket)?;
+            let seller = previous.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_else(|| "penjual".into());
+            add_history(conn, &ticket.id, "resale", &format!("Bought from {seller}."))?;
+        } else {
+            state::complete_primary(&mut chain_ticket, buyer, hold_bytes, destination, now_ms() / 1000).map_err(chain::map_rule)?;
+            if let Some(ledger) = chain {
+                let mint = parse_key(&ticket.mint_address)?;
+                let escrow = parse_key(&ticket.escrow_address)?;
+                ledger.complete_primary(ticket_key(&ticket), seed, hold_bytes, mint, escrow).map_err(chain_err)?;
+            }
+            ticket.holder_id = Some(hold.person_id.clone());
+            ticket.state = "owned".into();
+            ticket.held_for_id = None;
+            ticket.token_account = destination.to_string();
+            ticket.settled_hold = Some(hold.id.clone());
+            ticket.hold_id = None;
+            ticket.hold_origin = 0;
+            ticket.primary_done = true;
+            save_ticket(conn, &ticket)?;
+            add_history(conn, &ticket.id, "purchased", "Bought at face price.")?;
+        }
+    }
+    conn.execute("UPDATE holds SET status = 'paid' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+    Ok(())
+}
+
+fn release_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
+    let hold_bytes = chain::hold_seed(&hold.id);
+    for ticket_id in &hold.ticket_ids {
+        let mut ticket = load_ticket(conn, ticket_id)?;
+        if ticket.state != "held" { continue; }
+        let mut chain_ticket = to_chain(&ticket)?;
+        chain_ticket.hold_id = hold_bytes;
+        state::release_hold(&mut chain_ticket, hold_bytes).map_err(chain::map_rule)?;
+        if let Some(ledger) = chain {
+            ledger.release(ticket_key(&ticket), hold_bytes).map_err(chain_err)?;
+        }
+        if hold.kind == "resale" {
+            ticket.state = "listed".into();
+        } else {
+            ticket.state = "issued".into();
+            ticket.holder_id = None;
+        }
+        ticket.held_for_id = None;
+        ticket.hold_id = None;
+        ticket.hold_origin = 0;
+        save_ticket(conn, &ticket)?;
+    }
+    Ok(())
+}
+
+fn expire_holds(conn: &Connection, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
+    let now = now_stamp();
+    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
+    let holds = stmt.query_map(params![now], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+    drop(stmt);
+    for hold in holds {
+        release_hold(conn, &hold, chain)?;
+        conn.execute("UPDATE holds SET status = 'expired' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+    }
+    Ok(())
+}
+
+fn catch_up(ledger: &sorak::svm::Ledger, ticket: &TicketRow) -> ApiResult<()> {
+    let key = ticket_key(ticket);
+    let mint = parse_key(&ticket.mint_address)?;
+    let escrow = parse_key(&ticket.escrow_address)?;
+    if ticket.state == "held" {
+        let person = ticket.held_for_id.as_deref().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "A held ticket has no buyer."))?;
+        let hold = ticket.hold_id.as_deref().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "A held ticket has no checkout."))?;
+        ledger.hold(key, person_seed(person), chain::hold_seed(hold), ticket.hold_origin == 2).map_err(chain_err)?;
+        return Ok(());
+    }
+    let person = ticket.holder_id.as_deref().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "This ticket has no holder."))?;
+    let seed = person_seed(person);
+    let hold = chain::hold_seed(&format!("seed:{}", ticket.id));
+    ledger.hold(key, seed, hold, false).map_err(chain_err)?;
+    ledger.complete_primary(key, seed, hold, mint, escrow).map_err(chain_err)?;
+    if ticket.state == "listed" {
+        ledger.list(key, load_class_key(&ticket.event_id, &ticket.class_id), seed, ticket.listing_price.unwrap_or(0) as u64).map_err(chain_err)?;
+    }
+    if ticket.state == "redeemed" {
+        ledger.redeem(key).map_err(chain_err)?;
+    }
+    Ok(())
+}
+
+fn chain_err(error: String) -> ApiError {
+    ApiError::new(StatusCode::BAD_GATEWAY, format!("NFT gagal dicatat: {error}"))
+}
+
+fn person_seed(id: &str) -> [u8; 32] {
+    chain::id_seed("person", id)
+}
+
+fn ticket_key(ticket: &TicketRow) -> Pubkey {
+    state::ticket_pda(&load_class_key(&ticket.event_id, &ticket.class_id), ticket.seat).0
+}
+
+fn to_chain(ticket: &TicketRow) -> ApiResult<state::Ticket> {
+    let class = load_class_key(&ticket.event_id, &ticket.class_id);
+    let mint = parse_key(&ticket.mint_address)?;
+    let escrow = parse_key(&ticket.escrow_address)?;
+    let mut chain_ticket = chain::blank_ticket(class, ticket.seat, mint, escrow);
+    chain_ticket.token_account = parse_key(&ticket.token_account)?;
+    chain_ticket.state = match ticket.state.as_str() {
+        "held" => state::HELD,
+        "owned" => state::OWNED,
+        "listed" => state::LISTED,
+        "redeemed" => state::REDEEMED,
+        _ => state::ISSUED,
+    };
+    chain_ticket.holder = ticket.holder_id.as_deref().map(person_key).unwrap_or_default();
+    chain_ticket.held_for = ticket.held_for_id.as_deref().map(person_key).unwrap_or_default();
+    chain_ticket.hold_id = ticket.hold_id.as_deref().map(chain::hold_seed).unwrap_or([0; 16]);
+    chain_ticket.settled_hold = ticket.settled_hold.as_deref().map(chain::hold_seed).unwrap_or([0; 16]);
+    chain_ticket.hold_origin = ticket.hold_origin;
+    chain_ticket.listing_price = ticket.listing_price.unwrap_or(0) as u64;
+    chain_ticket.primary_done = ticket.primary_done;
+    Ok(chain_ticket)
+}
+
+fn load_class_key(event_id: &str, class_id: &str) -> Pubkey {
+    state::class_pda(&chain::id_seed("event", event_id), &chain::id_seed("class", class_id)).0
+}
+
+fn save_ticket(conn: &Connection, ticket: &TicketRow) -> ApiResult<()> {
+    conn.execute(
+        "UPDATE tickets SET state=?1, holder_id=?2, held_for_id=?3, token_account=?4, listing_price=?5, hold_id=?6, settled_hold=?7, hold_origin=?8, primary_done=?9 WHERE id=?10",
+        params![ticket.state, ticket.holder_id, ticket.held_for_id, ticket.token_account, ticket.listing_price, ticket.hold_id, ticket.settled_hold, ticket.hold_origin, ticket.primary_done as i64, ticket.id],
+    ).map_err(db_err)?;
+    Ok(())
+}
+
+fn record_payment(conn: &Connection, hold: &HoldRow, status: &str) -> ApiResult<()> {
+    conn.execute("INSERT IGNORE INTO payments (id, hold_id, amount, status, created_at) VALUES (?1,?2,?3,?4,?5)", params![Uuid::new_v4().to_string(), hold.id, hold.amount, status, now_stamp()]).map_err(db_err)?;
+    Ok(())
+}
+
+fn listing_open(ticket: &TicketRow, class: &ClassRow) -> ApiResult<bool> {
+    if ticket.state != "listed" || ticket.listing_price.is_none() || !class.resale_allowed {
+        return Ok(false);
+    }
+    let Some(cap) = class.cap_percent else { return Ok(false) };
+    let ceiling = chain::ceiling(class.face_price as u64, cap as u16)?;
+    Ok(ticket.listing_price.unwrap_or(0) as u64 <= ceiling)
+}
+
+fn resale_cap(class: &ClassRow) -> ApiResult<(bool, u16)> {
+    if !class.resale_allowed || class.cap_percent.is_none() {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This category does not allow resale."));
+    }
+    Ok((true, class.cap_percent.unwrap_or(0) as u16))
+}
+
+fn cap_count(conn: &Connection, person_id: &str, class_id: &str) -> ApiResult<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM tickets WHERE class_id = ?1 AND ((holder_id = ?2 AND state IN ('owned','listed','redeemed','held')) OR (held_for_id = ?2 AND state = 'held'))",
+        params![class_id, person_id],
+        |row| row.get(0),
+    ).map_err(db_err)
+}
+
+fn count_state(conn: &Connection, class_id: &str, state: &str) -> ApiResult<i64> {
+    conn.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1 AND state = ?2", params![class_id, state], |row| row.get(0)).map_err(db_err)
+}
+
+fn in_wallet(conn: &Connection, ticket: &TicketRow, person_id: &str) -> ApiResult<bool> {
+    if ticket.holder_id.as_deref() == Some(person_id) && matches!(ticket.state.as_str(), "owned" | "listed" | "redeemed") {
+        return Ok(true);
+    }
+    if ticket.held_for_id.as_deref() == Some(person_id) && ticket.state == "held" {
+        if let Some(hold_id) = &ticket.hold_id {
+            let status: Option<String> = conn.query_row("SELECT status FROM holds WHERE id = ?1", params![hold_id], |row| row.get(0)).optional().map_err(db_err)?;
+            return Ok(status.as_deref() == Some("confirming"));
+        }
+    }
+    Ok(false)
+}
+
+fn wallet_tickets(conn: &Connection, person_id: &str) -> ApiResult<Vec<TicketRow>> {
+    let mut stmt = conn.prepare("SELECT id FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1").map_err(db_err)?;
+    let ids = stmt.query_map(params![person_id], |row| row.get::<String>(0)).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+    drop(stmt);
+    let mut tickets = Vec::new();
+    for id in ids {
+        let ticket = load_ticket(conn, &id)?;
+        if in_wallet(conn, &ticket, person_id)? {
+            tickets.push(ticket);
+        }
+    }
+    Ok(tickets)
+}
+
+fn ticket_view(conn: &Connection, ticket: &TicketRow) -> ApiResult<Value> {
+    let event = load_event(conn, &ticket.event_id)?;
+    let class = load_class(conn, &ticket.class_id)?;
+    let holder_name = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_default();
+    let max_price = class.cap_percent.and_then(|cap| chain::ceiling(class.face_price as u64, cap as u16).ok()).map(|value| value as i64);
+    let confirming = ticket.state == "held" && ticket.hold_id.as_ref().and_then(|id| hold_status(conn, id).ok()).flatten().as_deref() == Some("confirming");
+    let now = now_ms();
+    let code_state = if ticket.state == "redeemed" {
+        "redeemed"
+    } else if ticket.state != "owned" {
+        "hidden"
+    } else if now < parse_time(&event.door_time).unwrap_or(0) {
+        "early"
+    } else if now > parse_time(&event.end).unwrap_or(0) {
+        "past"
+    } else {
+        "live"
+    };
+    Ok(json!({
+        "id": ticket.id, "ticketNumber": ticket.ticket_number, "state": ticket.state, "confirming": confirming,
+        "eventId": event.id, "eventName": event.name, "classId": class.id, "className": class.name,
+        "facePrice": class.face_price, "holderName": holder_name, "listingPrice": ticket.listing_price,
+        "maxResalePrice": if class.resale_allowed { max_price } else { None::<i64> }, "resaleAllowed": class.resale_allowed,
+        "doorTime": event.door_time, "eventStart": event.start, "eventEnd": event.end,
+        "mintAddress": ticket.mint_address, "holdId": ticket.hold_id, "codeState": code_state
+    }))
+}
+
+fn class_view(conn: &Connection, class: &ClassRow, event: &EventRow, viewer: Option<&str>) -> ApiResult<Value> {
+    let remaining = count_state(conn, &class.id, "issued")?;
+    let max_price = class.cap_percent.and_then(|cap| chain::ceiling(class.face_price as u64, cap as u16).ok()).map(|value| value as i64);
+    Ok(json!({
+        "id": class.id, "name": class.name, "facePrice": class.face_price, "perPersonLimit": class.per_person_limit,
+        "resaleAllowed": class.resale_allowed, "capPercent": class.cap_percent,
+        "maxResalePrice": if class.resale_allowed { max_price } else { None::<i64> },
+        "quantity": class.quantity, "issuedCount": class.issued_count, "remaining": remaining,
+        "sold": count_state(conn, &class.id, "owned")?, "held": count_state(conn, &class.id, "held")?,
+        "listed": count_state(conn, &class.id, "listed")?, "redeemed": count_state(conn, &class.id, "redeemed")?,
+        "phase": phase(now_ms(), event, remaining),
+        "ownedByViewer": viewer.map(|id| cap_count(conn, id, &class.id).unwrap_or(0))
+    }))
+}
+
+fn public_event(conn: &Connection, event: &EventRow, viewer: Option<&Person>) -> ApiResult<Value> {
+    let classes = load_classes(conn, &event.id)?;
+    let mut class_views = Vec::new();
+    for class in &classes {
+        class_views.push(class_view(conn, class, event, viewer.map(|person| person.id.as_str()))?);
+    }
+    let mut listings = Vec::new();
+    for ticket in tickets_for_event(conn, &event.id)? {
+        let class = load_class(conn, &ticket.class_id)?;
+        if listing_open(&ticket, &class)? {
+            let seller = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_default();
+            listings.push(json!({
+                "ticketId": ticket.id, "ticketNumber": ticket.ticket_number, "classId": class.id, "className": class.name,
+                "price": ticket.listing_price.unwrap_or(0), "sellerName": seller,
+                "mine": viewer.map(|person| ticket.holder_id.as_deref() == Some(person.id.as_str())).unwrap_or(false)
+            }));
+        }
+    }
+    Ok(json!({
+        "id": event.id, "name": event.name, "description": event.description, "venue": event.venue,
+        "artwork": event.artwork, "start": event.start, "end": event.end, "doorTime": event.door_time,
+        "saleOpen": event.sale_open, "saleClose": event.sale_close, "classes": class_views, "listings": listings
+    }))
+}
+
+fn organizer_event(conn: &Connection, event_id: &str) -> ApiResult<Value> {
+    let event = load_event(conn, event_id)?;
+    let classes = load_classes(conn, event_id)?;
+    let mut body = event_json(&event);
+    body["classes"] = json!(classes.iter().map(class_json).collect::<Vec<_>>());
+    Ok(body)
+}
+
+fn event_json(event: &EventRow) -> Value {
+    json!({
+        "id": event.id, "organizerId": event.organizer_id, "name": event.name, "description": event.description,
+        "venue": event.venue, "start": event.start, "end": event.end, "doorTime": event.door_time,
+        "artwork": event.artwork, "saleOpen": event.sale_open, "saleClose": event.sale_close, "status": event.status
+    })
+}
+
+fn class_json(class: &ClassRow) -> Value {
+    json!({
+        "id": class.id, "eventId": class.event_id, "name": class.name, "quantity": class.quantity,
+        "facePrice": class.face_price, "perPersonLimit": class.per_person_limit, "resaleAllowed": class.resale_allowed,
+        "capPercent": class.cap_percent, "issuedCount": class.issued_count
+    })
+}
+
+fn hold_view(conn: &Connection, hold: &HoldRow) -> ApiResult<Value> {
+    let class = load_class(conn, &hold.class_id)?;
+    let event = load_event(conn, &class.event_id)?;
+    let mut numbers = Vec::new();
+    for id in &hold.ticket_ids {
+        if let Ok(ticket) = load_ticket(conn, id) {
+            numbers.push(ticket.ticket_number);
+        }
+    }
+    Ok(json!({
+        "id": hold.id, "status": hold.status, "kind": hold.kind, "amount": hold.amount,
+        "quantity": hold.ticket_ids.len(), "className": class.name, "eventName": event.name,
+        "eventId": event.id, "expiresAt": hold.expires_at, "ticketNumbers": numbers
+    }))
+}
+
+fn history_of(conn: &Connection, ticket_id: &str) -> ApiResult<Vec<Value>> {
+    let mut stmt = conn.prepare("SELECT type, time, summary FROM history WHERE ticket_id = ?1 ORDER BY time").map_err(db_err)?;
+    let rows = stmt.query_map(params![ticket_id], |row| Ok(json!({ "type": row.get::<String>(0)?, "time": row.get::<String>(1)?, "summary": row.get::<String>(2)? }))).map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+fn add_history(conn: &Connection, ticket_id: &str, kind: &str, summary: &str) -> ApiResult<()> {
+    conn.execute("INSERT INTO history (id, ticket_id, type, time, summary) VALUES (?1,?2,?3,?4,?5)", params![Uuid::new_v4().to_string(), ticket_id, kind, now_stamp(), summary]).map_err(db_err)?;
+    Ok(())
+}
+
+fn scan_json(result: &str, holder: Option<&str>, class_name: Option<&str>, number: Option<&str>) -> Value {
+    json!({ "result": result, "holderName": holder, "className": class_name, "ticketNumber": number })
+}
+
+fn phase(now: i64, event: &EventRow, remaining: i64) -> &'static str {
+    let open = parse_time(&event.sale_open).unwrap_or(0);
+    let close = parse_time(&event.sale_close).unwrap_or(0);
+    if now < open { "upcoming" } else if now > close { "closed" } else if remaining <= 0 { "soldout" } else { "open" }
+}
+
+fn ensure_person(conn: &Connection, phone: &str, organizers: &[String], doors: &[String]) -> ApiResult<Person> {
+    if let Some(person) = load_person_phone(conn, phone)? {
+        return Ok(person);
+    }
+    let mut roles = Vec::new();
+    if organizers.iter().any(|item| item == phone) { roles.push("organizer".into()); }
+    if doors.iter().any(|item| item == phone) { roles.push("door".into()); }
+    if roles.is_empty() { roles.push("buyer".into()); }
+    let person = Person {
+        id: Uuid::new_v4().to_string(), phone: phone.into(), email: String::new(), display_name: String::new(),
+        identity_verified: false, step_up: false, email_verified: true, phone_verified: true, google_sub: String::new(), roles: roles.clone(),
+    };
+    conn.execute("INSERT INTO people (id, phone, display_name, identity_verified, step_up, roles) VALUES (?1,?2,'',0,0,?3)", params![person.id, person.phone, roles.join(",")]).map_err(db_err)?;
+    Ok(person)
+}
+
+fn person_by_session(conn: &Connection, session: &str) -> ApiResult<Option<Person>> {
+    let found: Option<(String, String)> = conn.query_row("SELECT person_id, expires_at FROM sessions WHERE id = ?1", params![session], |row| Ok((row.get(0)?, row.get(1)?))).optional().map_err(db_err)?;
+    let Some((person_id, expires)) = found else { return Ok(None) };
+    if parse_time(&expires)? < now_ms() {
+        conn.execute("DELETE FROM sessions WHERE id = ?1", params![session]).map_err(db_err)?;
+        return Ok(None);
+    }
+    load_person(conn, &person_id)
+}
+
+fn require_buyer(conn: &Connection, session: &str) -> ApiResult<Person> {
+    require_permission(conn, session, "tickets.buy")
+}
+
+fn require_organizer(conn: &Connection, session: &str) -> ApiResult<Person> {
+    require_permission(conn, session, "events.manage")
+}
+
+fn require_door(conn: &Connection, session: &str) -> ApiResult<Person> {
+    require_permission(conn, session, "door.scan")
+}
+
+fn require_permission(conn: &Connection, session: &str, permission: &str) -> ApiResult<Person> {
+    let person = person_by_session(conn, session)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
+    ensure_site(conn)?;
+    if !allows(conn, &person.roles, permission)? {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "You do not have permission."));
+    }
+    Ok(person)
+}
+
+fn require_admin(conn: &Connection, session: &str, permission: &str) -> ApiResult<Person> {
+    let person = person_by_session(conn, session)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
+    ensure_site(conn)?;
+    if !allows(conn, &person.roles, permission)? {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "You do not have permission."));
+    }
+    Ok(person)
+}
+
+const PERSON_COLUMNS: &str = "id, phone, display_name, identity_verified, step_up, roles, email, email_verified, phone_verified, google_sub";
+
+fn load_person(conn: &Connection, id: &str) -> ApiResult<Option<Person>> {
+    conn.query_row(&format!("SELECT {PERSON_COLUMNS} FROM people WHERE id = ?1"), params![id], read_person).optional().map_err(db_err)
+}
+
+fn load_person_phone(conn: &Connection, phone: &str) -> ApiResult<Option<Person>> {
+    conn.query_row(&format!("SELECT {PERSON_COLUMNS} FROM people WHERE phone = ?1"), params![phone], read_person).optional().map_err(db_err)
+}
+
+fn load_person_email(conn: &Connection, email: &str) -> ApiResult<Option<Person>> {
+    conn.query_row(&format!("SELECT {PERSON_COLUMNS} FROM people WHERE email = ?1"), params![email], read_person).optional().map_err(db_err)
+}
+
+fn load_person_google(conn: &Connection, sub: &str) -> ApiResult<Option<Person>> {
+    conn.query_row(&format!("SELECT {PERSON_COLUMNS} FROM people WHERE google_sub = ?1"), params![sub], read_person).optional().map_err(db_err)
+}
+
+fn read_person(row: &Row) -> db::Result<Person> {
+    let roles: String = row.get(5)?;
+    Ok(Person {
+        id: row.get(0)?,
+        phone: row.get::<Option<String>>(1)?.unwrap_or_default(),
+        display_name: row.get(2)?,
+        identity_verified: row.get::<i64>(3)? == 1,
+        step_up: row.get::<i64>(4)? == 1,
+        roles: roles.split(',').filter(|item| !item.is_empty()).map(str::to_string).collect(),
+        email: row.get::<Option<String>>(6)?.unwrap_or_default(),
+        email_verified: row.get::<i64>(7)? == 1,
+        phone_verified: row.get::<i64>(8)? == 1,
+        google_sub: row.get::<Option<String>>(9)?.unwrap_or_default(),
+    })
+}
+
+fn person_view(person: &Person) -> Value {
+    json!({
+        "id": person.id, "phone": person.phone, "email": person.email, "displayName": person.display_name,
+        "phoneVerified": person.phone_verified, "emailVerified": person.email_verified,
+        "identityVerified": person.identity_verified, "roles": person.roles
+    })
+}
+
+struct Site {
+    title: String,
+    description: String,
+    google: Value,
+    twilio: Value,
+    otp_enabled: bool,
+}
+
+fn ensure_site(conn: &Connection) -> ApiResult<Site> {
+    let found: Option<(String, String, String, String, i64)> = conn.query_row(
+        "SELECT title, description, google_json, twilio_json, otp_enabled FROM settings WHERE id = 'site'",
+        params![],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    ).optional().map_err(db_err)?;
+    let Some((title, description, google_json, twilio_json, otp_flag)) = found else {
+        let title = "sorak".to_string();
+        let description = "Tickets for the audience, not for scalpers.".to_string();
+        let google = json!({"clientId": "", "clientSecret": "", "redirectUri": "http://localhost:3000/api/auth/google/callback"});
+        let twilio = json!({"accountSid": "", "authToken": "", "from": ""});
+        conn.execute(
+            "INSERT INTO settings (id, title, description, google_json, twilio_json, otp_enabled, updated_at) VALUES ('site', ?1, ?2, ?3, ?4, 0, ?5)",
+            params![title, description, google.to_string(), twilio.to_string(), now_stamp()],
+        ).map_err(db_err)?;
+        seed_permissions(conn)?;
+        return Ok(Site { title, description, google, twilio, otp_enabled: false });
+    };
+    seed_permissions(conn)?;
+    Ok(Site {
+        title,
+        description,
+        google: serde_json::from_str(&google_json).unwrap_or_else(|_| json!({})),
+        twilio: serde_json::from_str(&twilio_json).unwrap_or_else(|_| json!({})),
+        otp_enabled: otp_flag == 1,
+    })
+}
+
+fn otp_enabled(conn: &Connection) -> ApiResult<bool> {
+    Ok(ensure_site(conn)?.otp_enabled)
+}
+
+fn settings_view(site: &Site) -> Value {
+    json!({
+        "title": site.title,
+        "description": site.description,
+        "otpEnabled": site.otp_enabled,
+        "google": site.google,
+        "twilio": site.twilio
+    })
+}
+
+fn seed_permissions(conn: &Connection) -> ApiResult<()> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM permissions", params![], |row| row.get(0)).map_err(db_err)?;
+    if count == 0 {
+        for (role, permission) in [
+            ("admin", "admin.users"),
+            ("admin", "admin.settings"),
+            ("admin", "admin.roles"),
+            ("admin", "admin.catalog"),
+            ("organizer", "events.manage"),
+            ("door", "door.scan"),
+            ("buyer", "tickets.buy"),
+        ] {
+            conn.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, ?2, ?3)", params![role, permission, permission_surface(permission)]).map_err(db_err)?;
+        }
+    }
+    grant_permission(conn, "admin", "admin.catalog")
+}
+
+fn grant_permission(conn: &Connection, role: &str, permission: &str) -> ApiResult<()> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM permissions WHERE role_name = ?1 AND permission = ?2", params![role, permission], |row| row.get(0)).map_err(db_err)?;
+    if count == 0 {
+        conn.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, ?2, ?3)", params![role, permission, permission_surface(permission)]).map_err(db_err)?;
+    }
+    Ok(())
+}
+
+fn catalog_status(status: &str) -> ApiResult<String> {
+    match status.trim() {
+        "" | "draft" | "published" => Ok(status.trim().to_string()),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown status.")),
+    }
+}
+
+fn ticket_state_filter(state: &str) -> ApiResult<String> {
+    match state.trim() {
+        "" | "issued" | "held" | "owned" | "listed" | "redeemed" => Ok(state.trim().to_string()),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown state.")),
+    }
+}
+
+fn filter_id(raw: &str) -> ApiResult<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    admin_id(raw)?;
+    Ok(raw.to_string())
+}
+
+fn admin_optional(value: Option<&Value>, max: usize) -> ApiResult<String> {
+    let text = clip(value);
+    if text.chars().count() > max {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Text is too long."));
+    }
+    Ok(text)
+}
+
+fn admin_window(start: &str, end: &str, door: &str, open: &str, close: &str) -> ApiResult<()> {
+    let start = parse_time(start).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Start time is not valid."))?;
+    let end = parse_time(end).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "End time is not valid."))?;
+    let door = parse_time(door).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Door time is not valid."))?;
+    let open = parse_time(open).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Sale open is not valid."))?;
+    let close = parse_time(close).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Sale close is not valid."))?;
+    if end <= start {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "End must be after the start."));
+    }
+    if door > end {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Door time cannot be after the event ends."));
+    }
+    if close <= open {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Sale must close after it opens."));
+    }
+    Ok(())
+}
+
+fn admin_class_input(body: &Value) -> ApiResult<ClassInput> {
+    let name = admin_text(body.get("name"), "Name is required.", 80)?;
+    let quantity = require_i64(body.get("quantity"), "Quantity must be 1 to 5000.", 1, 5000)?;
+    let face_price = require_i64(body.get("facePrice"), "Face price is not valid.", 1, 100_000_000)?;
+    let per_person_limit = require_i64(body.get("perPersonLimit"), "The per-person limit must be 1 to 20.", 1, 20)?;
+    let resale_allowed = body.get("resaleAllowed").and_then(Value::as_bool).unwrap_or(false);
+    let cap_percent = if resale_allowed {
+        Some(require_i64(body.get("capPercent"), "The resale cap must be 100 to 1000.", 100, 1000)?)
+    } else {
+        None
+    };
+    chain::check_class(face_price as u64, quantity as u32, resale_allowed, cap_percent.unwrap_or(0) as u16)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Category is not valid."))?;
+    Ok(ClassInput { name, quantity, face_price, per_person_limit, resale_allowed, cap_percent })
+}
+
+fn refuse_changed(body: &Value, key: &str, current: i64, message: &str) -> ApiResult<()> {
+    let Some(value) = body.get(key) else { return Ok(()) };
+    let next = value.as_i64().or_else(|| value.as_u64().and_then(|item| i64::try_from(item).ok()));
+    if next != Some(current) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, message));
+    }
+    Ok(())
+}
+
+fn admin_event(conn: &Connection, id: &str) -> ApiResult<EventRow> {
+    match load_event(conn, id) {
+        Ok(event) => Ok(event),
+        Err(error) if error.status == StatusCode::NOT_FOUND => Err(ApiError::new(StatusCode::NOT_FOUND, "Unknown event.")),
+        Err(error) => Err(error),
+    }
+}
+
+fn admin_class(conn: &Connection, id: &str) -> ApiResult<ClassRow> {
+    match load_class(conn, id) {
+        Ok(class) => Ok(class),
+        Err(error) if error.status == StatusCode::NOT_FOUND => Err(ApiError::new(StatusCode::NOT_FOUND, "Unknown category.")),
+        Err(error) => Err(error),
+    }
+}
+
+fn admin_event_one(conn: &Connection, event: &EventRow) -> ApiResult<Value> {
+    let organizer = display_name(conn, &event.organizer_id)?.unwrap_or_default();
+    let categories: i64 = conn.query_row("SELECT COUNT(*) FROM classes WHERE event_id = ?1", params![event.id], |row| row.get(0)).map_err(db_err)?;
+    let tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE event_id = ?1", params![event.id], |row| row.get(0)).map_err(db_err)?;
+    Ok(json!({
+        "id": event.id, "name": event.name, "venue": event.venue, "status": event.status,
+        "start": event.start, "end": event.end, "doorTime": event.door_time,
+        "saleOpen": event.sale_open, "saleClose": event.sale_close,
+        "description": event.description, "artwork": event.artwork,
+        "organizerName": organizer, "categoryCount": categories, "ticketCount": tickets
+    }))
+}
+
+fn read_admin_event(row: &Row) -> db::Result<Value> {
+    Ok(json!({
+        "id": row.get::<String>(0)?, "name": row.get::<String>(1)?, "venue": row.get::<String>(2)?, "status": row.get::<String>(3)?,
+        "start": row.get::<String>(4)?, "end": row.get::<String>(5)?, "doorTime": row.get::<String>(6)?,
+        "saleOpen": row.get::<String>(7)?, "saleClose": row.get::<String>(8)?,
+        "description": row.get::<String>(9)?, "artwork": row.get::<String>(10)?,
+        "organizerName": row.get::<String>(11)?, "categoryCount": row.get::<i64>(12)?, "ticketCount": row.get::<i64>(13)?
+    }))
+}
+
+fn read_admin_category(row: &Row) -> db::Result<Value> {
+    Ok(json!({
+        "id": row.get::<String>(0)?, "eventId": row.get::<String>(1)?, "eventName": row.get::<String>(2)?, "name": row.get::<String>(3)?,
+        "quantity": row.get::<i64>(4)?, "facePrice": row.get::<i64>(5)?, "perPersonLimit": row.get::<i64>(6)?,
+        "resaleAllowed": row.get::<i64>(7)? == 1, "capPercent": row.get::<Option<i64>>(8)?, "issuedCount": row.get::<i64>(9)?,
+        "eventStatus": row.get::<String>(10)?
+    }))
+}
+
+fn read_admin_ticket(row: &Row) -> db::Result<Value> {
+    let holder: String = row.get(8)?;
+    Ok(json!({
+        "ticketNumber": row.get::<String>(0)?, "seat": row.get::<i64>(1)?, "state": row.get::<String>(2)?,
+        "listingPrice": row.get::<Option<i64>>(3)?, "eventId": row.get::<String>(4)?, "eventName": row.get::<String>(5)?,
+        "categoryId": row.get::<String>(6)?, "categoryName": row.get::<String>(7)?,
+        "holderName": if holder.is_empty() { Value::Null } else { Value::String(holder) }
+    }))
+}
+
+fn category_view(conn: &Connection, id: &str) -> ApiResult<Value> {
+    let class = admin_class(conn, id)?;
+    let event = admin_event(conn, &class.event_id)?;
+    Ok(json!({
+        "id": class.id, "eventId": class.event_id, "eventName": event.name, "eventStatus": event.status,
+        "name": class.name, "quantity": class.quantity, "facePrice": class.face_price,
+        "perPersonLimit": class.per_person_limit, "resaleAllowed": class.resale_allowed,
+        "capPercent": class.cap_percent, "issuedCount": class.issued_count
+    }))
+}
+
+fn allows(conn: &Connection, roles: &[String], permission: &str) -> ApiResult<bool> {
+    for role in roles {
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM permissions WHERE role_name = ?1 AND permission = ?2", params![role, permission], |row| row.get(0)).map_err(db_err)?;
+        if count > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn list_page(q: &str, page: &str, page_size: &str) -> ApiResult<(String, i64, i64)> {
+    let q = q.trim();
+    if q.chars().count() > 80 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Search is too long."));
+    }
+    let page = match page.trim() {
+        "" => 1,
+        text => text.parse::<i64>().ok().filter(|value| *value >= 1).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Page must be at least 1."))?,
+    };
+    let page_size = match page_size.trim() {
+        "" => 10,
+        text => match text.parse::<i64>() {
+            Ok(size @ (10 | 50 | 100)) => size,
+            _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "Page size must be 10, 50, or 100.")),
+        },
+    };
+    page_window(page, page_size)?;
+    Ok((q.to_string(), page, page_size))
+}
+
+fn page_window(page: i64, page_size: i64) -> ApiResult<(i64, i64)> {
+    let offset = page.checked_sub(1).and_then(|value| value.checked_mul(page_size)).filter(|offset| *offset <= 1_000_000);
+    offset.map(|offset| (page_size, offset)).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Page is too large."))
+}
+
+fn like_contains(value: &str) -> String {
+    let mut out = String::from('%');
+    for ch in value.to_lowercase().chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('%');
+    out
+}
+
+fn admin_id(id: &str) -> ApiResult<()> {
+    if (1..=80).contains(&id.len()) && id.chars().all(|item| item.is_ascii_alphanumeric() || item == '-') {
+        Ok(())
+    } else {
+        Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid id."))
+    }
+}
+
+fn admin_text(value: Option<&Value>, empty: &str, max: usize) -> ApiResult<String> {
+    let text = clip(value);
+    if text.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, empty));
+    }
+    if text.chars().count() > max {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Text is too long."));
+    }
+    Ok(text)
+}
+
+fn admin_email(value: &str) -> ApiResult<String> {
+    clean_email(value).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Email is not valid."))
+}
+
+fn admin_phone(value: &str) -> ApiResult<String> {
+    let digits: String = value.chars().filter(|item| item.is_ascii_digit()).collect();
+    if (10..=15).contains(&digits.len()) {
+        Ok(digits)
+    } else {
+        Err(ApiError::new(StatusCode::BAD_REQUEST, "Phone number is not valid."))
+    }
+}
+
+fn admin_password(value: &str) -> ApiResult<String> {
+    clean_password(value).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Password must be 8–80 characters."))
+}
+
+fn role_key(value: &str) -> ApiResult<String> {
+    let key = value.trim().to_lowercase();
+    if (1..=40).contains(&key.len()) && key.chars().all(|item| item.is_ascii_alphanumeric() || item == '-') {
+        Ok(key)
+    } else {
+        Err(ApiError::new(StatusCode::BAD_REQUEST, "Role key must be letters, digits, or hyphens."))
+    }
+}
+
+fn selected_roles(conn: &Connection, raw: &str) -> ApiResult<Vec<String>> {
+    let mut roles = Vec::new();
+    for part in raw.split(',') {
+        let key = part.trim();
+        if key.is_empty() {
+            continue;
+        }
+        if !role_exists(conn, key)? {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown role."));
+        }
+        if !roles.iter().any(|saved| saved == key) {
+            roles.push(key.to_string());
+        }
+    }
+    if roles.len() > 20 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Too many roles."));
+    }
+    Ok(roles)
+}
+
+fn role_match_sql(count: usize) -> String {
+    if count == 0 {
+        return "1 = 1".into();
+    }
+    let parts: Vec<String> = (0..count).map(|index| format!("FIND_IN_SET(?{}, roles) > 0", index + 2)).collect();
+    format!("({})", parts.join(" OR "))
+}
+
+fn people_params(pattern: &str, roles: &[String]) -> db::SqlParams {
+    let mut items = db::SqlParams::new();
+    items.push(&pattern);
+    for role in roles {
+        items.push(role);
+    }
+    items
+}
+
+fn role_exists(conn: &Connection, role: &str) -> ApiResult<bool> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM permissions WHERE role_name = ?1", params![role], |row| row.get(0)).map_err(db_err)?;
+    Ok(count > 0)
+}
+
+fn role_keys(conn: &Connection) -> ApiResult<Vec<String>> {
+    let stmt = conn.prepare("SELECT DISTINCT role_name FROM permissions ORDER BY role_name").map_err(db_err)?;
+    stmt.query_map(params![], |row| row.get(0)).map_err(db_err)?.collect::<Result<Vec<String>, _>>().map_err(db_err)
+}
+
+fn user_roles(conn: &Connection, value: Option<&Value>) -> ApiResult<Vec<String>> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a role."));
+    };
+    let known = role_keys(conn)?;
+    let mut roles = Vec::new();
+    for item in items {
+        let role = item.as_str().unwrap_or("").trim();
+        if !known.iter().any(|saved| saved == role) {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown role."));
+        }
+        if !roles.iter().any(|saved| saved == role) {
+            roles.push(role.to_string());
+        }
+    }
+    if roles.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a role."));
+    }
+    if roles.join(",").len() > 200 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Too many roles."));
+    }
+    Ok(roles)
+}
+
+fn permission_set(value: Option<&Value>) -> ApiResult<Vec<String>> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a permission."));
+    };
+    let mut permissions = Vec::new();
+    for item in items {
+        let permission = known_permission(item.as_str().unwrap_or(""))?.to_string();
+        if !permissions.iter().any(|saved| saved == &permission) {
+            permissions.push(permission);
+        }
+    }
+    if permissions.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a permission."));
+    }
+    Ok(permissions)
+}
+
+fn guard_admin_permissions(role: &str, permissions: &[String]) -> ApiResult<()> {
+    const LOCKED: [&str; 4] = ["admin.users", "admin.settings", "admin.roles", "admin.catalog"];
+    if role == "admin" && LOCKED.iter().any(|item| !permissions.iter().any(|saved| saved == item)) {
+        return Err(ApiError::new(StatusCode::CONFLICT, "The admin role must keep admin.users, admin.settings, admin.roles, and admin.catalog."));
+    }
+    Ok(())
+}
+
+fn user_count(conn: &Connection, role: &str) -> ApiResult<i64> {
+    conn.query_row("SELECT COUNT(*) FROM people WHERE FIND_IN_SET(?1, roles) > 0", params![role], |row| row.get(0)).map_err(db_err)
+}
+
+fn permission_surface(permission: &str) -> &'static str {
+    if permission.starts_with("admin.") { "admin" } else { "client" }
+}
+
+fn role_permissions(conn: &Connection, role: &str) -> ApiResult<Vec<Value>> {
+    let stmt = conn.prepare("SELECT permission, surface FROM permissions WHERE role_name = ?1 ORDER BY permission").map_err(db_err)?;
+    stmt.query_map(params![role], |row| Ok(json!({ "key": row.get::<String>(0)?, "surface": row.get::<String>(1)? }))).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+fn person_permissions(conn: &Connection, roles: &[String]) -> ApiResult<Vec<Value>> {
+    let mut grants = Vec::new();
+    for role in roles {
+        for grant in role_permissions(conn, role)? {
+            let key = grant.get("key").and_then(Value::as_str).unwrap_or("");
+            if !grants.iter().any(|item: &Value| item.get("key").and_then(Value::as_str) == Some(key)) {
+                grants.push(grant);
+            }
+        }
+    }
+    Ok(grants)
+}
+
+fn role_view(conn: &Connection, role: &str) -> ApiResult<Value> {
+    Ok(json!({
+        "role": role,
+        "permissions": role_permissions(conn, role)?,
+        "userCount": user_count(conn, role)?,
+    }))
+}
+
+fn account_in_use(conn: &Connection, id: &str) -> ApiResult<bool> {
+    let tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1", params![id], |row| row.get(0)).map_err(db_err)?;
+    if tickets > 0 {
+        return Ok(true);
+    }
+    let holds: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE person_id = ?1", params![id], |row| row.get(0)).map_err(db_err)?;
+    if holds > 0 {
+        return Ok(true);
+    }
+    let events: i64 = conn.query_row("SELECT COUNT(*) FROM events WHERE organizer_id = ?1", params![id], |row| row.get(0)).map_err(db_err)?;
+    Ok(events > 0)
+}
+
+fn save_person(conn: &Connection, name: &str, email: &str, phone: &str, password_hash: &str, organizers: &[String], doors: &[String]) -> ApiResult<()> {
+    let roles = opening_roles(conn, phone, organizers, doors)?;
+    if let Some(existing) = load_person_email(conn, email)? {
+        if existing.email_verified && existing.phone_verified {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This email is already registered. Sign in with email or Google."));
+        }
+        if let Some(owner) = load_person_phone(conn, phone)? {
+            if owner.id != existing.id {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This phone number is already in use."));
+            }
+        }
+        conn.execute("UPDATE people SET display_name = ?1, phone = ?2, roles = ?3, password_hash = ?4 WHERE id = ?5", params![name, phone, roles.join(","), password_hash, existing.id]).map_err(db_err)?;
+        return Ok(());
+    }
+    if load_person_phone(conn, phone)?.is_some() {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This phone number is already in use."));
+    }
+    let id = Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO people (id, phone, display_name, identity_verified, step_up, roles, email, email_verified, phone_verified, password_hash) VALUES (?1,?2,?3,0,0,?4,?5,0,0,?6)",
+        params![id, phone, name, roles.join(","), email, password_hash],
+    ).map_err(db_err)?;
+    Ok(())
+}
+
+fn opening_roles(conn: &Connection, phone: &str, organizers: &[String], doors: &[String]) -> ApiResult<Vec<String>> {
+    let mut roles = roles_for(phone, organizers, doors);
+    if admin_count(conn)? == 0 {
+        roles.push("admin".into());
+    }
+    Ok(roles)
+}
+
+fn admin_count(conn: &Connection) -> ApiResult<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM people WHERE roles = 'admin' OR roles LIKE 'admin,%' OR roles LIKE '%,admin' OR roles LIKE '%,admin,%'",
+        params![],
+        |row| row.get(0),
+    ).map_err(db_err)
+}
+
+fn text_field(value: &Value, key: &str) -> String {
+    value.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
+}
+
+fn object_text(value: Option<&Value>, keys: &[&str]) -> ApiResult<Value> {
+    let mut out = serde_json::Map::new();
+    for key in keys {
+        let text = value.and_then(|item| item.get(*key)).and_then(Value::as_str).unwrap_or("").trim();
+        if text.chars().count() > 300 || text.chars().any(|item| item.is_control()) {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Text is too long."));
+        }
+        out.insert((*key).to_string(), Value::String(text.to_string()));
+    }
+    Ok(Value::Object(out))
+}
+
+fn known_permission(value: &str) -> ApiResult<&str> {
+    match value {
+        "admin.users" | "admin.settings" | "admin.roles" | "admin.catalog" | "events.manage" | "door.scan" | "tickets.buy" => Ok(value),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown permission.")),
+    }
+}
+
+fn roles_for(phone: &str, organizers: &[String], doors: &[String]) -> Vec<String> {
+    let mut roles = Vec::new();
+    if organizers.iter().any(|item| item == phone) { roles.push("organizer".into()); }
+    if doors.iter().any(|item| item == phone) { roles.push("door".into()); }
+    if roles.is_empty() { roles.push("buyer".into()); }
+    roles
+}
+
+fn deliver(sender: &dyn OtpSender, channel: &str, target: &str, code: &str) -> std::result::Result<(), String> {
+    if channel == "email" { sender.send_email(target, code) } else { sender.send(target, code) }
+}
+
+fn with_otp<T>(conn: &Connection, channel: &str, target: &str, code: &str, then: impl FnOnce(&Connection) -> ApiResult<T>) -> ApiResult<T> {
+    if code.len() != 6 || !code.chars().all(|item| item.is_ascii_digit()) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The code is wrong."));
+    }
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    let otp: Option<(String, String, i64)> = tx.query_row(
+        "SELECT code_hash, expires_at, attempts FROM otps WHERE channel = ?1 AND target = ?2",
+        params![channel, target],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).optional().map_err(db_err)?;
+    let Some((hash, expires, attempts)) = otp else {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Minta kode dulu."));
+    };
+    if attempts >= 5 {
+        tx.execute("DELETE FROM otps WHERE channel = ?1 AND target = ?2", params![channel, target]).map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        return Err(ApiError::locked("Too many attempts. Request a new code."));
+    }
+    if parse_time(&expires)? < now_ms() {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Minta kode dulu."));
+    }
+    if !otp::same_hash(&otp::code_hash(target, code), &hash) {
+        tx.execute("UPDATE otps SET attempts = attempts + 1 WHERE channel = ?1 AND target = ?2", params![channel, target]).map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The code is wrong."));
+    }
+    tx.execute("DELETE FROM otps WHERE channel = ?1 AND target = ?2", params![channel, target]).map_err(db_err)?;
+    let value = then(&tx)?;
+    tx.commit().map_err(db_err)?;
+    Ok(value)
+}
+
+fn finish_auth(conn: &Connection, person: &Person) -> ApiResult<AuthFinish> {
+    if !otp_enabled(conn)? {
+        conn.execute("UPDATE people SET email_verified = 1, phone_verified = 1 WHERE id = ?1", params![person.id]).map_err(db_err)?;
+        let person = load_person(conn, &person.id)?.unwrap_or_else(|| person.clone());
+        let session = issue_session(conn, &person.id)?;
+        return Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session));
+    }
+    if person.phone_verified && !person.phone.is_empty() {
+        let session = issue_session(conn, &person.id)?;
+        return Ok(AuthFinish::Session(json!({ "person": person_view(person), "needPhone": false }), session));
+    }
+    let pending = Uuid::new_v4().to_string();
+    let expires = (Utc::now() + chrono::Duration::minutes(15)).to_rfc3339();
+    conn.execute("INSERT INTO pending (id, person_id, expires_at) VALUES (?1, ?2, ?3)", params![pending, person.id, expires]).map_err(db_err)?;
+    Ok(AuthFinish::NeedPhone(json!({ "person": person_view(person), "needPhone": true }), pending))
+}
+
+fn issue_session(conn: &Connection, person_id: &str) -> ApiResult<String> {
+    let session = Uuid::new_v4().to_string();
+    let expires = (Utc::now() + chrono::Duration::days(14)).to_rfc3339();
+    conn.execute("INSERT INTO sessions (id, person_id, expires_at) VALUES (?1, ?2, ?3)", params![session, person_id, expires]).map_err(db_err)?;
+    Ok(session)
+}
+
+fn pending_person(conn: &Connection, pending_id: &str) -> ApiResult<Person> {
+    let found: Option<(String, String)> = conn.query_row("SELECT person_id, expires_at FROM pending WHERE id = ?1", params![pending_id], |row| Ok((row.get(0)?, row.get(1)?))).optional().map_err(db_err)?;
+    let Some((person_id, expires)) = found else {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The registration session expired. Register again."));
+    };
+    if parse_time(&expires)? < now_ms() {
+        conn.execute("DELETE FROM pending WHERE id = ?1", params![pending_id]).map_err(db_err)?;
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The registration session expired. Register again."));
+    }
+    load_person(conn, &person_id)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "The registration session expired. Register again."))
+}
+
+fn clean_email(value: &str) -> ApiResult<String> {
+    let email = value.trim().to_lowercase();
+    let Some((name, host)) = email.split_once('@') else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The email is not valid."));
+    };
+    if name.is_empty() || host.len() < 3 || !host.contains('.') || email.contains(' ') || email.chars().count() > 120 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The email is not valid."));
+    }
+    Ok(email)
+}
+
+fn display_name(conn: &Connection, id: &str) -> ApiResult<Option<String>> {
+    let name: Option<String> = conn.query_row("SELECT display_name FROM people WHERE id = ?1", params![id], |row| row.get(0)).optional().map_err(db_err)?;
+    Ok(name.filter(|item| !item.is_empty()))
+}
+
+fn load_event(conn: &Connection, id: &str) -> ApiResult<EventRow> {
+    conn.query_row("SELECT id, organizer_id, name, description, venue, start_at, end_at, door_time, artwork, sale_open, sale_close, status FROM events WHERE id = ?1", params![id], read_event_row).optional().map_err(db_err)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Event not found."))
+}
+
+fn published_event(conn: &Connection, id: &str) -> ApiResult<EventRow> {
+    let event = load_event(conn, id)?;
+    if event.status != "published" {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Event not found."));
+    }
+    Ok(event)
+}
+
+fn read_event_row(row: &Row) -> db::Result<EventRow> {
+    Ok(EventRow { id: row.get(0)?, organizer_id: row.get(1)?, name: row.get(2)?, description: row.get(3)?, venue: row.get(4)?, start: row.get(5)?, end: row.get(6)?, door_time: row.get(7)?, artwork: row.get(8)?, sale_open: row.get(9)?, sale_close: row.get(10)?, status: row.get(11)? })
+}
+
+fn load_events(conn: &Connection, sql: &str) -> ApiResult<Vec<EventRow>> {
+    let mut stmt = conn.prepare(sql).map_err(db_err)?;
+    let rows = stmt.query_map(params![], read_event_row).map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+fn load_class(conn: &Connection, id: &str) -> ApiResult<ClassRow> {
+    conn.query_row("SELECT id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count FROM classes WHERE id = ?1", params![id], read_class).optional().map_err(db_err)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Category not found."))
+}
+
+fn load_classes(conn: &Connection, event_id: &str) -> ApiResult<Vec<ClassRow>> {
+    let mut stmt = conn.prepare("SELECT id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count FROM classes WHERE event_id = ?1").map_err(db_err)?;
+    let rows = stmt.query_map(params![event_id], read_class).map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+fn read_class(row: &Row) -> db::Result<ClassRow> {
+    Ok(ClassRow {
+        id: row.get(0)?, event_id: row.get(1)?, name: row.get(2)?, quantity: row.get(3)?, face_price: row.get(4)?,
+        per_person_limit: row.get(5)?, resale_allowed: row.get::<i64>(6)? == 1, cap_percent: row.get(7)?, issued_count: row.get(8)?,
+    })
+}
+
+fn load_ticket(conn: &Connection, id: &str) -> ApiResult<TicketRow> {
+    conn.query_row("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE id = ?1", params![id], read_ticket).optional().map_err(db_err)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Ticket not found."))
+}
+
+fn find_ticket_number(conn: &Connection, number: &str) -> ApiResult<Option<TicketRow>> {
+    conn.query_row("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE ticket_number = ?1", params![number], read_ticket).optional().map_err(db_err)
+}
+
+fn tickets_for_event(conn: &Connection, event_id: &str) -> ApiResult<Vec<TicketRow>> {
+    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE event_id = ?1").map_err(db_err)?;
+    let rows = stmt.query_map(params![event_id], read_ticket).map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+fn issued_tickets(conn: &Connection, class_id: &str, limit: i64) -> ApiResult<Vec<TicketRow>> {
+    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE class_id = ?1 AND state = 'issued' ORDER BY seat LIMIT ?2").map_err(db_err)?;
+    let rows = stmt.query_map(params![class_id, limit], read_ticket).map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+fn read_ticket(row: &Row) -> db::Result<TicketRow> {
+    Ok(TicketRow {
+        id: row.get(0)?, ticket_number: row.get(1)?, class_id: row.get(2)?, event_id: row.get(3)?, seat: row.get::<i64>(4)? as u32,
+        state: row.get(5)?, holder_id: row.get(6)?, held_for_id: row.get(7)?, mint_address: row.get(8)?, escrow_address: row.get(9)?,
+        token_account: row.get(10)?, listing_price: row.get(11)?, hold_id: row.get(12)?, settled_hold: row.get(13)?,
+        hold_origin: row.get::<i64>(14)? as u8, primary_done: row.get::<i64>(15)? == 1,
+    })
+}
+
+fn own_hold(conn: &Connection, person_id: &str, hold_id: &str) -> ApiResult<HoldRow> {
+    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds WHERE id = ?1", params![hold_id], read_hold).optional().map_err(db_err)?;
+    match hold {
+        Some(hold) if hold.person_id == person_id => Ok(hold),
+        _ => Err(ApiError::new(StatusCode::NOT_FOUND, "Checkout not found.")),
+    }
+}
+
+fn read_hold(row: &Row) -> db::Result<HoldRow> {
+    let raw: String = row.get(7)?;
+    let ticket_ids = serde_json::from_str(&raw).unwrap_or_default();
+    Ok(HoldRow { id: row.get(0)?, person_id: row.get(1)?, class_id: row.get(2)?, amount: row.get(3)?, status: row.get(4)?, kind: row.get(5)?, expires_at: row.get(6)?, ticket_ids })
+}
+
+fn hold_status(conn: &Connection, id: &str) -> ApiResult<Option<String>> {
+    conn.query_row("SELECT status FROM holds WHERE id = ?1", params![id], |row| row.get(0)).optional().map_err(db_err)
+}
+
+fn parse_key(value: &str) -> ApiResult<Pubkey> {
+    Pubkey::from_str(value).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The ticket address is not valid."))
+}
+
+fn valid_id(id: &str) -> ApiResult<()> {
+    if (1..=80).contains(&id.len()) && id.chars().all(|item| item.is_ascii_alphanumeric() || item == '-') {
+        Ok(())
+    } else {
+        Err(ApiError::new(StatusCode::BAD_REQUEST, "The id is not valid."))
+    }
+}
+
+fn clean_phone(value: &str) -> ApiResult<String> {
+    let digits: String = value.chars().filter(|item| item.is_ascii_digit()).collect();
+    if (10..=15).contains(&digits.len()) { Ok(digits) } else { Err(ApiError::new(StatusCode::BAD_REQUEST, "The phone number is not valid.")) }
+}
+
+fn clean_password(value: &str) -> ApiResult<String> {
+    let text = value.trim();
+    if text.chars().any(|item| item.is_control()) || !(8..=80).contains(&text.chars().count()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Password must be 8–80 characters."));
+    }
+    Ok(text.to_string())
+}
+
+fn clip(value: Option<&Value>) -> String {
+    value.and_then(Value::as_str).unwrap_or("").chars().filter(|item| !item.is_control()).collect::<String>().trim().to_string()
+}
+
+fn require_text(value: Option<&Value>, message: &str, max: usize) -> ApiResult<String> {
+    let text = clip(value);
+    if text.is_empty() { return Err(ApiError::new(StatusCode::BAD_REQUEST, message)); }
+    if text.chars().count() > max { return Err(ApiError::new(StatusCode::BAD_REQUEST, "Text is too long.")); }
+    Ok(text)
+}
+
+fn optional_text(value: Option<&Value>, max: usize) -> ApiResult<String> {
+    let text = clip(value);
+    if text.chars().count() > max { return Err(ApiError::new(StatusCode::BAD_REQUEST, "Text is too long.")); }
+    Ok(text)
+}
+
+fn require_name(value: Option<&Value>) -> ApiResult<String> {
+    let text = clip(value);
+    let len = text.chars().count();
+    if (2..=80).contains(&len) { Ok(text) } else { Err(ApiError::new(StatusCode::BAD_REQUEST, "The door name must be 2–80 characters.")) }
+}
+
+fn require_i64(value: Option<&Value>, message: &str, min: i64, max: i64) -> ApiResult<i64> {
+    let number = value.and_then(Value::as_i64).or_else(|| value.and_then(Value::as_u64).and_then(|item| i64::try_from(item).ok()));
+    match number {
+        Some(number) if (min..=max).contains(&number) => Ok(number),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, message)),
+    }
+}
+
+fn require_date(value: Option<&Value>, message: &str) -> ApiResult<String> {
+    let text = clip(value);
+    let time = DateTime::parse_from_rfc3339(&text).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, message))?;
+    let year = time.year();
+    if !(2024..=2035).contains(&year) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, message));
+    }
+    Ok(time.to_rfc3339_opts(SecondsFormat::Millis, true))
+}
+
+fn parse_time(value: &str) -> ApiResult<i64> {
+    DateTime::parse_from_rfc3339(value).map(|time| time.timestamp_millis()).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The date is not valid."))
+}
+
+fn now_ms() -> i64 { Utc::now().timestamp_millis() }
+fn now_stamp() -> String { Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true) }
+
+fn fallback_code(ticket_number: &str, slice: i64) -> String {
+    let source = format!("{ticket_number}:{slice}");
+    let mut hash: u32 = 0;
+    for byte in source.bytes() {
+        hash = hash.wrapping_mul(33).wrapping_add(u32::from(byte));
+    }
+    format!("{:06}", hash % 1_000_000)
+}
+
+fn idr(amount: i64) -> String {
+    let digits = amount.abs().to_string();
+    let mut out = String::new();
+    for (index, char) in digits.chars().rev().enumerate() {
+        if index > 0 && index % 3 == 0 { out.push('.'); }
+        out.push(char);
+    }
+    format!("Rp{}", out.chars().rev().collect::<String>())
+}
+
+fn mint_job(event_id: &str, class: &ClassRow, seats: u32) -> sorak::svm::MintJob {
+    sorak::svm::MintJob {
+        event_id: chain::id_seed("event", event_id),
+        class_id: chain::id_seed("class", &class.id),
+        face_price: class.face_price as u64,
+        quantity: class.quantity as u32,
+        resale_allowed: class.resale_allowed,
+        cap_percent: if class.resale_allowed { class.cap_percent.unwrap_or(0) as u16 } else { 0 },
+        seats: (0..seats).collect(),
+    }
+}
+
+fn decode_base64(value: &str) -> Result<Vec<u8>, ()> {
+    fn val(byte: u8) -> Result<u8, ()> {
+        match byte {
+            b'A'..=b'Z' => Ok(byte - b'A'),
+            b'a'..=b'z' => Ok(byte - b'a' + 26),
+            b'0'..=b'9' => Ok(byte - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(()),
+        }
+    }
+    let bytes = value.trim().as_bytes();
+    if bytes.len() % 4 != 0 { return Err(()); }
+    let mut out = Vec::new();
+    for chunk in bytes.chunks(4) {
+        let (a, b, c, d) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+        let (c_pad, d_pad) = (c == b'=', d == b'=');
+        let word = ((val(a)? as u32) << 18) | ((val(b)? as u32) << 12) | ((if c_pad { 0 } else { val(c)? as u32 }) << 6) | if d_pad { 0 } else { val(d)? as u32 };
+        out.push((word >> 16) as u8);
+        if !c_pad { out.push((word >> 8) as u8); }
+        if !d_pad { out.push(word as u8); }
+    }
+    Ok(out)
+}
+
+fn db_err(error: db::Error) -> ApiError {
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("Penyimpanan gagal: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Inbox(std::sync::Mutex<std::collections::HashMap<String, String>>);
+
+    impl OtpSender for Inbox {
+        fn send(&self, phone: &str, code: &str) -> Result<(), String> {
+            self.0.lock().expect("inbox").insert(phone.to_string(), code.to_string());
+            Ok(())
+        }
+
+        fn send_email(&self, email: &str, code: &str) -> Result<(), String> {
+            self.0.lock().expect("inbox").insert(email.to_string(), code.to_string());
+            Ok(())
+        }
+    }
+
+    struct DbGuard(String);
+
+    impl Drop for DbGuard {
+        fn drop(&mut self) {
+            let url = db::database_url("sorak");
+            let _ = db::drop_database(&url, &self.0);
+        }
+    }
+
+    fn store_at() -> (Store, Arc<Inbox>, DbGuard) {
+        let name = format!("tmp_{}", Uuid::new_v4().simple());
+        let url = db::database_url(&name);
+        let inbox = Arc::new(Inbox(std::sync::Mutex::new(std::collections::HashMap::new())));
+        let store = Store::new(
+            db::open(&url).expect("database"),
+            vec!["081222222222".into()],
+            vec!["081333333333".into()],
+            inbox.clone(),
+        );
+        (store, inbox, DbGuard(name))
+    }
+
+    fn enable_otp(store: &Store) {
+        store.with(|conn| {
+            ensure_site(conn)?;
+            conn.execute("UPDATE settings SET otp_enabled = 1 WHERE id = 'site'", params![]).map_err(db_err)?;
+            Ok(())
+        }).expect("otp on");
+    }
+
+    fn login(store: &Store, phone: &str) -> String {
+        store.with(|conn| {
+            let person = if let Some(person) = load_person_phone(conn, phone)? {
+                person
+            } else {
+                ensure_person(conn, phone, &store.organizers, &store.doors)?
+            };
+            issue_session(conn, &person.id)
+        }).expect("session")
+    }
+
+    #[test]
+    fn otp_code_works_once() {
+        let (store, inbox, _guard) = store_at();
+        enable_otp(&store);
+        store.register(&json!({ "displayName": "Ayu", "email": "ayu@example.com", "phone": "081234567890", "password": "password" })).unwrap();
+        let email_code = inbox.0.lock().unwrap().get("ayu@example.com").unwrap().clone();
+        let wrong = if email_code == "000000" { "000001" } else { "000000" };
+        assert!(store.verify_email("ayu@example.com", wrong).is_err());
+        let pending = match store.verify_email("ayu@example.com", &email_code).unwrap() {
+            AuthFinish::NeedPhone(_, token) => token,
+            AuthFinish::Session(_, _) | AuthFinish::Sent(_) => panic!("phone still needs a code"),
+        };
+        assert!(store.verify_email("ayu@example.com", &email_code).is_err());
+        store.request_phone_code(&pending, "081234567890").unwrap();
+        let phone_code = inbox.0.lock().unwrap().get("081234567890").unwrap().clone();
+        match store.verify_phone(&pending, "081234567890", &phone_code).unwrap() {
+            AuthFinish::Session(body, _) => assert_eq!(body["person"]["emailVerified"], true),
+            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("phone should be verified"),
+        }
+    }
+
+    #[test]
+    fn google_signup_only_asks_for_a_phone_code() {
+        let (store, inbox, _guard) = store_at();
+        enable_otp(&store);
+        let pending = match store.finish_google("google-sub", "gita@example.com", "Gita").unwrap() {
+            AuthFinish::NeedPhone(_, token) => token,
+            AuthFinish::Session(_, _) | AuthFinish::Sent(_) => panic!("Google still needs a phone number"),
+        };
+        store.request_phone_code(&pending, "081200000001").unwrap();
+        let code = inbox.0.lock().unwrap().get("081200000001").unwrap().clone();
+        match store.verify_phone(&pending, "081200000001", &code).unwrap() {
+            AuthFinish::Session(body, _) => {
+                assert_eq!(body["person"]["emailVerified"], true);
+                assert_eq!(body["person"]["phoneVerified"], true);
+            }
+            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("the phone number must be finished"),
+        }
+    }
+
+    #[test]
+    fn sale_resale_and_door_follow_the_ticket_rules() {
+        let (store, _inbox, _guard) = store_at();
+        let organizer = login(&store, "081222222222");
+        let buyer = login(&store, "081111111111");
+        let second = login(&store, "081444444444");
+        let door = login(&store, "081333333333");
+
+        let created = store.create_event(&organizer, &json!({
+            "name": "Konser Utara",
+            "description": "Malam ini",
+            "venue": "Lapangan",
+            "start": "2026-12-02T10:00:00.000Z",
+            "end": "2026-12-31T18:00:00.000Z",
+            "doorTime": "2026-12-01T00:00:00.000Z",
+            "artwork": "",
+            "saleOpen": "2026-11-01T00:00:00.000Z",
+            "saleClose": "2026-12-20T00:00:00.000Z",
+            "classes": [{
+                "name": "Umum",
+                "quantity": 2,
+                "facePrice": 500_000,
+                "perPersonLimit": 1,
+                "resaleAllowed": true,
+                "capPercent": 110
+            }]
+        })).expect("draft");
+        let event_id = created["id"].as_str().unwrap().to_string();
+        let class_id = created["classes"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(created["status"], "draft");
+        assert!(store.screen(&organizer, &json!({ "classId": class_id, "quantity": 1 })).is_err());
+
+        store.publish(&organizer, &event_id).expect("publish");
+        let again = store.publish(&organizer, &event_id).expect("second publish");
+        assert_eq!(again["classes"][0]["issuedCount"], 2);
+        assert_eq!(store.events().unwrap()["events"][0]["name"], "Konser Utara");
+
+        store.identity(&buyer, &json!({ "displayName": "Sari", "method": "face" })).unwrap();
+        store.identity(&second, &json!({ "displayName": "Dewi", "method": "face" })).unwrap();
+        assert_eq!(store.screen(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap()["outcome"], "allow");
+        let hold = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        let hold_id = hold["hold"]["id"].as_str().unwrap().to_string();
+        assert_eq!(store.pay(&buyer, &hold_id, &json!({ "result": "success" })).unwrap()["hold"]["status"], "paid");
+
+        let owned = &store.wallet(&buyer).unwrap()["upcoming"][0];
+        assert_eq!(owned["state"], "owned");
+        let ticket_id = owned["id"].as_str().unwrap().to_string();
+        assert!(owned["mintAddress"].as_str().unwrap().len() > 30);
+        assert!(store.list_ticket(&buyer, &ticket_id, &json!({ "price": 550_001 })).is_err());
+        assert_eq!(store.list_ticket(&buyer, &ticket_id, &json!({ "price": 550_000 })).unwrap()["state"], "listed");
+
+        let listing = &store.event(&event_id, Some(&second)).unwrap()["listings"][0];
+        assert_eq!(listing["price"], 550_000);
+        let listed_id = listing["ticketId"].as_str().unwrap();
+        assert_eq!(store.screen(&second, &json!({ "ticketId": listed_id })).unwrap()["outcome"], "allow");
+        let resale = store.create_hold(&second, &json!({ "ticketId": listed_id })).unwrap();
+        let resale_id = resale["hold"]["id"].as_str().unwrap().to_string();
+        store.pay(&second, &resale_id, &json!({ "result": "success" })).unwrap();
+        assert!(store.wallet(&buyer).unwrap()["upcoming"].as_array().unwrap().is_empty());
+        assert_eq!(store.wallet(&second).unwrap()["upcoming"][0]["state"], "owned");
+
+        let code = store.door_code(&second, &ticket_id).unwrap();
+        let payload = code["payload"].as_str().unwrap();
+        assert!(payload.starts_with("SRK."));
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "admit");
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "already_used");
+        assert!(store.scan(&buyer, &event_id, &json!({ "code": payload })).is_err());
+    }
+
+    #[test]
+    fn seeded_demo_matches_the_route_map() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let cards = store.events().unwrap();
+        let names: Vec<_> = cards["events"].as_array().unwrap().iter().map(|item| item["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"Konser Utara"));
+        assert!(names.contains(&"Seminar Pagi"));
+        assert_eq!(store.event("seminar-pagi", None).unwrap()["classes"][0]["phase"], "upcoming");
+        assert!(store.event("festival-selatan", None).unwrap()["listings"].as_array().unwrap().len() == 1);
+        let organizer = login(&store, "081222222222");
+        let overview = store.overview(&organizer, "konser-utara").unwrap();
+        assert_eq!(overview["risk"]["suspiciousAttempts"], 4);
+        assert_eq!(overview["risk"]["groups"], 2);
+        assert!(!overview.to_string().contains("081"));
+
+        let sari = login(&store, "081111111111");
+        let dewi = login(&store, "081444444444");
+        let wira = login(&store, "081666666699");
+        let tamu = login(&store, "081555555555");
+        let door = login(&store, "081333333333");
+        assert!(store.screen(&tamu, &json!({ "classId": "cls-konser-reguler", "quantity": 1 })).unwrap_err().code == Some("identity"));
+        assert_eq!(store.screen(&wira, &json!({ "classId": "cls-konser-vip", "quantity": 1 })).unwrap()["outcome"], "step-up");
+        assert_eq!(store.screen(&dewi, &json!({ "classId": "cls-konser-reguler", "quantity": 1 })).unwrap()["allowedQuantity"], 0);
+        assert_eq!(store.screen(&sari, &json!({ "classId": "cls-konser-reguler", "quantity": 4 })).unwrap()["allowedQuantity"], 1);
+        let wallet = store.wallet(&sari).unwrap();
+        let numbers: Vec<_> = wallet["upcoming"].as_array().unwrap().iter().chain(wallet["past"].as_array().unwrap()).map(|item| item["ticketNumber"].as_str().unwrap().to_string()).collect();
+        assert!(numbers.iter().any(|item| item == "SRK-1007"));
+        assert!(numbers.iter().any(|item| item == "SRK-5001"));
+        assert!(numbers.iter().any(|item| item == "SRK-6001"));
+        let code = store.door_code(&sari, "SRK-5001").unwrap();
+        assert_eq!(store.scan(&door, "turnamen-kampus", &json!({ "code": code["payload"].as_str().unwrap() })).unwrap()["result"], "admit");
+        assert_eq!(store.retry(&sari, "hold-confirm-sari").unwrap()["hold"]["status"], "paid");
+        assert!(store.reset().unwrap()["reset"].as_bool().unwrap());
+        assert_eq!(store.wallet(&sari).unwrap_err().status.as_u16(), 401);
+    }
+
+    #[test]
+    fn publish_mints_a_frozen_nft() {
+        let (mut store, _inbox, _guard) = store_at();
+        let ledger = std::sync::Arc::new(sorak::svm::Ledger::start().expect("ledger"));
+        store.set_ledger(ledger.clone());
+        let organizer = login(&store, "081222222222");
+        let created = store.create_event(&organizer, &json!({
+            "name": "Cetak",
+            "description": "Satu tiket",
+            "venue": "Studio",
+            "start": "2026-12-20T10:00:00.000Z",
+            "end": "2026-12-20T12:00:00.000Z",
+            "doorTime": "2026-12-20T09:00:00.000Z",
+            "artwork": "",
+            "saleOpen": "2026-12-01T00:00:00.000Z",
+            "saleClose": "2026-12-19T00:00:00.000Z",
+            "classes": [{
+                "name": "Umum",
+                "quantity": 1,
+                "facePrice": 500000,
+                "perPersonLimit": 1,
+                "resaleAllowed": true,
+                "capPercent": 110
+            }]
+        })).expect("draft");
+        let event_id = created["id"].as_str().unwrap();
+        let class_id = created["classes"][0]["id"].as_str().unwrap();
+        store.publish(&organizer, event_id).expect("publish");
+        let class_key = sorak::state::class_pda(&crate::chain::id_seed("event", event_id), &crate::chain::id_seed("class", class_id)).0;
+        let mint = sorak::state::mint_pda(&class_key, 0).0;
+        let nft = ledger.inspect(mint).expect("mint account");
+        assert_eq!(nft.supply, 1);
+        assert_eq!(nft.decimals, 0);
+        assert!(nft.mint_authority_revoked);
+        assert_eq!(nft.amount, 1);
+        assert!(nft.frozen);
+
+        let buyer = login(&store, "081111111111");
+        store.identity(&buyer, &json!({ "displayName": "Sari", "method": "face" })).unwrap();
+        let hold = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        let hold_id = hold["hold"]["id"].as_str().unwrap();
+        assert_eq!(pay_from_wallet(&store, &buyer, hold_id)["hold"]["status"], "paid");
+        assert_eq!(ledger.inspect(mint).unwrap().amount, 0);
+        let seller_token = token_account_of(&store);
+        let seller_holding = ledger.holding(seller_token.parse().unwrap()).unwrap();
+        assert_eq!(seller_holding.amount, 1);
+        assert!(seller_holding.frozen);
+
+        let ticket_id = store.wallet(&buyer).unwrap()["upcoming"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(store.list_ticket(&buyer, &ticket_id, &json!({ "price": 550_000 })).unwrap()["state"], "listed");
+        assert_eq!(ledger.holding(seller_token.parse().unwrap()).unwrap().amount, 1);
+
+        let next = login(&store, "081888888888");
+        store.identity(&next, &json!({ "displayName": "Dewi", "method": "face" })).unwrap();
+        let resale = store.create_hold(&next, &json!({ "ticketId": ticket_id })).unwrap();
+        let resale_id = resale["hold"]["id"].as_str().unwrap();
+        pay_from_wallet(&store, &next, resale_id);
+        assert_eq!(ledger.holding(seller_token.parse().unwrap()).unwrap().amount, 0);
+        let buyer_token = token_account_of(&store);
+        let buyer_holding = ledger.holding(buyer_token.parse().unwrap()).unwrap();
+        assert_eq!(buyer_holding.amount, 1);
+        assert!(buyer_holding.frozen);
+        assert_ne!(seller_token, buyer_token);
+    }
+
+    fn pay_from_wallet(store: &Store, session: &str, hold_id: &str) -> Value {
+        use solana_sdk::signature::{Keypair, Signer};
+        use solana_sdk::system_instruction;
+        use solana_sdk::transaction::Transaction;
+        let key = Keypair::new();
+        let prepared = store.prepare_payment(session, hold_id, &json!({ "publicKey": key.pubkey().to_string() })).expect("prepare wallet payment");
+        let blockhash = prepared["blockhash"].as_str().unwrap().parse().unwrap();
+        let treasury = prepared["treasury"].as_str().unwrap().parse().unwrap();
+        let lamports = prepared["lamports"].as_u64().unwrap();
+        let instruction = system_instruction::transfer(&key.pubkey(), &treasury, lamports);
+        let transaction = Transaction::new_signed_with_payer(&[instruction], Some(&key.pubkey()), &[&key], blockhash);
+        let raw = encode_base64(&bincode::serialize(&transaction).unwrap());
+        store.pay(session, hold_id, &json!({ "publicKey": key.pubkey().to_string(), "transaction": raw })).expect("wallet payment")
+    }
+
+    fn encode_base64(data: &[u8]) -> String {
+        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        let mut index = 0;
+        while index + 3 <= data.len() {
+            let word = ((data[index] as u32) << 16) | ((data[index + 1] as u32) << 8) | data[index + 2] as u32;
+            out.push(TABLE[((word >> 18) & 63) as usize] as char);
+            out.push(TABLE[((word >> 12) & 63) as usize] as char);
+            out.push(TABLE[((word >> 6) & 63) as usize] as char);
+            out.push(TABLE[(word & 63) as usize] as char);
+            index += 3;
+        }
+        let rest = data.len() - index;
+        if rest == 1 {
+            let word = (data[index] as u32) << 16;
+            out.push(TABLE[((word >> 18) & 63) as usize] as char);
+            out.push(TABLE[((word >> 12) & 63) as usize] as char);
+            out.push('=');
+            out.push('=');
+        } else if rest == 2 {
+            let word = ((data[index] as u32) << 16) | ((data[index + 1] as u32) << 8);
+            out.push(TABLE[((word >> 18) & 63) as usize] as char);
+            out.push(TABLE[((word >> 12) & 63) as usize] as char);
+            out.push(TABLE[((word >> 6) & 63) as usize] as char);
+            out.push('=');
+        }
+        out
+    }
+
+    fn token_account_of(store: &Store) -> String {
+        store.with(|conn| {
+            let value: String = conn.query_row("SELECT token_account FROM tickets", params![], |row| row.get(0)).map_err(db_err)?;
+            Ok(value)
+        }).expect("token account")
+    }
+}
