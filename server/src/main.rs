@@ -69,9 +69,6 @@ async fn main() {
     println!("starting the mint ledger");
     let ledger = std::sync::Arc::new(sorak::svm::Ledger::start().expect("mint ledger"));
     store.set_ledger(ledger);
-    store.mint_saved().expect("mint saved tickets");
-    store.sync_saved().expect("record saved tickets");
-    println!("mint ledger ready");
     let limiter = match env::var("REDIS_URL") {
         Ok(url) if !url.trim().is_empty() => Limiter::shared(url.trim()).unwrap_or_else(|error| {
             eprintln!("redis: {error}");
@@ -140,10 +137,20 @@ async fn main() {
         .route("/rpc", post(rpc::rpc).options(rpc::rpc_options))
         .fallback(missing)
         .layer(middleware::from_fn(security_headers))
-        .with_state(app);
+        .with_state(app.clone());
     let address: SocketAddr = format!("{host}:{port}").parse().expect("address");
     let listener = tokio::net::TcpListener::bind(address).await.expect("bind");
     println!("API on http://{address}");
+    let catchup = app;
+    std::thread::Builder::new().name("sorak-mint".into()).spawn(move || {
+        if let Err(error) = catchup.store.mint_saved() {
+            eprintln!("mint saved tickets: {}", error.message);
+        }
+        if let Err(error) = catchup.store.sync_saved() {
+            eprintln!("record saved tickets: {}", error.message);
+        }
+        println!("mint ledger ready");
+    }).expect("mint thread");
     axum::serve(listener, router).await.expect("server");
 }
 
