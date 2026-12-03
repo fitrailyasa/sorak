@@ -1806,7 +1806,9 @@ fn hold_one(conn: &Connection, ticket: &TicketRow, person: &Person, resale: bool
         state::hold_primary(&mut chain_ticket, buyer, hold_bytes).map_err(chain::map_rule)?;
     }
     if let Some(ledger) = chain {
-        ledger.hold(ticket_key(ticket), person_seed(&person.id), hold_bytes, resale).map_err(chain_err)?;
+        let key = ticket_key(ticket);
+        prepare_ledger(ledger, ticket, key, resale)?;
+        ledger.hold(key, person_seed(&person.id), hold_bytes, resale).map_err(chain_err)?;
     }
     conn.execute("UPDATE tickets SET state = 'held', held_for_id = ?1, hold_origin = ?2 WHERE id = ?3", params![person.id, if resale { 2 } else { 1 }, ticket.id]).map_err(db_err)?;
     Ok(())
@@ -1938,7 +1940,38 @@ fn catch_up(ledger: &sorak::svm::Ledger, ticket: &TicketRow) -> ApiResult<()> {
 }
 
 fn chain_err(error: String) -> ApiError {
-    ApiError::new(StatusCode::BAD_GATEWAY, format!("The ticket could not be recorded: {error}"))
+    ApiError::new(StatusCode::CONFLICT, format!("The ticket could not be recorded: {error}"))
+}
+
+fn ticket_chain_state(data: &[u8]) -> Option<(u8, [u8; 16])> {
+    state::stored_ticket(data)
+}
+
+fn prepare_ledger(ledger: &sorak::svm::Ledger, ticket: &TicketRow, key: Pubkey, resale: bool) -> ApiResult<()> {
+    let Some(account) = ledger.account(key).map_err(chain_err)? else {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is not ready yet. Try again."));
+    };
+    let Some((state, _)) = ticket_chain_state(&account.data) else {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is not ready yet. Try again."));
+    };
+    if resale {
+        align_listed(ledger, ticket, key, state)?;
+    } else if state != state::ISSUED {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is no longer available."));
+    }
+    Ok(())
+}
+
+fn align_listed(ledger: &sorak::svm::Ledger, ticket: &TicketRow, key: Pubkey, state: u8) -> ApiResult<()> {
+    match state {
+        state::LISTED => Ok(()),
+        state::OWNED => {
+            let seller = ticket.holder_id.as_deref().ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "This listing is not available."))?;
+            ledger.list(key, load_class_key(&ticket.event_id, &ticket.class_id), person_seed(seller), ticket.listing_price.unwrap_or(0) as u64).map_err(chain_err)
+        }
+        state::ISSUED => catch_up(ledger, ticket),
+        _ => Err(ApiError::new(StatusCode::CONFLICT, "This listing is not available.")),
+    }
 }
 
 fn person_seed(id: &str) -> [u8; 32] {

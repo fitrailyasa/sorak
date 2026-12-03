@@ -109,7 +109,11 @@ impl Ledger {
                         let _ = reply.send(runtime.block_on(read_holding(&mut inner, account)));
                     }
                     Call::Submit(data, accounts, reply) => {
-                        let _ = reply.send(runtime.block_on(send(&mut inner, data, accounts)));
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(send(&mut inner, data, accounts))));
+                        let _ = reply.send(match result {
+                            Ok(value) => value,
+                            Err(_) => Err("The ledger call failed.".to_string()),
+                        });
                     }
                     Call::Account(key, reply) => {
                         let _ = reply.send(runtime.block_on(read_account(&mut inner, key)));

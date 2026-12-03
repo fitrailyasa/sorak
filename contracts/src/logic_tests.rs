@@ -138,3 +138,14 @@ fn configure_rejects_a_cap_under_face() {
     assert_eq!(configure_class(500_000, 10, true, 99), Err(Rule::BadCap));
     configure_class(500_000, 10, false, 0).unwrap();
 }
+
+#[test]
+fn reads_the_stored_ticket_state() {
+    use anchor_lang::AccountSerialize;
+    let mut ticket = blank_ticket();
+    ticket.state = LISTED;
+    ticket.hold_id = [9; 16];
+    let mut data = Vec::new();
+    ticket.try_serialize(&mut data).unwrap();
+    assert_eq!(stored_ticket(&data), Some((LISTED, [9; 16])));
+}

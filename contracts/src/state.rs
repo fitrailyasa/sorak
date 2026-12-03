@@ -68,6 +68,17 @@ pub struct Ticket {
     pub bump: u8,
 }
 
+pub fn stored_ticket(data: &[u8]) -> Option<(u8, [u8; 16])> {
+    const STATE: usize = 8 + 32 + 4 + 32 + 32 + 32;
+    const HOLD: usize = STATE + 1 + 32 + 32;
+    if data.len() < HOLD + 16 {
+        return None;
+    }
+    let mut hold_id = [0; 16];
+    hold_id.copy_from_slice(&data[HOLD..HOLD + 16]);
+    Some((data[STATE], hold_id))
+}
+
 #[error_code]
 pub enum SorakError {
     #[msg("Quantity must be from 1 to 5000.")]
