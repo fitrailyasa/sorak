@@ -1108,16 +1108,6 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
     if (parts.length === 3 && parts[0] === "SRK") {
       ticket = db.tickets.find((item) => item.ticketNumber === parts[1]);
       slice = Number(parts[2]);
-    } else if (/^\d{6}$/.test(code)) {
-      const ownedHere = db.tickets.filter((item) => item.eventId === event.id);
-      ticket = ownedHere.find((item) => fallbackCode(item.ticketNumber, current) === code);
-      if (ticket) slice = current;
-      if (!ticket) {
-        const previous = ownedHere.find((item) => fallbackCode(item.ticketNumber, current - 1) === code);
-        if (previous) {
-          return { result: "expired", holderName: null, className: null, ticketNumber: previous.ticketNumber } satisfies ScanResponse;
-        }
-      }
     }
 
     if (!ticket || slice === null || Number.isNaN(slice)) {

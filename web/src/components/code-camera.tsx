@@ -22,7 +22,7 @@ export function CodeCamera({ onCode }: { onCode: (code: string) => void }) {
 
     async function start() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setMessage("This browser has no camera. Enter the code instead.");
+        setMessage("This browser has no camera.");
         setOn(false);
         return;
       }
@@ -30,7 +30,7 @@ export function CodeCamera({ onCode }: { onCode: (code: string) => void }) {
         stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
       } catch {
         if (!stop) {
-          setMessage("Camera is blocked. Enter the code instead.");
+          setMessage("Camera is blocked.");
           setOn(false);
         }
         return;

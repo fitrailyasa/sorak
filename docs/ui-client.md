@@ -47,14 +47,14 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
 | `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes |
 | `/wallet` | Upcoming and past. A confirming ticket has no second pay button |
-| `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. QR and fallback only inside the door window. Sell when the class allows it and the state is owned |
+| `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR appears only inside the door window and changes every 30 seconds. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
 | `/organizer` | That account's events and create |
 | `/organizer/events/new` | Draft fields and a rupiah cap preview |
 | `/organizer/events/[eventId]/edit` | Draft, or after publish only description, artwork, turning resale off, and a tighter cap |
 | `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
 | `/door` | Pick an event |
-| `/door/[eventId]` | Camera or manual code entry, and a full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. The camera reads the ticket QR on this device and sends only the decoded text |
+| `/door/[eventId]` | Camera only, and a full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. The camera reads the ticket QR on this device and sends only the decoded text |
 
 Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah through Midtrans or Paymenku. The chain records the ticket after that payment. The mint is not placed in a browser wallet.
 

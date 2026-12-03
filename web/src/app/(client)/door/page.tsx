@@ -25,7 +25,7 @@ export default function DoorHomePage() {
   return (
     <div className="stack">
       <h1>Door</h1>
-      <p>Pick one event. The scanner can read the ticket QR or take the backup code.</p>
+      <p>Pick one event. The scanner reads the ticket QR.</p>
       {error ? <p className="banner">{error}</p> : null}
       {events === null ? <p>Loading…</p> : null}
       {events?.map((event) => (

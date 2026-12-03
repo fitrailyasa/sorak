@@ -125,7 +125,7 @@ The user-site top menu always shows Events. Wallet, Organizer, and Door appear o
 | `/organizer/events/[eventId]/edit` | `events.manage` | Edit a draft, or edit the description and tighten the cap after publish |
 | `/organizer/events/[eventId]` | `events.manage` | Stock counts and an attempt summary. No phone numbers |
 | `/door` | `door.scan` | Pick an event |
-| `/door/[eventId]` | `door.scan` | Paste a code. Full-width result: Admit, Already used, Code expired, Wrong event, Not valid |
+| `/door/[eventId]` | `door.scan` | Camera only. Full-width result: Admit, Already used, Code expired, Wrong event, Not valid |
 
 States that can be seen without changing data:
 
@@ -270,7 +270,7 @@ A hold is refused when that account has not passed a required step-up, so the st
 | POST | `/api/tickets/[ticketId]/listing` | `{ "price" }` | A price above the cap is refused here too |
 | DELETE | `/api/tickets/[ticketId]/listing` | - | Cancel a listing that checkout does not already hold |
 
-The door code changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. The six-digit fallback follows the same slice. The previous slice is rejected as expired.
+The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. A typed number is not accepted.
 
 A listing priced above the class cap that is in force is not shown and cannot be bought. A cap that has already been lowered is the one that applies.
 

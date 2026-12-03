@@ -146,7 +146,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Case | Expect |
 | --- | --- |
 | Before door time | No payload |
-| Inside the window, state `Owned` | Payload `SRK.[ticket-number].[slice]` and a 6-digit fallback for that slice |
+| Inside the window, state `Owned` | Payload `SRK.[ticket-number].[slice]`, rotating every 30 seconds |
 | Listed or held | No code |
 | First scan of a live code on the selected event | `admit`, holder name, class, state `Redeemed`. The word on the client screen is `Admit` |
 | Same code again | `already_used` |

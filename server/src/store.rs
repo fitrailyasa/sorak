@@ -1314,20 +1314,12 @@ impl Store {
             }
             let now = now_ms();
             let current = now / 30_000;
-            let tickets = tickets_for_event(conn, event_id)?;
             let mut ticket: Option<TicketRow> = None;
             let mut slice: Option<i64> = None;
             let parts: Vec<_> = code.split('.').collect();
             if parts.len() == 3 && parts[0] == "SRK" {
                 ticket = find_ticket_number(conn, parts[1])?;
                 slice = parts[2].parse().ok();
-            } else if code.len() == 6 && code.chars().all(|item| item.is_ascii_digit()) {
-                if let Some(found) = tickets.iter().find(|item| fallback_code(&item.ticket_number, current) == code) {
-                    slice = Some(current);
-                    ticket = Some(found.clone());
-                } else if let Some(found) = tickets.iter().find(|item| fallback_code(&item.ticket_number, current - 1) == code) {
-                    return Ok(scan_json("expired", None, None, Some(&found.ticket_number)));
-                }
             }
             let Some(ticket) = ticket else {
                 return Ok(scan_json("not_valid", None, None, None));
