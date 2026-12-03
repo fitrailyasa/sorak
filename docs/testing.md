@@ -10,12 +10,12 @@ A change is done when the layer it touches is green and the sale loop below stil
 | --- | --- | --- |
 | Program rules | `cargo test` in `contracts/` | The state machine. No network, no MySQL, no browser |
 | API rules | `cargo test` in `server/` | MySQL and the in-process ledger. The same process environment as a local API run. `CHAIN_MODE=memory` |
-| Site | A browser against `http://localhost:3000` with the API already up | Clicks, forms, both layouts, both admin themes. No extra browser driver is added to the repo |
+| Site | `npm test` in `web/` with the API on port 8080 and the site on port 3000 | Playwright drives Chromium through the browser pass below, wide and narrow |
 | Server boot | `docker compose up -d --build`, then the smoke list in this file | The compose network. `SIM_ALLOW_RESET` stays `false` |
 
 API tests on this Windows host use the same OpenSSL setup as `cargo run` in `server/`. `OPENSSL_NO_VENDOR=1`. The suite does not vendor OpenSSL and does not call `cargo-build-sbf`.
 
-The site is not tested with Playwright. Do not add it back.
+The site suite is Playwright in `web/e2e`. It signs in as the seeded accounts, and it records one new buyer so a Konser Utara ticket can be paid with the test settlement and scanned.
 
 ## What already runs
 
@@ -48,6 +48,8 @@ These exist in the tree. The catalog after them is the full set. A row that is n
 | `only_one_gateway_is_active_and_empty_keys_are_not_ready` | `server` | Crypto is not a gateway. Empty keys are not ready |
 | `numbered_placeholders_bind_in_order` | `server` | SQL placeholders stay numbered and bound in order |
 | `a_seller_cannot_hold_their_own_listing` | `contracts` | The seller cannot buy their own listing |
+| `e2e/site.spec.ts` | `web` | The browser pass: register, sale states, test-settlement pay, publish once, users, theme, impersonation, door admit |
+| `e2e/narrow.spec.ts` | `web` | The same buyer header and sold-out listing at 390px |
 
 ## Fixtures
 

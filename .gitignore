@@ -3,5 +3,9 @@ server/target
 contracts/target
 server/data
 server/.env
+web/test-results
+web/playwright-report
+web/blob-report
+web/e2e/.run.json
 **/*.sqlite
 **/*.sqlite-*
