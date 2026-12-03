@@ -6,7 +6,7 @@ Four processes serve a sale. The ticket record is not a fifth service.
 
 | Process | Image | What it keeps |
 | --- | --- | --- |
-| Web | `web/Dockerfile`, Node 22 | The Next.js site. The only port published to the host, `${PORT:-3000}` |
+| Web | `web/Dockerfile`, Node 22 | The Next.js site. The only port published to the host, `${PORT:-3001}` |
 | API | `server/Dockerfile`, Rust build then Debian slim | Axum on 8080 inside the network. It is not published to the host |
 | MySQL 8 | `mysql:8` | Accounts, sessions, events, tickets, holds, payments, settings, permissions. This is the source of truth |
 | Redis 7 | `redis:7-alpine` | Shared rate-limit counters. Not sessions, not tickets, not one-time codes |
@@ -31,14 +31,14 @@ From the repository root:
 docker compose up -d --build
 ```
 
-The site is `http://<host>:${PORT:-3000}`. The web container calls the API at `http://api:8080`. Buyers do not open port 8080.
+The site is `http://<host>:${PORT:-3001}`. The web container calls the API at `http://api:8080`. Buyers do not open port 8080. The process inside the container still listens on 3000. Host port 3000 is left free because another Next server often already has it.
 
 Services and the order they wait:
 
 1. `mysql`, database `sorak`, volume `mysql-data`.
 2. `redis`, no host port, volume `redis-data`.
 3. `api`, starts after MySQL answers a ping and Redis has started, volume `api-data` mounted at `/data`.
-4. `web`, depends on `mysql` and `api`, publishes `${PORT:-3000}:3000`. That host port must be free. Set `PORT` when 3000 is already taken.
+4. `web`, depends on `mysql` and `api`, publishes `${PORT:-3001}:3000`. That host port must be free. Set `PORT` to choose another host port.
 
 The API runs as the system user `sorak` (uid 1001). The site runs as `nextjs` (uid 1001). Both images drop root after the build.
 
@@ -53,7 +53,7 @@ Process settings only. Site title, description, Google, and Twilio are the MySQL
 | Name | Where | Meaning |
 | --- | --- | --- |
 | `HOST` | API | Bind address. `0.0.0.0` in the container |
-| `PORT` | API, and the host map for web | API listens on 8080. The host map for the site defaults to 3000 |
+| `PORT` | API, and the host map for web | API listens on 8080. The host map for the site defaults to 3001 |
 | `DATABASE_URL` | API | `mysql://root:sorak@mysql:3306/sorak` on the compose network |
 | `REDIS_URL` | API | `redis://redis:6379` when more than one API runs. Empty uses the in-memory limiter |
 | `DATA_DIR` | API | `/data` in the container. One-time codes are appended to `otp-outbox.log` here when Twilio is empty |

@@ -48,7 +48,7 @@ services:
       args:
         API_URL: http://api:8080
     ports:
-      - "${PORT:-3000}:3000"
+      - "${PORT:-3001}:3000"
     environment:
       SESSION_COOKIE: ${SESSION_COOKIE:-session}
       SIM_ALLOW_RESET: ${SIM_ALLOW_RESET:-false}
