@@ -1,0 +1,15 @@
+[package]
+name = "solana-invoke"
+version = "0.4.0"
+edition = "2021"
+publish = false
+description = "Host build of solana-invoke. Cross-program calls go through the in-process ledger."
+
+[lib]
+name = "solana_invoke"
+
+[dependencies]
+solana-account-info = "2"
+solana-instruction = "2"
+solana-program-entrypoint = "2"
+solana-sysvar = "=2.3.0"
