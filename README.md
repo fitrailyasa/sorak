@@ -2,6 +2,8 @@
 
 **Tickets for fans, not for scalpers.**
 
+A drop is **war tiket tanpa war**: buyers join a queue instead of stampeding the same stock. The layers, and which of them already ship, are in [A drop without a stampede](docs/product.md#3-a-drop-without-a-stampede).
+
 sorak is an event ticketing platform that treats every ticket as one NFT, screens buyers for bots and scalper patterns before checkout, and caps resale prices so markup cannot run away from fans. Buyers pay in Indonesian rupiah and use a normal ticket wallet. Blockchain and risk scoring stay behind that experience.
 
 Working title: **sorak: Anti-Scalper Event Ticketing with AI and Blockchain**.

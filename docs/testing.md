@@ -230,4 +230,4 @@ After `docker compose up -d --build`:
 
 ## Not in this release
 
-Royalty, face match at the door, appeals, refunds, seat maps, and waitlists have no passing test yet. A test that needs them waits until that feature leaves the later list in [features](features.md).
+Royalty, face match at the door, appeals, refunds, seat maps, promo codes, a waiting room, a draw, and waitlists have no passing test yet. A test that needs them waits until that feature leaves the later list in [features](features.md).

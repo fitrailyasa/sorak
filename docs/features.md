@@ -116,4 +116,5 @@ Specified so the first release does not block them. Not part of the loop above.
 | Face match at the door | The identity already on file, compared at scan | Aimed at people who sell the account. The rotating code stays |
 | Appeals and a review queue | An operator list of repeated step-ups and clusters | A score still does not close an account by itself |
 | Refunds and cancellation | A path from `Owned` to a non-redeemable state | Not a second mint |
-| Seat maps, promo codes, waitlists | Extra fields on the class and the event page | Allotment rules stay the same |
+| Seat maps and promo codes | Extra fields on the class and the event page | Allotment rules stay the same |
+| Waiting room, a draw, and a waitlist | The drop in [product](product.md): a queue with a number and an estimate, an optional draw for a large event, and a waitlist when the allotment is gone | The 10-minute hold and the remaining count already ship. These three stay on this list |

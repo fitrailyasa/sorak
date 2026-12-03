@@ -43,7 +43,31 @@ What this product does not claim:
 - It cannot stop a private side payment on another app. It can make that deal a bad one: the recorded price is capped, the QR cannot be forwarded as a screenshot, and entry is tied to the verified holder.
 - It cannot promise the AI never inconveniences a real fan. It can promise a suspicious score leads to an extra check or a lower quantity, not a silent ban.
 
-## 3. Who it is for
+## 3. A drop without a stampede
+
+The market line is **war tiket tanpa war**: a ticket drop without a stampede.
+
+Two problems sit under a drop. A traffic spike hits the site when the sale opens. Many buyers then contest the same stock.
+
+Four layers answer that. The first release already runs the timed reservation and shows the remaining count on the event page. The waiting room, the draw, a queue position, and a waitlist are specified here and stay off that release. The first-release non-goals below still include waitlists.
+
+### Waiting room
+
+A buyer joins a queue. They see a queue number and a time estimate. The site releases them to checkout in batches sized to what the server can hold. Traffic is filtered in front of the API, at the edge, so the API never takes the full spike. This layer is specified for later. Redis in the current compose counts rate limits. It does not hold a queue.
+
+### Pre-registration and a draw
+
+For a large event, verified fans register across several days. Purchase slots are drawn at random. A faster connection does not decide the slot. This layer is optional and is specified for later.
+
+### Timed reservation
+
+A ticket that enters checkout is held for 10 minutes. If it is not paid, it returns to stock. `POST /api/checkout/holds` takes that hold inside one MySQL transaction. Cancel, a failed payment, or expiry returns a primary ticket to `Issued`. Completing the same hold again does not take a second charge and does not create a second ticket. This layer is shipped.
+
+### Honest stock
+
+The event page shows how many tickets remain. A queue position is specified with the waiting room and is not on the page yet. When the allotment is gone, the shipped path is resale on sorak at or below the cap. A waitlist is specified with this drop and stays on the later list in [features](features.md).
+
+## 4. Who it is for
 
 | User | Need | Success for them |
 | --- | --- | --- |
@@ -55,7 +79,7 @@ What this product does not claim:
 
 Buyers are the primary user of the public website. Organizers are the primary user of the event console. Door staff use a scan view, not the full console.
 
-## 4. Product principles
+## 5. Product principles
 
 1. **Fans first.** A limit, a delay, or a step-up check is there to protect the allotment. It is not a puzzle for its own sake.
 2. **Suspicion is not a ban.** In the first release, a risk score never silently rejects a buyer. It asks for a stronger check or lowers the quantity.
@@ -65,7 +89,7 @@ Buyers are the primary user of the public website. Organizers are the primary us
 6. **The cap is a rule, not a warning.** If the price is above the cap, the sale does not complete. The contract is the backstop for the server.
 7. **Say what is true.** The interface may call a ticket verified and unique. It may not say scalping is impossible.
 
-## 5. Goals and non-goals
+## 6. Goals and non-goals
 
 ### Goals
 
@@ -89,7 +113,7 @@ Buyers are the primary user of the public website. Organizers are the primary us
 - Hard bans driven only by a model score.
 - Multi-currency checkout.
 
-## 6. Assumptions that shape the build
+## 7. Assumptions that shape the build
 
 These are product decisions for the first release. Change them in this document before building the opposite behavior.
 
@@ -123,7 +147,7 @@ The browser sends HTTPS requests to the API and renders what the API returns. Th
 
 Next.js is the buyer and organizer interface because event pages need to be shareable, the door code has to work in a phone browser, and Indonesian payment widgets are JavaScript. The buyer page does not submit program transactions. The local-ledger payment may build a transfer in the browser and return the signed bytes to the API. The Rust client generated from the Anchor IDL lives in the API.
 
-## 7. Scope at a glance
+## 8. Scope at a glance
 
 **First release**
 
@@ -145,7 +169,7 @@ Next.js is the buyer and organizer interface because event pages need to be shar
 
 Story-level scope and screens are in [release](release.md).
 
-## 8. Functional requirements
+## 9. Functional requirements
 
 Priority `Release` is required for the first release. `Next` is specified so the design does not block it.
 
@@ -226,7 +250,7 @@ Priority `Release` is required for the first release. `Next` is specified so the
 | FR-D5 | The first successful admit marks the ticket redeemed on its ticket account. The NFT is not burned and does not move. A second redeem fails, and a later transfer or listing fails. | Release |
 | FR-D6 | Live face match at the door, compared to the identity check, is a later hardening against selling the account itself. | Next |
 
-## 9. What AI is responsible for
+## 10. What AI is responsible for
 
 AI is a gate in front of payment, plus a summary for the organizer. It is not the system of record for who owns a ticket.
 
@@ -247,13 +271,13 @@ It must not:
 
 A buyer who is limited sees copy equivalent to: we need a quick extra check, or this account can buy up to N tickets for this drop. A buyer who is allowed sees no risk language at all.
 
-## 10. What the chain is responsible for
+## 11. What the chain is responsible for
 
 Solana records uniqueness, ownership, and the resale cap. The API enforces the person, the phone check, and the per-person cap. The program enforces the ticket. Rupiah is settled off the chain, and the ownership write follows a successful payment. If that write fails, the wallet shows the ticket as confirming and the same write is retried. It is not a second charge.
 
 The instruction list, the freeze and move rules, the keys, and how this machine runs the program are in [contracts](contracts.md). Fans can ignore that document. A buyer who wants proof opens the ticket history and sees that the number was issued once and lists them as the holder.
 
-## 11. Experience requirements
+## 12. Experience requirements
 
 - Event page shows face price, per-person limit, resale cap, and sale time before the buyer commits.
 - Checkout shows the rupiah total before payment.
@@ -262,7 +286,7 @@ The instruction list, the freeze and move rules, the keys, and how this machine 
 - Door results are readable at arm’s length: one word for the decision, then the name and class.
 - The product speaks about buyers as fans and about the cap as a resale limit. It does not label a person “scalper” in the interface.
 
-## 12. Non-functional requirements
+## 13. Non-functional requirements
 
 | Area | Requirement |
 | --- | --- |
@@ -277,7 +301,7 @@ The instruction list, the freeze and move rules, the keys, and how this machine 
 | Abuse | OTP, login, checkout, scans, and admin writes are rate-limited. The buckets, the validation rules, and the response headers are in [guards](guards.md). |
 | Accessibility | Buyer pages and the scan result meet ordinary contrast and keyboard use for the public site. The QR screen also shows a short numeric fallback code that rotates with the QR, for cameras that fail. |
 
-## 13. Ticket lifecycle
+## 14. Ticket lifecycle
 
 States the website and the contract share:
 
@@ -291,7 +315,7 @@ States the website and the contract share:
 
 `Redeemed` is terminal for the first release. A primary hold expires back to `Issued`. A resale hold expires back to `Listed`. Cancelling a listing that is not held returns it to `Owned`.
 
-## 14. Risks and how the product responds
+## 15. Risks and how the product responds
 
 | Risk | Response in the product |
 | --- | --- |
@@ -307,7 +331,7 @@ States the website and the contract share:
 | Organizer sets a cap so high it does nothing | The field is explicit on the public event page. A suggested default of 110% is shown in the form. The organizer can still choose another percent. |
 | Biometric data becomes a new harm | Collect the minimum the check needs. Do not show it to organizers or staff. Define retention in the build’s privacy notes before launch. |
 
-## 15. Success measures
+## 16. Success measures
 
 Initial measures for the first real events. Targets get locked after a pilot, not before there is data.
 
@@ -322,7 +346,7 @@ Initial measures for the first real events. Targets get locked after a pilot, no
 | Organizer clarity | The risk summary is understandable without reading a model card: attempts, groups, allowed, stepped up, limited |
 | Trust at the door | Admit / reject is unambiguous to staff in a live test before the first public event |
 
-## 16. Open questions
+## 17. Open questions
 
 1. Which identity provider performs the face check, and what is retained.
 2. Which payment methods are in the first gateway integration. Recommendation: QRIS and virtual account at minimum.
@@ -330,7 +354,7 @@ Initial measures for the first real events. Targets get locked after a pilot, no
 4. The check-in window and QR interval if an organizer needs them to differ from the defaults (door time, 30 seconds).
 5. What the buyer-facing language is at launch.
 
-## 17. Glossary
+## 18. Glossary
 
 | Term | Meaning in sorak |
 | --- | --- |
