@@ -11,7 +11,7 @@ The client shell is plain page CSS, not shadcn.
 | Piece | What it is for |
 | --- | --- |
 | Next.js route group `(client)` | Home, events, login, register, verify phone, identity, step-up, checkout, my tickets, wallet ticket, organizer, and door. One layout wraps them in `SiteShell` |
-| `.site` | Unlayered CSS. White background, black text, Arial. It beats layered Tailwind, so admin utilities do not restyle these pages |
+| `.site` | Unlayered CSS. A light gray page, white raised cards, black text, Arial. It beats layered Tailwind, so admin utilities do not restyle these pages |
 | `web/src/components/header.tsx` | The top bar. The title comes from public settings |
 | `api()` in `web/src/lib/api-client.ts` | `credentials: "include"`, `cache: "no-store"`. A failure without an `error` field shows `Request failed.` A server or proxy failure shows `The server is unavailable. Try again.` |
 | `safeNext` | Keeps `next` on this site. See [guards](guards.md) |
