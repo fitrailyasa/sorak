@@ -46,7 +46,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
 | `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes |
-| `/my-tickets` | Upcoming and past tickets for the signed-in buyer. A confirming ticket has no second pay button. `/wallet` opens this page |
+| `/my-tickets` | Upcoming and past tickets for the signed-in buyer. A live ticket shows the same rotating QR as its detail page. A confirming ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR appears only inside the door window and changes every 30 seconds. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
 | `/organizer` | That account's events and create |
