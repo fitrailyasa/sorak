@@ -210,9 +210,10 @@ impl Store {
         let email = clean_email(body.get("email").and_then(Value::as_str).unwrap_or(""))?;
         let phone = clean_phone(body.get("phone").and_then(Value::as_str).unwrap_or(""))?;
         let password = clean_password(body.get("password").and_then(Value::as_str).unwrap_or(""))?;
+        let role = signup_role(body.get("role"))?;
         let hash = otp::hash_password(&password);
         let otp_on = self.with(|conn| {
-            save_person(conn, &name, &email, &phone, &hash, &self.organizers, &self.doors)?;
+            save_person(conn, &name, &email, &phone, &hash, role, &self.organizers, &self.doors)?;
             otp_enabled(conn)
         })?;
         if !otp_on {
@@ -278,10 +279,7 @@ impl Store {
                 }
             }
             if person.phone != phone {
-                let mut roles = roles_for(&phone, &self.organizers, &self.doors);
-                if person.roles.iter().any(|role| role == "admin") {
-                    roles.push("admin".into());
-                }
+                let roles = merge_phone_roles(&person.roles, &phone, &self.organizers, &self.doors);
                 conn.execute("UPDATE people SET phone = ?1, roles = ?2 WHERE id = ?3", params![phone, roles.join(","), person.id]).map_err(db_err)?;
             }
             Ok(phone)
@@ -298,10 +296,7 @@ impl Store {
                 return Err(ApiError::new(StatusCode::BAD_REQUEST, "This phone number does not match the one the code was sent to."));
             }
             with_otp(conn, "phone", &phone, code, |tx| {
-                let mut roles = roles_for(&phone, &self.organizers, &self.doors);
-                if person.roles.iter().any(|role| role == "admin") {
-                    roles.push("admin".into());
-                }
+                let roles = merge_phone_roles(&person.roles, &phone, &self.organizers, &self.doors);
                 tx.execute("UPDATE people SET phone_verified = 1, roles = ?1 WHERE id = ?2", params![roles.join(","), person.id]).map_err(db_err)?;
                 tx.execute("DELETE FROM pending WHERE id = ?1", params![pending_id]).map_err(db_err)?;
                 let person = load_person(tx, &person.id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Account not found."))?;
@@ -324,7 +319,7 @@ impl Store {
         })
     }
 
-    pub fn finish_google(&self, sub: &str, email: &str, name: &str) -> ApiResult<AuthFinish> {
+    pub fn finish_google(&self, sub: &str, email: &str, name: &str, role: &str) -> ApiResult<AuthFinish> {
         let email = clean_email(email)?;
         let sub = sub.trim();
         if sub.is_empty() || sub.len() > 255 {
@@ -350,7 +345,8 @@ impl Store {
             } else {
                 let id = Uuid::new_v4().to_string();
                 let display = if (2..=80).contains(&name.chars().count()) { name.to_string() } else { String::new() };
-                let roles = opening_roles(&tx, "", &self.organizers, &self.doors)?.join(",");
+                let choice = if role == "organizer" { "organizer" } else { "buyer" };
+                let roles = signup_roles(&tx, "", choice, &self.organizers, &self.doors)?.join(",");
                 tx.execute(
                     "INSERT INTO people (id, phone, display_name, identity_verified, step_up, roles, email, email_verified, phone_verified, google_sub) VALUES (?1,NULL,?2,0,0,?3,?4,1,0,?5)",
                     params![id, display, roles, email, sub],
@@ -2740,8 +2736,8 @@ fn account_in_use(conn: &Connection, id: &str) -> ApiResult<bool> {
     Ok(events > 0)
 }
 
-fn save_person(conn: &Connection, name: &str, email: &str, phone: &str, password_hash: &str, organizers: &[String], doors: &[String]) -> ApiResult<()> {
-    let roles = opening_roles(conn, phone, organizers, doors)?;
+fn save_person(conn: &Connection, name: &str, email: &str, phone: &str, password_hash: &str, role: &str, organizers: &[String], doors: &[String]) -> ApiResult<()> {
+    let roles = signup_roles(conn, phone, role, organizers, doors)?;
     if let Some(existing) = load_person_email(conn, email)? {
         if existing.email_verified && existing.phone_verified {
             return Err(ApiError::new(StatusCode::CONFLICT, "This email is already registered. Sign in with email or Google."));
@@ -2765,12 +2761,40 @@ fn save_person(conn: &Connection, name: &str, email: &str, phone: &str, password
     Ok(())
 }
 
-fn opening_roles(conn: &Connection, phone: &str, organizers: &[String], doors: &[String]) -> ApiResult<Vec<String>> {
-    let mut roles = roles_for(phone, organizers, doors);
+fn signup_role(value: Option<&Value>) -> ApiResult<&'static str> {
+    match value.and_then(Value::as_str).unwrap_or("").trim() {
+        "buyer" => Ok("buyer"),
+        "organizer" => Ok("organizer"),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose buyer or organizer.")),
+    }
+}
+
+fn signup_roles(conn: &Connection, phone: &str, role: &str, organizers: &[String], doors: &[String]) -> ApiResult<Vec<String>> {
+    let mut roles = vec![role.to_string()];
+    if role != "organizer" && organizers.iter().any(|item| item == phone) {
+        roles.push("organizer".into());
+    }
+    if doors.iter().any(|item| item == phone) {
+        roles.push("door".into());
+    }
     if admin_count(conn)? == 0 {
         roles.push("admin".into());
     }
     Ok(roles)
+}
+
+fn merge_phone_roles(existing: &[String], phone: &str, organizers: &[String], doors: &[String]) -> Vec<String> {
+    let mut roles = existing.to_vec();
+    if organizers.iter().any(|item| item == phone) && !roles.iter().any(|role| role == "organizer") {
+        roles.push("organizer".into());
+    }
+    if doors.iter().any(|item| item == phone) && !roles.iter().any(|role| role == "door") {
+        roles.push("door".into());
+    }
+    if roles.is_empty() {
+        roles.push("buyer".into());
+    }
+    roles
 }
 
 fn admin_count(conn: &Connection) -> ApiResult<i64> {
@@ -2802,14 +2826,6 @@ fn known_permission(value: &str) -> ApiResult<&str> {
         "admin.users" | "admin.settings" | "admin.roles" | "admin.catalog" | "events.manage" | "door.scan" | "tickets.buy" => Ok(value),
         _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown permission.")),
     }
-}
-
-fn roles_for(phone: &str, organizers: &[String], doors: &[String]) -> Vec<String> {
-    let mut roles = Vec::new();
-    if organizers.iter().any(|item| item == phone) { roles.push("organizer".into()); }
-    if doors.iter().any(|item| item == phone) { roles.push("door".into()); }
-    if roles.is_empty() { roles.push("buyer".into()); }
-    roles
 }
 
 fn deliver(sender: &dyn OtpSender, channel: &str, target: &str, code: &str) -> std::result::Result<(), String> {
@@ -3209,7 +3225,7 @@ mod tests {
     fn otp_code_works_once() {
         let (store, inbox, _guard) = store_at();
         enable_otp(&store);
-        store.register(&json!({ "displayName": "Ayu", "email": "ayu@example.com", "phone": "081234567890", "password": "password" })).unwrap();
+        store.register(&json!({ "displayName": "Ayu", "email": "ayu@example.com", "phone": "081234567890", "password": "password", "role": "buyer" })).unwrap();
         let email_code = inbox.0.lock().unwrap().get("ayu@example.com").unwrap().clone();
         let wrong = if email_code == "000000" { "000001" } else { "000000" };
         assert!(store.verify_email("ayu@example.com", wrong).is_err());
@@ -3230,7 +3246,7 @@ mod tests {
     fn google_signup_only_asks_for_a_phone_code() {
         let (store, inbox, _guard) = store_at();
         enable_otp(&store);
-        let pending = match store.finish_google("google-sub", "gita@example.com", "Gita").unwrap() {
+        let pending = match store.finish_google("google-sub", "gita@example.com", "Gita", "buyer").unwrap() {
             AuthFinish::NeedPhone(_, token) => token,
             AuthFinish::Session(_, _) | AuthFinish::Sent(_) => panic!("Google still needs a phone number"),
         };

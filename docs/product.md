@@ -153,7 +153,7 @@ Priority `Release` is required for the first release. `Next` is specified so the
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| FR-I1 | A buyer creates an account before any purchase. While the one-time-code switch is on, manual registration verifies email and then phone, and Google registration verifies phone only. While the switch is off, registration creates the session without a code. | Release |
+| FR-I1 | A person creates an account before any purchase and chooses buyer or organizer. While the one-time-code switch is on, manual registration verifies email and then phone, and Google registration verifies phone only. While the switch is off, registration creates the session without a code. | Release |
 | FR-I2 | Before the first purchase, the buyer completes one identity check: a face check or an equivalent linked-account check. The first release must ship at least one of these paths and may ship both. | Release |
 | FR-I3 | Purchase caps are counted against the verified person. A second account tied to the same verified identity does not reset the cap. | Release |
 | FR-I4 | Organizers and door staff have separate roles. A door account can scan and cannot change prices, caps, or allotments. | Release |

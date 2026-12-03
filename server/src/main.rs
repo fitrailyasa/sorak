@@ -445,7 +445,7 @@ fn active_google(app: &App) -> google::Config {
     app.store.google_from_db().ok().flatten().unwrap_or_else(|| app.google.clone())
 }
 
-async fn google_start(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> Response {
+async fn google_start(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, request: Request) -> Response {
     if limited(&app, &headers, "google", "", 20, Duration::from_secs(600)).is_err() {
         return redirect("/login?error=google");
     }
@@ -453,10 +453,13 @@ async fn google_start(State(app): State<std::sync::Arc<App>>, headers: HeaderMap
     if !google::enabled(&config) {
         return redirect("/login?error=google");
     }
+    let asked = query_value(request.uri().query().unwrap_or(""), "role");
+    let role = if asked == "organizer" { "organizer" } else { "buyer" };
     let state = uuid::Uuid::new_v4().to_string();
     let url = google::authorize_url(&config, &state);
     let mut response = redirect(&url);
     response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "oauth", &state, 600));
+    response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "signup", role, 600));
     response
 }
 
@@ -481,12 +484,14 @@ async fn google_callback(State(app): State<std::sync::Arc<App>>, headers: Header
         google::profile(&config, &code)
     };
     let Ok(profile) = profile else { return redirect("/login?error=google"); };
-    let Ok(done) = app.store.finish_google(&profile.sub, &profile.email, &profile.name) else { return redirect("/login?error=google"); };
+    let role = session_of(&headers, "signup").unwrap_or_else(|| "buyer".into());
+    let Ok(done) = app.store.finish_google(&profile.sub, &profile.email, &profile.name, &role) else { return redirect("/login?error=google"); };
     match done {
         store::AuthFinish::Session(_, token) => {
             let mut response = redirect("/events");
             response.headers_mut().append(header::SET_COOKIE, set_cookie(&app, &token));
             response.headers_mut().append(header::SET_COOKIE, clear_named("oauth"));
+            response.headers_mut().append(header::SET_COOKIE, clear_named("signup"));
             response.headers_mut().append(header::SET_COOKIE, clear_named("pending"));
             response
         }
@@ -495,6 +500,7 @@ async fn google_callback(State(app): State<std::sync::Arc<App>>, headers: Header
             let mut response = redirect("/verify-phone");
             response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "pending", &pending, 15 * 60));
             response.headers_mut().append(header::SET_COOKIE, clear_named("oauth"));
+            response.headers_mut().append(header::SET_COOKIE, clear_named("signup"));
             response
         }
     }

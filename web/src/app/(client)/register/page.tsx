@@ -10,6 +10,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<"buyer" | "organizer">("buyer");
   const [emailCode, setEmailCode] = useState("");
   const [phoneCode, setPhoneCode] = useState("");
   const [emailSent, setEmailSent] = useState(false);
@@ -35,7 +36,7 @@ export default function RegisterPage() {
     setError("");
     setBusy(true);
     try {
-      const body = await api<{ sent?: boolean }>("/api/auth/register", { method: "POST", body: JSON.stringify({ displayName: name, email, phone, password }) });
+      const body = await api<{ sent?: boolean }>("/api/auth/register", { method: "POST", body: JSON.stringify({ displayName: name, email, phone, password, role }) });
       if (body.sent) setEmailSent(true);
       else window.location.href = "/events";
     } catch (caught) {
@@ -79,7 +80,7 @@ export default function RegisterPage() {
       <p>{otp ? "Registration verifies the email first, then the phone number." : "One-time codes are off. The account is active immediately."}</p>
       {google ? (
         <p>
-          <a href="/api/auth/google">Continue with Google</a>
+          <a href={`/api/auth/google?role=${role}`}>Continue with Google</a>
         </p>
       ) : null}
       <label>
@@ -98,6 +99,14 @@ export default function RegisterPage() {
         Password
         <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="new-password" maxLength={80} />
       </label>
+      <label>
+        Role
+        <select value={role} onChange={(event) => setRole(event.target.value === "organizer" ? "organizer" : "buyer")}>
+          <option value="buyer">Buyer</option>
+          <option value="organizer">Organizer</option>
+        </select>
+      </label>
+      <p>{role === "organizer" ? "An organizer creates events." : "A buyer purchases tickets."}</p>
       {emailSent ? null : (
         <button type="button" onClick={() => void sendEmail()} disabled={busy || !ready}>
           {otp ? "Send email code" : "Register"}

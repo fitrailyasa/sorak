@@ -41,7 +41,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/events` | Name, date, venue, lowest face price, sold-out or sale state |
 | `/events/[eventId]` | Schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
 | `/login` | Email and password. Google only when public settings say it is configured. A one-time code only while that switch is on |
-| `/register` | Name, email, phone, password. Codes only while the switch is on |
+| `/register` | Name, email, phone, password, and buyer or organizer. Codes only while the switch is on |
 | `/verify-phone` | Phone and phone code, for a registration that is still pending |
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
