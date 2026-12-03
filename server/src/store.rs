@@ -1294,6 +1294,24 @@ impl Store {
         })
     }
 
+    pub fn open_doors(&self, session: &str, event_id: &str) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        self.with(|conn| {
+            require_door_staff(conn, session)?;
+            let event = published_event(conn, event_id)?;
+            let now = now_ms();
+            if now > parse_time(&event.end)? {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This event has ended."));
+            }
+            if now >= parse_time(&event.door_time)? {
+                return Ok(json!({ "doorTime": event.door_time, "opened": false }));
+            }
+            let stamp = now_stamp();
+            conn.execute("UPDATE events SET door_time = ?1 WHERE id = ?2", params![stamp, event.id]).map_err(db_err)?;
+            Ok(json!({ "doorTime": stamp, "opened": true }))
+        })
+    }
+
     pub fn scan(&self, session: &str, event_id: &str, body: &Value) -> ApiResult<Value> {
         let chain = self.ledger.clone();
         self.scan_with(session, event_id, body, chain.as_deref())
@@ -2259,6 +2277,15 @@ fn require_organizer(conn: &Connection, session: &str) -> ApiResult<Person> {
 
 fn require_door(conn: &Connection, session: &str) -> ApiResult<Person> {
     require_permission(conn, session, "door.scan")
+}
+
+fn require_door_staff(conn: &Connection, session: &str) -> ApiResult<Person> {
+    let person = person_by_session(conn, session)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
+    ensure_site(conn)?;
+    if allows(conn, &person.roles, "door.scan")? || allows(conn, &person.roles, "admin.catalog")? {
+        return Ok(person);
+    }
+    Err(ApiError::new(StatusCode::FORBIDDEN, "You do not have permission."))
 }
 
 fn require_permission(conn: &Connection, session: &str, permission: &str) -> ApiResult<Person> {

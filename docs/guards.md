@@ -160,6 +160,6 @@ The two shells do not share a component set, so a client page cannot inherit an 
 | Lists | The server already filtered | One page. Filters are text, not icons |
 | Forms | The browser disables submit outside the same ranges the API checks. The API `error` string is still the result that counts | The same. Modals for users, roles, events, and categories. Settings stays on the page |
 
-A portaled admin dialog follows the theme only because `dark` is on `documentElement` while the admin layout is mounted. Keyboard use and contrast for the public site are required. The door result is one decision, then the name and class, readable at arm's length. The door has no typed code. The QR changes every 30 seconds.
+A portaled admin dialog follows the theme only because `dark` is on `documentElement` while the admin layout is mounted. Keyboard use and contrast for the public site are required. The door result is one decision, then the name and class, readable at arm's length. Staff can paste the current QR payload. A bare number is not a code. The QR changes every 30 seconds.
 
 The client must not label a person "scalper". A risk outcome is a check or a lower quantity, told in plain language.

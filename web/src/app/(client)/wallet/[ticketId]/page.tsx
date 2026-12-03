@@ -116,6 +116,7 @@ export default function TicketPage() {
       {ticket.codeState === "live" && code ? (
         <div className="stack">
           <QrBlock value={code.payload} />
+          <p>{code.payload}</p>
           <p>This code changes every 30 seconds. A shared picture stops working at {when(code.expiresAt)}.</p>
         </div>
       ) : null}

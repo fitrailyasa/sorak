@@ -101,6 +101,21 @@ export default function EventsPage() {
     }
   }
 
+  async function openDoors() {
+    if (!form) return;
+    setBusy(true);
+    setError("");
+    try {
+      const body = await api<{ doorTime: string }>(`/api/door/events/${form.id}/open`, { method: "POST" });
+      setForm({ ...form, doorTime: body.doorTime });
+      setReload((value) => value + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const draftEvent = form?.status === "draft";
 
@@ -169,7 +184,7 @@ export default function EventsPage() {
         <DialogContent className={dialogClass}>
           <DialogHeader>
             <DialogTitle>Edit event</DialogTitle>
-            <DialogDescription>{draftEvent ? "This draft can still change its times." : "Times stay fixed after publish. This does not mint tickets."}</DialogDescription>
+            <DialogDescription>{draftEvent ? "This draft can still change its times." : "Scheduled times stay fixed after publish. Open doors now only moves the door time to this moment."}</DialogDescription>
           </DialogHeader>
           {form ? (
             <div className="grid gap-3">
@@ -184,6 +199,11 @@ export default function EventsPage() {
                 </Label>
               ))}
             </div>
+          ) : null}
+          {form && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
+            <button type="button" disabled={busy} onClick={() => void openDoors()}>
+              Open doors now
+            </button>
           ) : null}
           {error && editing ? <Notice>{error}</Notice> : null}
           <DialogFooter>

@@ -270,7 +270,7 @@ A hold is refused when that account has not passed a required step-up, so the st
 | POST | `/api/tickets/[ticketId]/listing` | `{ "price" }` | A price above the cap is refused here too |
 | DELETE | `/api/tickets/[ticketId]/listing` | - | Cancel a listing that checkout does not already hold |
 
-The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. A typed number is not accepted.
+The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. A bare number is not accepted. The ticket page also shows that payload so staff can paste it. Door staff or an admin can open the doors immediately with `POST /api/door/events/[eventId]/open`.
 
 A listing priced above the class cap that is in force is not shown and cannot be bought. A cap that has already been lowered is the one that applies.
 
@@ -294,7 +294,8 @@ Publish is refused when quantity is below 1, price is below 1, the resale cap is
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
 | GET | `/api/door/events` | - | Published events |
-| POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, `wrong_event`, or `not_valid` |
+| POST | `/api/door/events/[eventId]/open` | - | Sets the door time to now when the event has not ended. Door staff or an admin with the catalog may call it |
+| POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, `wrong_event`, or `not_valid`. The code is the current QR payload. A bare number is not valid |
 
 `admit` returns the name and class, then marks the ticket `redeemed`. A second scan of a code that is still showing returns `already_used`. Outside the door window the result is `not_valid`.
 

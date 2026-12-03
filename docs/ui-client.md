@@ -54,7 +54,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/organizer/events/[eventId]/edit` | Draft, or after publish only description, artwork, turning resale off, and a tighter cap |
 | `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
 | `/door` | Pick an event |
-| `/door/[eventId]` | Camera only, and a full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. The camera reads the ticket QR on this device and sends only the decoded text |
+| `/door/[eventId]` | Camera, plus a field for the current code. Result is full width: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. Before the scheduled door time, staff can open the doors now. A bare number is not a code |
 
 Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah through Midtrans or Paymenku. The chain records the ticket after that payment. The mint is not placed in a browser wallet.
 

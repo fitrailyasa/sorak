@@ -132,6 +132,7 @@ async fn main() {
         .route("/api/organizer/events/{eventId}/publish", post(publish))
         .route("/api/organizer/events/{eventId}/overview", get(overview))
         .route("/api/door/events", get(door_events))
+        .route("/api/door/events/{eventId}/open", post(open_doors))
         .route("/api/door/events/{eventId}/scans", post(scan))
         .route("/api/sim/reset", post(reset_sim))
         .route("/rpc", post(rpc::rpc).options(rpc::rpc_options))
@@ -748,6 +749,11 @@ async fn reset_sim(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -
     }
     limited(&app, &headers, "reset", "", 5, Duration::from_secs(600))?;
     Ok(Json(app.store.reset()?))
+}
+
+async fn open_doors(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "door-open", "", 30, Duration::from_secs(600))?;
+    Ok(Json(app.store.open_doors(&require_session(&app, &headers)?, &event_id)?))
 }
 
 async fn scan(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
