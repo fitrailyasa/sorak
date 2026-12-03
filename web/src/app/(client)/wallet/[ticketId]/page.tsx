@@ -42,13 +42,16 @@ export default function TicketPage() {
   useEffect(() => {
     if (codeState !== "live") return;
     let stop = false;
+    let timer = 0;
     async function pull() {
+      let wait = 5000;
       try {
         const next = await api<DoorCode>(`/api/wallet/tickets/${params.ticketId}/code`);
-        if (!stop) {
-          setCode(next);
-          setCodeMessage("");
-        }
+        if (stop) return;
+        setCode(next);
+        setCodeMessage("");
+        const ends = Date.parse(next.expiresAt);
+        if (ends > Date.now()) wait = Math.max(1000, ends - Date.now() + 200);
       } catch (caught) {
         if (stop) return;
         if (caught instanceof ApiError && caught.code === "redeemed") {
@@ -61,12 +64,12 @@ export default function TicketPage() {
         setCode(null);
         setCodeMessage(caught instanceof Error ? caught.message : "The code is not available.");
       }
+      if (!stop) timer = window.setTimeout(() => void pull(), wait);
     }
     void pull();
-    const timer = window.setInterval(() => void pull(), 5000);
     return () => {
       stop = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, [codeState, params.ticketId]);
 

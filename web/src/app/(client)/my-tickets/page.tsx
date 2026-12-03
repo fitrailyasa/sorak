@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { QrBlock } from "@/components/qr-block";
-import { ApiError, api, denyRole, recoverAuth } from "@/lib/api-client";
+import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
-import type { DoorCode, TicketView } from "@/lib/types";
+import type { TicketView } from "@/lib/types";
 
 export default function MyTicketsPage() {
   const [upcoming, setUpcoming] = useState<TicketView[]>([]);
@@ -15,17 +15,33 @@ export default function MyTicketsPage() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    api<{ upcoming: TicketView[]; past: TicketView[] }>("/api/wallet/tickets")
-      .then((body) => {
+    let stop = false;
+    let timer = 0;
+    async function pull() {
+      try {
+        const body = await api<{ upcoming: TicketView[]; past: TicketView[] }>("/api/wallet/tickets");
+        if (stop) return;
         setUpcoming(body.upcoming);
         setPast(body.past);
+        setError("");
         setReady(true);
-      })
-      .catch((caught) => {
+        const soon = [...body.upcoming, ...body.past]
+          .map((ticket) => Date.parse(ticket.codeExpiresAt ?? ""))
+          .filter((time) => Number.isFinite(time) && time > Date.now());
+        const wait = soon.length > 0 ? Math.max(300, Math.min(...soon) - Date.now() + 200) : 5000;
+        timer = window.setTimeout(() => void pull(), wait);
+      } catch (caught) {
+        if (stop) return;
         if (recoverAuth(caught, "/my-tickets") || denyRole(caught)) return;
         setError(caught instanceof Error ? caught.message : "Failed.");
         setReady(true);
-      });
+      }
+    }
+    void pull();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   return (
@@ -64,44 +80,13 @@ function TicketLink({ ticket }: { ticket: TicketView }) {
         <p>{ticket.confirming ? "Payment received. Ownership is still being recorded." : ticket.state === "listed" ? `Listed ${idr(ticket.listingPrice ?? 0)}` : ticket.state === "redeemed" ? "Already used" : "Yours"}</p>
       </Link>
       {ticket.codeState === "early" ? <p>The code appears {when(ticket.doorTime)}.</p> : null}
-      {ticket.codeState === "live" ? <TicketQr ticketId={ticket.id} /> : null}
+      {ticket.codePayload ? (
+        <div className="stack">
+          <QrBlock value={ticket.codePayload} />
+          <p>{ticket.codePayload}</p>
+          <p>This code changes every 30 seconds. A shared picture stops working at {when(ticket.codeExpiresAt ?? "")}.</p>
+        </div>
+      ) : null}
     </article>
-  );
-}
-
-function TicketQr({ ticketId }: { ticketId: string }) {
-  const [code, setCode] = useState<DoorCode | null>(null);
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    let stop = false;
-    async function pull() {
-      try {
-        const next = await api<DoorCode>(`/api/wallet/tickets/${ticketId}/code`);
-        if (!stop) {
-          setCode(next);
-          setMessage("");
-        }
-      } catch (caught) {
-        if (stop) return;
-        setCode(null);
-        setMessage(caught instanceof ApiError ? caught.message : "The code is not available.");
-      }
-    }
-    void pull();
-    const timer = window.setInterval(() => void pull(), 5000);
-    return () => {
-      stop = true;
-      window.clearInterval(timer);
-    };
-  }, [ticketId]);
-
-  if (!code) return message ? <p>{message}</p> : null;
-  return (
-    <div className="stack">
-      <QrBlock value={code.payload} />
-      <p>{code.payload}</p>
-      <p>This code changes every 30 seconds. A shared picture stops working at {when(code.expiresAt)}.</p>
-    </div>
   );
 }

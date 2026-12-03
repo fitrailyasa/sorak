@@ -177,6 +177,7 @@ fn midtrans_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, o
         &format!("{host}/snap/v1/transactions"),
         Some(&payload),
         &[("authorization", &format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"])))))],
+        Duration::from_secs(20),
     )?;
     let token = response.get("token").and_then(Value::as_str).unwrap_or("").to_string();
     if token.is_empty() {
@@ -198,6 +199,7 @@ fn midtrans_status(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<boo
         &format!("{host}/v2/{hold_id}/status"),
         None,
         &[("authorization", &format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"])))))],
+        Duration::from_secs(5),
     )?;
     if response.as_object().map(|item| item.is_empty()).unwrap_or(true) {
         return Ok(false);
@@ -232,6 +234,7 @@ fn paymenku_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, o
         &format!("{base}/transaction/create"),
         Some(&payload),
         &[("authorization", &format!("Bearer {}", text(payment, &["paymenku", "token"]))), ("user-agent", "Paymenku-App/1.0")],
+        Duration::from_secs(20),
     )?;
     if business_failure(&response) {
         return Err(ApiError::new(StatusCode::BAD_GATEWAY, provider_message(&response)));
@@ -267,12 +270,13 @@ fn paymenku_check(payment: &Value, hold_id: &str, trx_id: &str) -> ApiResult<Val
         &format!("{base}/check-status/{}", urlencoding(id)),
         None,
         &[("authorization", &format!("Bearer {}", text(payment, &["paymenku", "token"]))), ("user-agent", "Paymenku-App/1.0")],
+        Duration::from_secs(5),
     )
 }
 
-fn http_json(method: &str, url: &str, payload: Option<&Value>, headers: &[(&str, &str)]) -> ApiResult<Value> {
+fn http_json(method: &str, url: &str, payload: Option<&Value>, headers: &[(&str, &str)], timeout: Duration) -> ApiResult<Value> {
     let send = || {
-        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|error| error.to_string())?;
+        let client = reqwest::blocking::Client::builder().timeout(timeout).build().map_err(|error| error.to_string())?;
         let mut request = match method {
             "POST" => client.post(url).json(payload.unwrap_or(&json!({}))),
             _ => client.get(url),

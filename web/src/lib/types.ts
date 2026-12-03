@@ -226,6 +226,8 @@ export type TicketView = {
   mintAddress: string;
   holdId: string | null;
   codeState: "early" | "hidden" | "live" | "redeemed" | "past";
+  codePayload?: string | null;
+  codeExpiresAt?: string | null;
 };
 
 export type TicketDetail = TicketView & {

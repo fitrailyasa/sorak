@@ -70,6 +70,7 @@ enum Call {
     SubmitPayment(Vec<u8>, Pubkey, u64, std::sync::mpsc::Sender<Result<(), String>>),
 }
 
+#[derive(Clone)]
 pub struct Ledger {
     calls: std::sync::mpsc::Sender<Call>,
     payer: Pubkey,
