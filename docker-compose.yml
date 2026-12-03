@@ -1,0 +1,78 @@
+services:
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_DATABASE: sorak
+      MYSQL_ROOT_PASSWORD: sorak
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-psorak", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      DATA_DIR: /data
+      SESSION_COOKIE: ${SESSION_COOKIE:-session}
+      SIM_ALLOW_RESET: ${SIM_ALLOW_RESET:-false}
+      CHAIN_MODE: memory
+      DATABASE_URL: mysql://root:sorak@mysql:3306/sorak
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - api-data:/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      SESSION_COOKIE: ${SESSION_COOKIE:-session}
+      SIM_ALLOW_RESET: ${SIM_ALLOW_RESET:-false}
+      API_URL: http://api:8080
+      DATA_DIR: /data
+    volumes:
+      - sim-data:/data
+    depends_on:
+      - mysql
+      - api
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/events').then((res) => process.exit(res.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  sim-data:
+  api-data:
+  mysql-data:
+  redis-data:

@@ -37,8 +37,8 @@ Services and the order they wait:
 
 1. `mysql`, database `sorak`, volume `mysql-data`.
 2. `redis`, no host port, volume `redis-data`.
-3. `api`, depends on `mysql` and `redis`, volume `api-data` mounted at `/data`.
-4. `web`, depends on `mysql` and `api`, publishes `${PORT:-3000}:3000`.
+3. `api`, starts after MySQL answers a ping and Redis has started, volume `api-data` mounted at `/data`.
+4. `web`, depends on `mysql` and `api`, publishes `${PORT:-3000}:3000`. That host port must be free. Set `PORT` when 3000 is already taken.
 
 The API runs as the system user `sorak` (uid 1001). The site runs as `nextjs` (uid 1001). Both images drop root after the build.
 
