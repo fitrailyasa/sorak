@@ -1,0 +1,57 @@
+import type { SalePhase } from "@/lib/types";
+
+export function idr(amount: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function when(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(iso));
+}
+
+export function maxResale(facePrice: number, capPercent: number): number {
+  return Math.floor((facePrice * capPercent) / 100);
+}
+
+export function salePhase(now: number, saleOpen: string, saleClose: string, remaining: number): SalePhase {
+  if (now < new Date(saleOpen).getTime()) return "upcoming";
+  if (now > new Date(saleClose).getTime()) return "closed";
+  if (remaining <= 0) return "soldout";
+  return "open";
+}
+
+export function phaseLabel(phase: SalePhase): string {
+  if (phase === "upcoming") return "Sale has not opened";
+  if (phase === "closed") return "Sale closed";
+  if (phase === "soldout") return "Sold out";
+  return "On sale";
+}
+
+export function fromLocalInput(value: string): string {
+  return new Date(value).toISOString();
+}
+
+const SLICE_MS = 30_000;
+
+export function timeSlice(now = Date.now()): number {
+  return Math.floor(now / SLICE_MS);
+}
+
+export function fallbackCode(ticketNumber: string, slice: number): string {
+  let hash = 0;
+  const source = `${ticketNumber}:${slice}`;
+  for (let index = 0; index < source.length; index += 1) {
+    hash = (hash * 33 + source.charCodeAt(index)) >>> 0;
+  }
+  return String(hash % 1_000_000).padStart(6, "0");
+}
+
+export function doorPayload(ticketNumber: string, slice: number): string {
+  return `SRK.${ticketNumber}.${slice}`;
+}
