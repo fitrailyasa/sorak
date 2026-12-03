@@ -79,9 +79,10 @@ One row, `id = site`.
 | `google_json` | `clientId`, `clientSecret`, `redirectUri` |
 | `twilio_json` | `accountSid`, `authToken`, `from` |
 | `otp_enabled` | `0` or `1`. Default `0` |
+| `payment_json` | `active` is `midtrans` or `paymenku`. Midtrans keeps `serverKey`, `clientKey`, `isProduction`, `isSanitized`, and `is3ds`. Paymenku keeps `baseUrl`, `token`, `webhookSecret`, and `paymentChannel`. Only `active` is used at checkout |
 | `updated_at` | When the row was last saved |
 
-The public read returns title, description, `otpEnabled`, and `googleEnabled`. The two JSON secrets stay on the admin read.
+The public read returns title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, and `paymentReady`. Gateway secrets stay on the admin read. `paymentReady` is true only when the active gateway has the keys it needs.
 
 ## What is not a table
 

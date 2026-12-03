@@ -401,7 +401,9 @@ impl Store {
                 "title": site.title,
                 "description": site.description,
                 "otpEnabled": site.otp_enabled,
-                "googleEnabled": !site.google["clientId"].as_str().unwrap_or("").trim().is_empty() && !site.google["clientSecret"].as_str().unwrap_or("").trim().is_empty()
+                "googleEnabled": !site.google["clientId"].as_str().unwrap_or("").trim().is_empty() && !site.google["clientSecret"].as_str().unwrap_or("").trim().is_empty(),
+                "paymentProvider": crate::payments::active(&site.payment),
+                "paymentReady": crate::payments::ready(&site.payment)
             }))
         })
     }
@@ -434,6 +436,7 @@ impl Store {
         let otp_on = body.get("otpEnabled").and_then(Value::as_bool).unwrap_or(false);
         let google = object_text(body.get("google"), &["clientId", "clientSecret", "redirectUri"])?;
         let twilio = object_text(body.get("twilio"), &["accountSid", "authToken", "from"])?;
+        let payment = crate::payments::normalize(body.get("payment"))?;
         let redirect = google.get("redirectUri").and_then(Value::as_str).unwrap_or("");
         if !redirect.is_empty() && (!redirect.starts_with("https://") && !redirect.starts_with("http://") || redirect.contains(' ')) {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "Redirect URL is not valid."));
@@ -442,8 +445,8 @@ impl Store {
             require_permission(conn, session, "admin.settings")?;
             ensure_site(conn)?;
             conn.execute(
-                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, updated_at = ?6 WHERE id = 'site'",
-                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), now_stamp()],
+                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, updated_at = ?7 WHERE id = 'site'",
+                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), payment.to_string(), now_stamp()],
             ).map_err(db_err)?;
             let site = ensure_site(conn)?;
             Ok(settings_view(&site))
@@ -889,6 +892,57 @@ impl Store {
             tx.commit().map_err(db_err)?;
             Ok(json!({ "hold": view }))
         })
+    }
+
+    pub fn start_gateway(&self, session: &str, hold_id: &str, body: &Value) -> ApiResult<Value> {
+        valid_id(hold_id)?;
+        let origin = site_origin(body.get("origin").and_then(Value::as_str).unwrap_or(""))?;
+        self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let hold = own_hold(conn, &person.id, hold_id)?;
+            if hold.status != "open" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
+            }
+            let site = ensure_site(conn)?;
+            let buyer = crate::payments::Buyer { name: person.display_name.clone(), email: person.email.clone(), phone: person.phone.clone() };
+            crate::payments::start(&site.payment, &hold.id, hold.amount, &buyer, &origin)
+        })
+    }
+
+    pub fn confirm_gateway(&self, session: &str, hold_id: &str) -> ApiResult<Value> {
+        valid_id(hold_id)?;
+        let chain = self.ledger.clone();
+        self.with(|conn| {
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let person = require_buyer(&tx, session)?;
+            let mut hold = own_hold(&tx, &person.id, hold_id)?;
+            if hold.status == "paid" {
+                return Ok(json!({ "hold": hold_view(&tx, &hold)?, "paid": true }));
+            }
+            if hold.status != "open" && hold.status != "confirming" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
+            }
+            let site = ensure_site(&tx)?;
+            if !crate::payments::confirmed(&site.payment, &hold.id, hold.amount)? {
+                return Ok(json!({ "hold": hold_view(&tx, &hold)?, "paid": false }));
+            }
+            record_payment(&tx, &hold, "paid")?;
+            settle_hold(&tx, &hold, chain.as_deref())?;
+            hold.status = "paid".into();
+            let view = hold_view(&tx, &hold)?;
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "hold": view, "paid": true }))
+        })
+    }
+
+    pub fn midtrans_notice(&self, raw: &[u8]) -> ApiResult<()> {
+        let chain = self.ledger.clone();
+        self.with(|conn| apply_gateway_notice(conn, chain.as_deref(), raw, true, "", ""))
+    }
+
+    pub fn paymenku_notice(&self, raw: &[u8], timestamp: &str, signature: &str) -> ApiResult<()> {
+        let chain = self.ledger.clone();
+        self.with(|conn| apply_gateway_notice(conn, chain.as_deref(), raw, false, timestamp, signature))
     }
 
     pub fn retry(&self, session: &str, hold_id: &str) -> ApiResult<Value> {
@@ -2218,26 +2272,28 @@ struct Site {
     description: String,
     google: Value,
     twilio: Value,
+    payment: Value,
     otp_enabled: bool,
 }
 
 fn ensure_site(conn: &Connection) -> ApiResult<Site> {
-    let found: Option<(String, String, String, String, i64)> = conn.query_row(
-        "SELECT title, description, google_json, twilio_json, otp_enabled FROM settings WHERE id = 'site'",
+    let found: Option<(String, String, String, String, i64, Option<String>)> = conn.query_row(
+        "SELECT title, description, google_json, twilio_json, otp_enabled, payment_json FROM settings WHERE id = 'site'",
         params![],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
     ).optional().map_err(db_err)?;
-    let Some((title, description, google_json, twilio_json, otp_flag)) = found else {
+    let Some((title, description, google_json, twilio_json, otp_flag, payment_json)) = found else {
         let title = "sorak".to_string();
         let description = "Tickets for the audience, not for scalpers.".to_string();
         let google = json!({"clientId": "", "clientSecret": "", "redirectUri": "http://localhost:3000/api/auth/google/callback"});
         let twilio = json!({"accountSid": "", "authToken": "", "from": ""});
+        let payment = crate::payments::default_payment();
         conn.execute(
-            "INSERT INTO settings (id, title, description, google_json, twilio_json, otp_enabled, updated_at) VALUES ('site', ?1, ?2, ?3, ?4, 0, ?5)",
-            params![title, description, google.to_string(), twilio.to_string(), now_stamp()],
+            "INSERT INTO settings (id, title, description, google_json, twilio_json, otp_enabled, payment_json, updated_at) VALUES ('site', ?1, ?2, ?3, ?4, 0, ?5, ?6)",
+            params![title, description, google.to_string(), twilio.to_string(), payment.to_string(), now_stamp()],
         ).map_err(db_err)?;
         seed_permissions(conn)?;
-        return Ok(Site { title, description, google, twilio, otp_enabled: false });
+        return Ok(Site { title, description, google, twilio, payment, otp_enabled: false });
     };
     seed_permissions(conn)?;
     Ok(Site {
@@ -2245,6 +2301,7 @@ fn ensure_site(conn: &Connection) -> ApiResult<Site> {
         description,
         google: serde_json::from_str(&google_json).unwrap_or_else(|_| json!({})),
         twilio: serde_json::from_str(&twilio_json).unwrap_or_else(|_| json!({})),
+        payment: crate::payments::coerce(payment_json.as_deref().unwrap_or("")),
         otp_enabled: otp_flag == 1,
     })
 }
@@ -2259,7 +2316,8 @@ fn settings_view(site: &Site) -> Value {
         "description": site.description,
         "otpEnabled": site.otp_enabled,
         "google": site.google,
-        "twilio": site.twilio
+        "twilio": site.twilio,
+        "payment": site.payment
     })
 }
 
@@ -2893,6 +2951,53 @@ fn read_ticket(row: &Row) -> db::Result<TicketRow> {
         token_account: row.get(10)?, listing_price: row.get(11)?, hold_id: row.get(12)?, settled_hold: row.get(13)?,
         hold_origin: row.get::<i64>(14)? as u8, primary_done: row.get::<i64>(15)? == 1,
     })
+}
+
+fn site_origin(value: &str) -> ApiResult<String> {
+    let text = value.trim().trim_end_matches('/');
+    let scheme = if let Some(rest) = text.strip_prefix("https://") {
+        rest
+    } else if let Some(rest) = text.strip_prefix("http://") {
+        rest
+    } else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The return address is not valid."));
+    };
+    if text.len() > 200 || text.contains(' ') || scheme.is_empty() || scheme.contains('/') || scheme.contains('?') || scheme.contains('#') {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The return address is not valid."));
+    }
+    Ok(text.to_string())
+}
+
+fn apply_gateway_notice(conn: &Connection, chain: Option<&sorak::svm::Ledger>, raw: &[u8], midtrans: bool, timestamp: &str, signature: &str) -> ApiResult<()> {
+    let site = ensure_site(conn)?;
+    let notice = if midtrans {
+        crate::payments::midtrans_notice(&site.payment, raw)?
+    } else {
+        crate::payments::paymenku_notice(&site.payment, raw, timestamp, signature)?
+    };
+    valid_id(&notice.hold_id)?;
+    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds WHERE id = ?1", params![notice.hold_id], read_hold).optional().map_err(db_err)?;
+    let Some(hold) = hold else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Checkout not found."));
+    };
+    if hold.status == "paid" || (hold.status != "open" && hold.status != "confirming") {
+        return Ok(());
+    }
+    let paid = if midtrans {
+        notice.paid && notice.amount == hold.amount
+    } else if notice.paid {
+        crate::payments::paymenku_settled(&site.payment, &hold.id, hold.amount)?
+    } else {
+        false
+    };
+    if !paid {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    record_payment(&tx, &hold, "paid")?;
+    settle_hold(&tx, &hold, chain)?;
+    tx.commit().map_err(db_err)?;
+    Ok(())
 }
 
 fn own_hold(conn: &Connection, person_id: &str, hold_id: &str) -> ApiResult<HoldRow> {

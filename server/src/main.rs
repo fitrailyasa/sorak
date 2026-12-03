@@ -4,6 +4,7 @@ mod error;
 mod google;
 mod limit;
 mod otp;
+mod payments;
 mod rpc;
 mod seed;
 mod store;
@@ -120,6 +121,10 @@ async fn main() {
         .route("/api/checkout/holds/{holdId}", get(get_hold).delete(cancel_hold))
         .route("/api/checkout/holds/{holdId}/pay", post(pay))
         .route("/api/checkout/holds/{holdId}/payment", post(prepare_payment))
+        .route("/api/checkout/holds/{holdId}/gateway", post(start_gateway))
+        .route("/api/checkout/holds/{holdId}/confirm", post(confirm_gateway))
+        .route("/api/payments/midtrans", post(midtrans_notice))
+        .route("/api/payments/paymenku", post(paymenku_notice))
         .route("/api/checkout/holds/{holdId}/retry", post(retry_hold))
         .route("/api/wallet/tickets", get(wallet))
         .route("/api/wallet/tickets/{ticketId}", get(ticket))
@@ -625,6 +630,38 @@ async fn prepare_payment(State(app): State<std::sync::Arc<App>>, headers: Header
 async fn pay(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
     limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
     Ok(Json(app.store.pay(&require_session(&app, &headers)?, &hold_id, &body)?))
+}
+
+async fn start_gateway(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    Ok(Json(app.store.start_gateway(&require_session(&app, &headers)?, &hold_id, &body)?))
+}
+
+async fn confirm_gateway(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    Ok(Json(app.store.confirm_gateway(&require_session(&app, &headers)?, &hold_id)?))
+}
+
+async fn midtrans_notice(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if limited(&app, &headers, "gateway", "", 60, Duration::from_secs(60)).is_err() {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    match app.store.midtrans_notice(&body) {
+        Ok(()) => StatusCode::OK.into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn paymenku_notice(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if limited(&app, &headers, "gateway", "", 60, Duration::from_secs(60)).is_err() {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let timestamp = headers.get("x-paymenku-timestamp").and_then(|value| value.to_str().ok()).unwrap_or("");
+    let signature = headers.get("x-paymenku-signature").and_then(|value| value.to_str().ok()).unwrap_or("");
+    match app.store.paymenku_notice(&body, timestamp, signature) {
+        Ok(()) => StatusCode::OK.into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 async fn retry_hold(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>) -> ApiResult<Json<Value>> {

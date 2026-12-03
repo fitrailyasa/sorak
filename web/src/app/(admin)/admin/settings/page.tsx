@@ -8,10 +8,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api-client";
 import { redirectOk, textLen } from "@/lib/checks";
+
+type Gateway = {
+  active: "midtrans" | "paymenku";
+  midtrans: { serverKey: string; clientKey: string; isProduction: boolean; isSanitized: boolean; is3ds: boolean };
+  paymenku: { baseUrl: string; token: string; webhookSecret: string; paymentChannel: string };
+};
 
 type Settings = {
   title: string;
@@ -19,6 +26,15 @@ type Settings = {
   otpEnabled: boolean;
   google: { clientId: string; clientSecret: string; redirectUri: string };
   twilio: { accountSid: string; authToken: string; from: string };
+  payment: Gateway;
+};
+
+const channels = ["qris", "dana", "ovo", "gopay", "shopeepay", "linkaja", "bca_va", "bni_va", "bri_va", "mandiri_va", "permata_va", "cimb_va", "danamon_va", "maybank_va", "bsi_va", "muamalat_va", "alfamart", "indomaret"];
+
+const emptyPayment: Gateway = {
+  active: "midtrans",
+  midtrans: { serverKey: "", clientKey: "", isProduction: false, isSanitized: true, is3ds: true },
+  paymenku: { baseUrl: "https://paymenku.com/api/v1", token: "", webhookSecret: "", paymentChannel: "qris" },
 };
 
 const empty: Settings = {
@@ -27,17 +43,31 @@ const empty: Settings = {
   otpEnabled: false,
   google: { clientId: "", clientSecret: "", redirectUri: "" },
   twilio: { accountSid: "", authToken: "", from: "" },
+  payment: emptyPayment,
 };
 
 export default function SettingsPage() {
   const [form, setForm] = useState<Settings>(empty);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const settingsReady = textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.google.redirectUri) && [form.google.clientId, form.google.clientSecret, form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300);
+  const paymentSecrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
+  const settingsReady = textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.google.redirectUri) && redirectOk(form.payment.paymenku.baseUrl) && [form.google.clientId, form.google.clientSecret, form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300) && paymentSecrets.every((item) => item.trim().length <= 500);
 
   useEffect(() => {
     api<Settings>("/api/admin/settings")
-      .then(setForm)
+      .then((body) => setForm({
+        ...empty,
+        ...body,
+        google: { ...empty.google, ...body.google },
+        twilio: { ...empty.twilio, ...body.twilio },
+        payment: {
+          ...emptyPayment,
+          ...body.payment,
+          active: body.payment?.active === "paymenku" ? "paymenku" : "midtrans",
+          midtrans: { ...emptyPayment.midtrans, ...body.payment?.midtrans },
+          paymenku: { ...emptyPayment.paymenku, ...body.payment?.paymenku },
+        },
+      }))
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
   }, []);
 
@@ -92,6 +122,86 @@ export default function SettingsPage() {
             <Input value={form.google.redirectUri} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, redirectUri: event.target.value } })} />
           </Label>
         </div>
+        <Separator />
+        <h2 className="text-lg font-medium">Payment</h2>
+        <p className="text-sm text-muted-foreground">Only the selected gateway is used at checkout. The other set of keys stays saved and unused. Phantom is used until the active gateway has its keys.</p>
+        <Label className="grid gap-2 md:max-w-sm">
+          Gateway used for checkout
+          <Select value={form.payment.active} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, active: value === "paymenku" ? "paymenku" : "midtrans" } })}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="midtrans">Midtrans</SelectItem>
+              <SelectItem value="paymenku">Paymenku</SelectItem>
+            </SelectContent>
+          </Select>
+        </Label>
+        <h3 className="font-medium">Midtrans</h3>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Label className="grid gap-2">
+            Server key
+            <Input value={form.payment.midtrans.serverKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, serverKey: event.target.value } } })} />
+          </Label>
+          <Label className="grid gap-2">
+            Client key
+            <Input value={form.payment.midtrans.clientKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, clientKey: event.target.value } } })} />
+          </Label>
+          <Label className="grid gap-2">
+            Environment
+            <Select value={form.payment.midtrans.isProduction ? "production" : "sandbox"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, isProduction: value === "production" } } })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="sandbox">Sandbox</SelectItem>
+                <SelectItem value="production">Production</SelectItem>
+              </SelectContent>
+            </Select>
+          </Label>
+          <Label className="grid gap-2">
+            Sanitized
+            <Select value={form.payment.midtrans.isSanitized ? "yes" : "no"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, isSanitized: value !== "no" } } })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="yes">Yes</SelectItem>
+                <SelectItem value="no">No</SelectItem>
+              </SelectContent>
+            </Select>
+          </Label>
+          <Label className="grid gap-2">
+            3DS
+            <Select value={form.payment.midtrans.is3ds ? "yes" : "no"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, is3ds: value !== "no" } } })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="yes">Yes</SelectItem>
+                <SelectItem value="no">No</SelectItem>
+              </SelectContent>
+            </Select>
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">Notification URL: <code>/api/payments/midtrans</code></p>
+        <h3 className="font-medium">Paymenku</h3>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Label className="grid gap-2 md:col-span-2">
+            Base URL
+            <Input value={form.payment.paymenku.baseUrl} maxLength={300} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, baseUrl: event.target.value } } })} />
+          </Label>
+          <Label className="grid gap-2">
+            Secret token
+            <Input value={form.payment.paymenku.token} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, token: event.target.value } } })} />
+          </Label>
+          <Label className="grid gap-2">
+            Webhook secret
+            <Input value={form.payment.paymenku.webhookSecret} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, webhookSecret: event.target.value } } })} />
+          </Label>
+          <Label className="grid gap-2">
+            Payment channel
+            <Select value={channels.includes(form.payment.paymenku.paymentChannel) ? form.payment.paymenku.paymentChannel : "qris"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, paymentChannel: value && channels.includes(value) ? value : "qris" } } })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {channels.map((channel) => <SelectItem key={channel} value={channel}>{channel}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">Webhook URL: <code>/api/payments/paymenku</code>. The signature is HMAC-SHA256 of the timestamp, a dot, and the raw body.</p>
         <Separator />
         <h2 className="text-lg font-medium">Twilio</h2>
         <div className="grid gap-4 md:grid-cols-2">

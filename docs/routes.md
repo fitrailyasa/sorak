@@ -91,8 +91,9 @@ One row, `id = site`.
 | `google_json` | `{"clientId","clientSecret","redirectUri"}` |
 | `twilio_json` | `{"accountSid","authToken","from"}` |
 | `otp_enabled` | `0` or `1`. Default `0` |
+| `payment_json` | `active` is `midtrans` or `paymenku`, plus that gateway's keys. Checkout uses only `active` |
 
-`GET /api/settings/public` returns only the title, the description, `otpEnabled`, and `googleEnabled`. Secrets are not included. `GET` and `PUT /api/admin/settings` require `admin.settings` and return the full Google and Twilio objects.
+`GET /api/settings/public` returns the title, the description, `otpEnabled`, `googleEnabled`, `paymentProvider`, and `paymentReady`. Secrets are not included. `GET` and `PUT /api/admin/settings` require `admin.settings` and return the full Google, Twilio, and payment objects.
 
 ## Pages
 
@@ -111,11 +112,11 @@ The user-site top menu always shows Events. Wallet, Organizer, and Door appear o
 | `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create, edit, and delete open a modal |
 | `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Read only |
 | `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create, edit, and delete open a modal. Impersonate opens the site as that account |
-| `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Twilio. No modal |
+| `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Midtrans, Paymenku, and the one active gateway. Twilio stays on the same form. No modal |
 | `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create, edit, and delete open a modal |
 | `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
-| `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. The local-ledger signature pays the hold and does not move the NFT |
+| `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. The active gateway is Midtrans or Paymenku when its keys are set. Otherwise the local-ledger signature pays the hold. Neither path moves the NFT by itself |
 | `/wallet` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button |
 | `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, code only inside the door window, sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
@@ -163,7 +164,7 @@ The `next` parameter on the login page is accepted only when it is a path on thi
 | DELETE | `/api/auth/session` | - | Logout. Body `{ "loggedOut": true }` |
 | GET | `/api/me` | - | `{ "person", "permissions", "impersonating" }`. `person` is null when signed out. `permissions` is `{ "key", "surface" }[]` for that account. `surface` is `client` or `admin`. `impersonating` is true while `impersonator` still belongs to an account with an admin-surface permission |
 | PATCH | `/api/me` | `{ "displayName", "email", "phone", "password" }` | Updates the signed-in account. An empty password keeps the current hash. Roles do not change |
-| GET | `/api/settings/public` | - | Title, description, `otpEnabled`, `googleEnabled` |
+| GET | `/api/settings/public` | - | Title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady` |
 | POST | `/api/identity` | `{ "displayName", "method": "face" \| "linked-account" }` | `{ "person" }` |
 | POST | `/api/step-up` | `{ "pass": true \| false }` | `{ "passed" }` |
 
@@ -187,7 +188,7 @@ A page past the end returns an empty list and the real `total`. Changing search,
 
 | Method | Path | Body or query | Result |
 | --- | --- | --- | --- |
-| GET | `/api/admin/settings` | - | Title, description, OTP, Google object, Twilio object |
+| GET | `/api/admin/settings` | - | Title, description, OTP, Google object, Twilio object, payment object |
 | PUT | `/api/admin/settings` | the same fields | The `site` row is saved from the settings page. No modal |
 | GET | `/api/admin/users` | `q`, `role`, `page`, `pageSize` | `{ "users", "page", "pageSize", "total" }`. `q` matches name, email, or phone. `role` is empty or a comma-separated list of role keys. An account is kept when it has any listed role. Empty `role` is every account. An unknown key is 400. More than 20 keys is 400. Order is display name, then id |
 | POST | `/api/admin/users` | `{ "displayName", "email", "phone", "password", "roles" }` | Creates the account from the user modal. Password is required and stored as a hash |
@@ -242,6 +243,10 @@ When the caller is signed in, each class includes `ownedByViewer` for the per-pe
 | DELETE | `/api/checkout/holds/[holdId]` | - | Cancel. A primary ticket becomes available again. A listing goes back on sale |
 | POST | `/api/checkout/holds/[holdId]/payment` | `{ "publicKey" }` | Funds the wallet on the local ledger and returns `{ "treasury", "lamports", "blockhash" }` |
 | POST | `/api/checkout/holds/[holdId]/pay` | `{ "publicKey", "transaction" }` or `{ "result": "success" \| "fail" \| "confirming" }` | The wallet transaction moves lamports equal to the rupiah total, then the NFT moves to the buyer. `result` remains for tests |
+| POST | `/api/checkout/holds/[holdId]/gateway` | `{ "origin" }` | Starts the active gateway. Midtrans returns a Snap token. Paymenku returns a redirect URL. `{ "provider": "wallet" }` when that gateway has no keys |
+| POST | `/api/checkout/holds/[holdId]/confirm` | - | Asks the active gateway whether this hold is paid, then records the ticket |
+| POST | `/api/payments/midtrans` | Midtrans notification JSON | Checks the SHA-512 signature and the amount, then records the ticket |
+| POST | `/api/payments/paymenku` | Paymenku JSON, `X-PaymenKu-Timestamp`, `X-PaymenKu-Signature` | Checks the HMAC, then asks Paymenku for the status and the amount |
 | POST | `/api/checkout/holds/[holdId]/retry` | - | Finishes a write that was still confirming |
 
 A primary purchase is refused outside the sale window. A listing can still be bought until the event ends, as long as the ticket is not `redeemed`.

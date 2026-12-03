@@ -1,0 +1,438 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::http::StatusCode;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256, Sha512};
+
+use crate::error::{ApiError, ApiResult};
+
+const CHANNELS: &[&str] = &[
+    "qris", "dana", "ovo", "gopay", "shopeepay", "linkaja", "bca_va", "bni_va", "bri_va", "mandiri_va", "permata_va", "cimb_va", "danamon_va", "maybank_va", "bsi_va", "muamalat_va", "alfamart", "indomaret",
+];
+
+pub fn default_payment() -> Value {
+    json!({
+        "active": "midtrans",
+        "midtrans": { "serverKey": "", "clientKey": "", "isProduction": false, "isSanitized": true, "is3ds": true },
+        "paymenku": { "baseUrl": "https://paymenku.com/api/v1", "token": "", "webhookSecret": "", "paymentChannel": "qris" }
+    })
+}
+
+pub fn normalize(body: Option<&Value>) -> ApiResult<Value> {
+    let active = body.and_then(|item| item.get("active")).and_then(Value::as_str).unwrap_or("").trim();
+    if active != "midtrans" && active != "paymenku" {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose Midtrans or Paymenku."));
+    }
+    let midtrans = body.and_then(|item| item.get("midtrans"));
+    let paymenku = body.and_then(|item| item.get("paymenku"));
+    let server_key = secret(midtrans, "serverKey")?;
+    let client_key = secret(midtrans, "clientKey")?;
+    let base_url = url_field(paymenku, "baseUrl")?;
+    let token = secret(paymenku, "token")?;
+    let webhook_secret = secret(paymenku, "webhookSecret")?;
+    let channel = paymenku.and_then(|item| item.get("paymentChannel")).and_then(Value::as_str).unwrap_or("").trim();
+    let channel = if channel.is_empty() { "qris" } else { channel };
+    if !CHANNELS.contains(&channel) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The payment channel is not valid."));
+    }
+    let base_url = if base_url.is_empty() { "https://paymenku.com/api/v1".to_string() } else { base_url.trim_end_matches('/').to_string() };
+    Ok(json!({
+        "active": active,
+        "midtrans": {
+            "serverKey": server_key,
+            "clientKey": client_key,
+            "isProduction": flag(midtrans, "isProduction", false),
+            "isSanitized": flag(midtrans, "isSanitized", true),
+            "is3ds": flag(midtrans, "is3ds", true)
+        },
+        "paymenku": {
+            "baseUrl": base_url,
+            "token": token,
+            "webhookSecret": webhook_secret,
+            "paymentChannel": channel
+        }
+    }))
+}
+
+pub fn coerce(raw: &str) -> Value {
+    serde_json::from_str(raw).ok().filter(|item: &Value| item.get("active").and_then(Value::as_str).is_some()).unwrap_or_else(default_payment)
+}
+
+pub fn ready(payment: &Value) -> bool {
+    match payment.get("active").and_then(Value::as_str).unwrap_or("midtrans") {
+        "paymenku" => !text(payment, &["paymenku", "baseUrl"]).is_empty() && !text(payment, &["paymenku", "token"]).is_empty() && !text(payment, &["paymenku", "webhookSecret"]).is_empty(),
+        _ => !text(payment, &["midtrans", "serverKey"]).is_empty() && !text(payment, &["midtrans", "clientKey"]).is_empty(),
+    }
+}
+
+pub fn active(payment: &Value) -> String {
+    let name = payment.get("active").and_then(Value::as_str).unwrap_or("midtrans");
+    if name == "paymenku" { "paymenku".into() } else { "midtrans".into() }
+}
+
+pub struct Buyer {
+    pub name: String,
+    pub email: String,
+    pub phone: String,
+}
+
+pub fn start(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, origin: &str) -> ApiResult<Value> {
+    if !ready(payment) {
+        return Ok(json!({ "provider": "wallet" }));
+    }
+    if active(payment) == "paymenku" {
+        paymenku_create(payment, hold_id, amount, buyer, origin)
+    } else {
+        midtrans_create(payment, hold_id, amount, buyer, origin)
+    }
+}
+
+pub fn confirmed(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<bool> {
+    if !ready(payment) {
+        return Ok(false);
+    }
+    if active(payment) == "paymenku" {
+        paymenku_status(payment, hold_id, "", amount)
+    } else {
+        midtrans_status(payment, hold_id, amount)
+    }
+}
+
+pub fn paymenku_settled(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<bool> {
+    if text(payment, &["paymenku", "baseUrl"]).is_empty() || text(payment, &["paymenku", "token"]).is_empty() {
+        return Ok(false);
+    }
+    paymenku_status(payment, hold_id, "", amount)
+}
+
+pub struct Notice {
+    pub hold_id: String,
+    pub paid: bool,
+    pub amount: i64,
+}
+
+pub fn midtrans_notice(payment: &Value, raw: &[u8]) -> ApiResult<Notice> {
+    let body: Value = serde_json::from_slice(raw).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The payment notice is not valid."))?;
+    let order_id = body.get("order_id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let status_code = json_text(body.get("status_code"));
+    let gross = json_text(body.get("gross_amount"));
+    let signature = body.get("signature_key").and_then(Value::as_str).unwrap_or("");
+    let server_key = text(payment, &["midtrans", "serverKey"]);
+    if server_key.is_empty() || order_id.is_empty() || status_code.is_empty() || gross.is_empty() || signature.is_empty() {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The payment notice is not valid."));
+    }
+    let expected = hex(&Sha512::digest(format!("{order_id}{status_code}{gross}{server_key}").as_bytes()));
+    if !same(&expected, signature) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The payment notice is not valid."));
+    }
+    let status = body.get("transaction_status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let fraud = body.get("fraud_status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let paid = (status == "settlement" || status == "capture") && fraud != "deny" && fraud != "challenge";
+    Ok(Notice { hold_id: order_id, paid, amount: money_text(&gross) })
+}
+
+pub fn paymenku_notice(payment: &Value, raw: &[u8], timestamp: &str, signature: &str) -> ApiResult<Notice> {
+    let secret = text(payment, &["paymenku", "webhookSecret"]);
+    if secret.is_empty() || timestamp.is_empty() || signature.is_empty() || !timestamp.chars().all(|item| item.is_ascii_digit()) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The payment notice is not valid."));
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|item| item.as_secs()).unwrap_or(0);
+    let sent: u64 = timestamp.parse().unwrap_or(0);
+    if now.abs_diff(sent) > 300 {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The payment notice is not valid."));
+    }
+    let expected = hex(&hmac_sha256(secret.as_bytes(), format!("{timestamp}.").as_bytes(), raw));
+    if !same(&expected, signature) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The payment notice is not valid."));
+    }
+    let body: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({}));
+    let data = body.get("data").filter(|item| item.is_object()).unwrap_or(&body);
+    let hold_id = data.get("reference_id").and_then(Value::as_str).or_else(|| body.get("reference_id").and_then(Value::as_str)).unwrap_or("").trim().to_string();
+    if hold_id.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The payment notice is not valid."));
+    }
+    let status = data.get("status").and_then(Value::as_str).or_else(|| body.get("status").and_then(Value::as_str)).unwrap_or("").to_ascii_lowercase();
+    Ok(Notice { hold_id, paid: is_paid(&status), amount: 0 })
+}
+
+fn midtrans_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, origin: &str) -> ApiResult<Value> {
+    let production = payment["midtrans"]["isProduction"].as_bool().unwrap_or(false);
+    let host = if production { "https://app.midtrans.com" } else { "https://app.sandbox.midtrans.com" };
+    let mut customer = serde_json::Map::new();
+    customer.insert("first_name".into(), json!(buyer.name));
+    if !buyer.email.is_empty() {
+        customer.insert("email".into(), json!(buyer.email));
+    }
+    if !buyer.phone.is_empty() {
+        customer.insert("phone".into(), json!(buyer.phone));
+    }
+    let payload = json!({
+        "transaction_details": { "order_id": hold_id, "gross_amount": amount },
+        "customer_details": customer,
+        "credit_card": { "secure": payment["midtrans"]["is3ds"].as_bool().unwrap_or(true) },
+        "callbacks": { "finish": format!("{origin}/checkout?hold={hold_id}") }
+    });
+    let response = http_json(
+        "POST",
+        &format!("{host}/snap/v1/transactions"),
+        Some(&payload),
+        &[("authorization", &format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"])))))],
+    )?;
+    let token = response.get("token").and_then(Value::as_str).unwrap_or("").to_string();
+    if token.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, "Could not start payment. Try again."));
+    }
+    Ok(json!({
+        "provider": "midtrans",
+        "snapToken": token,
+        "clientKey": text(payment, &["midtrans", "clientKey"]),
+        "snapJsUrl": format!("{host}/snap/snap.js")
+    }))
+}
+
+fn midtrans_status(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<bool> {
+    let production = payment["midtrans"]["isProduction"].as_bool().unwrap_or(false);
+    let host = if production { "https://api.midtrans.com" } else { "https://api.sandbox.midtrans.com" };
+    let response = http_json(
+        "GET",
+        &format!("{host}/v2/{hold_id}/status"),
+        None,
+        &[("authorization", &format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"])))))],
+    )?;
+    let status = response.get("transaction_status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let fraud = response.get("fraud_status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let remote = money(response.get("gross_amount"));
+    Ok((status == "settlement" || status == "capture") && fraud != "deny" && fraud != "challenge" && remote == amount)
+}
+
+fn paymenku_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, origin: &str) -> ApiResult<Value> {
+    let base = text(payment, &["paymenku", "baseUrl"]);
+    let channel = text(payment, &["paymenku", "paymentChannel"]);
+    let payload = json!({
+        "reference_id": hold_id,
+        "amount": amount,
+        "customer_name": buyer.name,
+        "customer_email": buyer.email,
+        "channel_code": channel,
+        "payment_channel": channel,
+        "callback_url": format!("{origin}/api/payments/paymenku"),
+        "webhook_url": format!("{origin}/api/payments/paymenku"),
+        "return_url": format!("{origin}/checkout?hold={hold_id}"),
+        "redirect_url": format!("{origin}/checkout?hold={hold_id}")
+    });
+    let response = http_json(
+        "POST",
+        &format!("{base}/transaction/create"),
+        Some(&payload),
+        &[("authorization", &format!("Bearer {}", text(payment, &["paymenku", "token"]))), ("user-agent", "Paymenku-App/1.0")],
+    )?;
+    if business_failure(&response) {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, provider_message(&response)));
+    }
+    let redirect = redirect_url(&response);
+    if redirect.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, "Could not start payment. Try again."));
+    }
+    Ok(json!({ "provider": "paymenku", "redirectUrl": redirect }))
+}
+
+fn paymenku_status(payment: &Value, hold_id: &str, trx_id: &str, amount: i64) -> ApiResult<bool> {
+    let body = paymenku_check(payment, hold_id, trx_id)?;
+    let data = body.get("data").filter(|item| item.is_object()).unwrap_or(&body);
+    let status = data.get("status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let remote = ["amount_received", "amount", "gross_amount"].iter().map(|key| money(data.get(*key))).find(|item| *item > 0).unwrap_or(0);
+    Ok(is_paid(&status) && remote == amount && amount > 0)
+}
+
+fn paymenku_check(payment: &Value, hold_id: &str, trx_id: &str) -> ApiResult<Value> {
+    let base = text(payment, &["paymenku", "baseUrl"]);
+    let id = if trx_id.is_empty() { hold_id } else { trx_id };
+    http_json(
+        "GET",
+        &format!("{base}/check-status/{}", urlencoding(id)),
+        None,
+        &[("authorization", &format!("Bearer {}", text(payment, &["paymenku", "token"]))), ("user-agent", "Paymenku-App/1.0")],
+    )
+}
+
+fn http_json(method: &str, url: &str, payload: Option<&Value>, headers: &[(&str, &str)]) -> ApiResult<Value> {
+    let send = || {
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|error| error.to_string())?;
+        let mut request = match method {
+            "POST" => client.post(url).json(payload.unwrap_or(&json!({}))),
+            _ => client.get(url),
+        };
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = request.send().map_err(|error| error.to_string())?;
+        let status = response.status();
+        let text = response.text().unwrap_or_default();
+        if !status.is_success() {
+            eprintln!("payment gateway {method} {url} status {}", status.as_u16());
+            return Err("Could not start payment. Try again.".into());
+        }
+        serde_json::from_str(&text).map_err(|_| "Could not start payment. Try again.".to_string())
+    };
+    let result = if tokio::runtime::Handle::try_current().is_ok() { tokio::task::block_in_place(send) } else { send() };
+    result.map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, error))
+}
+
+fn secret(object: Option<&Value>, key: &str) -> ApiResult<String> {
+    let text = object.and_then(|item| item.get(key)).and_then(Value::as_str).unwrap_or("").trim();
+    if text.chars().count() > 500 || text.chars().any(|item| item.is_control()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Text is too long."));
+    }
+    Ok(text.to_string())
+}
+
+fn url_field(object: Option<&Value>, key: &str) -> ApiResult<String> {
+    let text = secret(object, key)?;
+    if !text.is_empty() && (!text.starts_with("https://") && !text.starts_with("http://") || text.contains(' ')) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The payment URL is not valid."));
+    }
+    Ok(text)
+}
+
+fn flag(object: Option<&Value>, key: &str, default: bool) -> bool {
+    object.and_then(|item| item.get(key)).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn text(value: &Value, path: &[&str]) -> String {
+    let mut current = value;
+    for key in path {
+        current = match current.get(*key) {
+            Some(next) => next,
+            None => return String::new(),
+        };
+    }
+    current.as_str().unwrap_or("").trim().to_string()
+}
+
+fn json_text(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn money(value: Option<&Value>) -> i64 {
+    match value {
+        Some(Value::Number(number)) => number.as_i64().or_else(|| number.as_f64().map(|item| item.round() as i64)).unwrap_or(0),
+        Some(Value::String(text)) => money_text(text),
+        _ => 0,
+    }
+}
+
+fn money_text(text: &str) -> i64 {
+    text.trim().parse::<f64>().map(|item| item.round() as i64).unwrap_or(0)
+}
+
+fn is_paid(status: &str) -> bool {
+    matches!(status, "paid" | "success" | "settlement" | "completed")
+}
+
+fn business_failure(body: &Value) -> bool {
+    if body.get("success").and_then(Value::as_bool) == Some(false) {
+        return true;
+    }
+    let status = body.get("status").and_then(Value::as_str).or_else(|| body.get("data").and_then(|item| item.get("status")).and_then(Value::as_str)).unwrap_or("").to_ascii_lowercase();
+    matches!(status.as_str(), "error" | "failed" | "fail")
+}
+
+fn provider_message(body: &Value) -> String {
+    let message = body.get("message").and_then(Value::as_str).or_else(|| body.get("error").and_then(Value::as_str)).unwrap_or("").trim();
+    if message.is_empty() || message.chars().count() > 160 {
+        "Could not start payment. Try again.".into()
+    } else {
+        format!("Paymenku: {message}")
+    }
+}
+
+fn redirect_url(body: &Value) -> String {
+    for key in ["checkout_url", "payment_url", "redirect_url", "pay_url", "url"] {
+        if let Some(url) = body.get(key).and_then(Value::as_str) {
+            if url.starts_with("https://") || url.starts_with("http://") {
+                return url.to_string();
+            }
+        }
+        if let Some(url) = body.get("data").and_then(|item| item.get(key)).and_then(Value::as_str) {
+            if url.starts_with("https://") || url.starts_with("http://") {
+                return url.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn hmac_sha256(key: &[u8], prefix: &[u8], body: &[u8]) -> Vec<u8> {
+    const BLOCK: usize = 64;
+    let mut key_block = [0u8; BLOCK];
+    if key.len() > BLOCK {
+        let digest = Sha256::digest(key);
+        key_block[..digest.len()].copy_from_slice(&digest);
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha256::new();
+    inner.update(key_block.map(|item| item ^ 0x36));
+    inner.update(prefix);
+    inner.update(body);
+    let mut outer = Sha256::new();
+    outer.update(key_block.map(|item| item ^ 0x5c));
+    outer.update(inner.finalize());
+    outer.finalize().to_vec()
+}
+
+fn same(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (a, b) in left.iter().zip(right) {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn b64(value: &str) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = value.as_bytes();
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 63) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((triple >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(triple & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn urlencoding(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}

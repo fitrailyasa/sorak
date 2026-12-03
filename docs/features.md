@@ -90,6 +90,14 @@ Uses: `POST /api/admin/users/{personId}/impersonate` and `POST /api/admin/impers
 
 Notes: a second impersonation does not nest. If the impersonator cookie is already set, that cookie is the actor. Stop restores the admin session and deletes the temporary one. Logout deletes both sessions and clears both cookies. The client header button is "Back to admin". The admin header button is "Stop impersonating". Both return to `/admin`.
 
+### Gateway checkout
+
+The admin chooses one gateway for checkout: Midtrans Snap or Paymenku. The other gateway's keys stay saved and are not used. A buyer pays the hold in rupiah through that gateway. The ticket is recorded only after the gateway confirms the same amount.
+
+Uses: `payment_json` on the `site` row. `POST /api/checkout/holds/{holdId}/gateway` starts Snap or the Paymenku redirect. `POST .../confirm` and the notification routes `POST /api/payments/midtrans` and `POST /api/payments/paymenku` settle the hold. Midtrans notifications are SHA-512 of the order id, status code, gross amount, and server key. Paymenku notifications are HMAC-SHA256 over the timestamp, a dot, and the raw body, accepted within five minutes. The paid amount has to match the hold.
+
+Notes: until the active gateway has its keys, checkout still uses the local wallet payment below. Switching the gateway does not delete the unused keys.
+
 ### Local wallet payment
 
 Checkout can take a browser signature for the rupiah amount on the in-process ledger. This is an extra way to pay a hold. It is not how the fan holds the ticket.
@@ -102,7 +110,7 @@ Notes: the NFT still moves only through the program, into a program-derived froz
 
 The public title and description come from MySQL, not from the environment. The default title is `sorak`. The default description is `Tickets for the audience, not for scalpers.`
 
-Uses: `GET /api/settings/public` for the title, the description, `otpEnabled`, and `googleEnabled`. Secrets stay on the admin settings response. `POST /api/sim/reset` rebuilds the event catalog when `SIM_ALLOW_RESET` is not `false`.
+Uses: `GET /api/settings/public` for the title, the description, `otpEnabled`, `googleEnabled`, `paymentProvider`, and `paymentReady`. Secrets stay on the admin settings response. `POST /api/sim/reset` rebuilds the event catalog when `SIM_ALLOW_RESET` is not `false`.
 
 Notes: reset does not delete the settings row and does not clear the ledger, so minting the same seats again is skipped. Catalog people who are not the four logins stay so the route-map states can be seen. They are not a way to sign in.
 
