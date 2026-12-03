@@ -1,0 +1,719 @@
+mod chain;
+mod db;
+mod error;
+mod google;
+mod limit;
+mod otp;
+mod rpc;
+mod seed;
+mod store;
+
+use std::env;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::{FromRequest, Path, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::error::{ApiError, ApiResult};
+use crate::limit::{client_ip, Limiter};
+use crate::store::Store;
+
+pub struct App {
+    store: Store,
+    limiter: Limiter,
+    cookie: String,
+    secure: bool,
+    allow_reset: bool,
+    google: google::Config,
+}
+
+#[tokio::main]
+async fn main() {
+    load_env_file();
+    let chain_mode = env::var("CHAIN_MODE").unwrap_or_else(|_| "memory".into());
+    if chain_mode != "memory" {
+        eprintln!("CHAIN_MODE={chain_mode} is not available. Only memory is built, and it runs the ticket program in-process.");
+        std::process::exit(1);
+    }
+    let port = env::var("PORT").ok().and_then(|value| value.parse().ok()).unwrap_or(8080);
+    let host = env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let _data_dir = env::var("DATA_DIR").unwrap_or_else(|_| "data".into());
+    let otp = otp::from_env().unwrap_or_else(|error| {
+        eprintln!("{error}");
+        std::process::exit(1);
+    });
+    let cookie = env::var("SESSION_COOKIE").unwrap_or_else(|_| "session".into());
+    let google = google::from_env().unwrap_or_else(|error| {
+        eprintln!("{error}");
+        std::process::exit(1);
+    });
+    let organizers = Vec::new();
+    let doors = Vec::new();
+    let database = env::var("DATABASE_URL").unwrap_or_else(|_| "mysql://root@127.0.0.1:3306/sorak".into());
+    let conn = db::open(&database).unwrap_or_else(|error| {
+        eprintln!("database: {error}");
+        std::process::exit(1);
+    });
+    let mut store = Store::new(conn, organizers, doors, otp);
+    store.seed_if_empty().expect("seed");
+    println!("starting the mint ledger");
+    let ledger = std::sync::Arc::new(sorak::svm::Ledger::start().expect("mint ledger"));
+    store.set_ledger(ledger);
+    store.mint_saved().expect("mint saved tickets");
+    store.sync_saved().expect("record saved tickets");
+    println!("mint ledger ready");
+    let limiter = match env::var("REDIS_URL") {
+        Ok(url) if !url.trim().is_empty() => Limiter::shared(url.trim()).unwrap_or_else(|error| {
+            eprintln!("redis: {error}");
+            std::process::exit(1);
+        }),
+        _ => Limiter::new(),
+    };
+    let app = std::sync::Arc::new(App {
+        store,
+        limiter,
+        cookie,
+        secure: env::var("SECURE_COOKIE").ok().as_deref() == Some("true"),
+        allow_reset: env::var("SIM_ALLOW_RESET").ok().as_deref() != Some("false"),
+        google,
+    });
+    let router = Router::new()
+        .route("/api/auth/register", post(register))
+        .route("/api/auth/login", post(login_email))
+        .route("/api/auth/email/otp", post(request_email_code))
+        .route("/api/auth/email/verify", post(verify_email))
+        .route("/api/auth/phone/otp", post(request_phone_code))
+        .route("/api/auth/phone/verify", post(verify_phone))
+        .route("/api/auth/pending", get(pending))
+        .route("/api/auth/google", get(google_start))
+        .route("/api/auth/google/callback", get(google_callback))
+        .route("/api/auth/session", axum::routing::delete(logout))
+        .route("/api/me", get(me).patch(save_me))
+        .route("/api/settings/public", get(public_settings))
+        .route("/api/admin/settings", get(admin_settings).put(save_settings))
+        .route("/api/admin/users", get(admin_users).post(create_user))
+        .route("/api/admin/users/{personId}", axum::routing::patch(save_user).delete(delete_user))
+        .route("/api/admin/users/{personId}/impersonate", post(impersonate_user))
+        .route("/api/admin/impersonate/stop", post(stop_impersonation))
+        .route("/api/admin/roles", get(admin_roles).post(create_role))
+        .route("/api/admin/roles/{role}", axum::routing::patch(save_role).delete(delete_role))
+        .route("/api/admin/events", get(admin_events))
+        .route("/api/admin/events/{eventId}", axum::routing::patch(save_admin_event))
+        .route("/api/admin/categories", get(admin_categories).post(create_admin_category))
+        .route("/api/admin/categories/{categoryId}", axum::routing::patch(save_admin_category).delete(delete_admin_category))
+        .route("/api/admin/tickets", get(admin_tickets))
+        .route("/api/identity", post(identity))
+        .route("/api/step-up", post(step_up))
+        .route("/api/events", get(events))
+        .route("/api/events/{eventId}", get(event))
+        .route("/api/checkout/screen", post(screen))
+        .route("/api/checkout/holds", post(create_hold))
+        .route("/api/checkout/holds/{holdId}", get(get_hold).delete(cancel_hold))
+        .route("/api/checkout/holds/{holdId}/pay", post(pay))
+        .route("/api/checkout/holds/{holdId}/payment", post(prepare_payment))
+        .route("/api/checkout/holds/{holdId}/retry", post(retry_hold))
+        .route("/api/wallet/tickets", get(wallet))
+        .route("/api/wallet/tickets/{ticketId}", get(ticket))
+        .route("/api/wallet/tickets/{ticketId}/code", get(door_code))
+        .route("/api/tickets/{ticketId}/listing", post(list_ticket).delete(cancel_listing))
+        .route("/api/organizer/events", get(organizer_events).post(create_event))
+        .route("/api/organizer/events/{eventId}", get(organizer_event).patch(patch_event))
+        .route("/api/organizer/events/{eventId}/publish", post(publish))
+        .route("/api/organizer/events/{eventId}/overview", get(overview))
+        .route("/api/door/events", get(door_events))
+        .route("/api/door/events/{eventId}/scans", post(scan))
+        .route("/api/sim/reset", post(reset_sim))
+        .route("/rpc", post(rpc::rpc).options(rpc::rpc_options))
+        .fallback(missing)
+        .layer(middleware::from_fn(security_headers))
+        .with_state(app);
+    let address: SocketAddr = format!("{host}:{port}").parse().expect("address");
+    let listener = tokio::net::TcpListener::bind(address).await.expect("bind");
+    println!("API on http://{address}");
+    axum::serve(listener, router).await.expect("server");
+}
+
+async fn missing() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "Not found.")
+}
+
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    headers.insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    headers.insert("permissions-policy", HeaderValue::from_static("camera=(self), microphone=(), geolocation=()"));
+    response
+}
+
+struct Body(Value);
+
+impl<S> FromRequest<S> for Body
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let bytes = Bytes::from_request(request, state).await.map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+        if bytes.len() > 20_000 {
+            return Ok(Body(json!({})));
+        }
+        if bytes.is_empty() {
+            return Ok(Body(json!({})));
+        }
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(value) if value.is_object() => Ok(Body(value)),
+            _ => Ok(Body(json!({}))),
+        }
+    }
+}
+
+fn session_of(headers: &HeaderMap, name: &str) -> Option<String> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    for part in raw.split(';') {
+        let (key, value) = part.trim().split_once('=')?;
+        if key == name {
+            if (1..=80).contains(&value.len()) && value.chars().all(|item| item.is_ascii_alphanumeric() || item == '-') {
+                return Some(value.to_string());
+            }
+            return None;
+        }
+    }
+    None
+}
+
+fn set_cookie(app: &App, token: &str) -> HeaderValue {
+    named_cookie(app, &app.cookie, token, 14 * 24 * 3600)
+}
+
+fn named_cookie(app: &App, name: &str, token: &str, max_age: u64) -> HeaderValue {
+    let secure = if app.secure { "; Secure" } else { "" };
+    HeaderValue::from_str(&format!("{name}={token}; HttpOnly; Path=/; SameSite=Lax; Max-Age={max_age}{secure}")).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn clear_cookie(app: &App) -> HeaderValue {
+    clear_named(&app.cookie)
+}
+
+fn clear_named(name: &str) -> HeaderValue {
+    HeaderValue::from_str(&format!("{name}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0")).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn require_session(app: &App, headers: &HeaderMap) -> ApiResult<String> {
+    session_of(headers, &app.cookie).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))
+}
+
+fn limited(app: &App, headers: &HeaderMap, bucket: &str, extra: &str, max: usize, window: Duration) -> ApiResult<()> {
+    let ip = client_ip(headers);
+    if !app.limiter.allow(&format!("{bucket}:{ip}:{extra}"), max, window) {
+        return Err(ApiError::rate());
+    }
+    Ok(())
+}
+
+fn limited_admin(app: &App, headers: &HeaderMap, bucket: &str, max: usize) -> ApiResult<()> {
+    let ip = client_ip(headers);
+    if !app.limiter.allow(&format!("{bucket}:{ip}"), max, Duration::from_secs(600)) {
+        return Err(ApiError::locked("Too many attempts. Try again shortly."));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize, Default)]
+struct UserListQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    page: String,
+    #[serde(default, rename = "pageSize")]
+    page_size: String,
+}
+
+#[derive(Deserialize, Default)]
+struct CatalogListQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    event: String,
+    #[serde(default)]
+    category: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    page: String,
+    #[serde(default, rename = "pageSize")]
+    page_size: String,
+}
+
+#[derive(Deserialize, Default)]
+struct RoleListQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    permission: String,
+    #[serde(default)]
+    page: String,
+    #[serde(default, rename = "pageSize")]
+    page_size: String,
+}
+
+async fn register(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
+    limited(&app, &headers, "register", "", 8, Duration::from_secs(600))?;
+    Ok(auth_response(&app, app.store.register(&body)?))
+}
+
+async fn login_email(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
+    limited(&app, &headers, "login", "", 10, Duration::from_secs(600))?;
+    let email = body.get("email").and_then(Value::as_str).unwrap_or("");
+    let password = body.get("password").and_then(Value::as_str).unwrap_or("");
+    Ok(auth_response(&app, app.store.login(email, password)?))
+}
+
+async fn public_settings(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.public_settings()?))
+}
+
+async fn admin_settings(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_settings(&require_session(&app, &headers)?)?))
+}
+
+async fn save_settings(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.save_settings(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn admin_users(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<UserListQuery>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_users(&require_session(&app, &headers)?, &query.q, &query.role, &query.page, &query.page_size)?))
+}
+
+async fn create_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.create_user(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn save_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(person_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.save_user(&require_session(&app, &headers)?, &person_id, &body)?))
+}
+
+async fn delete_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(person_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.delete_user(&require_session(&app, &headers)?, &person_id)?))
+}
+
+async fn impersonate_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(person_id): Path<String>) -> ApiResult<Response> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    let current = require_session(&app, &headers)?;
+    let actor = session_of(&headers, "impersonator").unwrap_or(current);
+    let mut body = app.store.impersonate(&actor, &person_id)?;
+    let token = body.get("token").and_then(Value::as_str).unwrap_or("").to_string();
+    if let Some(object) = body.as_object_mut() {
+        object.remove("token");
+    }
+    let mut response = Json(body).into_response();
+    response.headers_mut().append(header::SET_COOKIE, set_cookie(&app, &token));
+    response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "impersonator", &actor, 14 * 24 * 3600));
+    Ok(response)
+}
+
+async fn stop_impersonation(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Response> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    let actor = session_of(&headers, "impersonator").ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
+    let current = session_of(&headers, &app.cookie).unwrap_or_default();
+    let body = app.store.stop_impersonation(&actor, &current)?;
+    let mut response = Json(body).into_response();
+    response.headers_mut().append(header::SET_COOKIE, set_cookie(&app, &actor));
+    response.headers_mut().append(header::SET_COOKIE, clear_named("impersonator"));
+    Ok(response)
+}
+
+async fn admin_roles(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<RoleListQuery>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_roles(&require_session(&app, &headers)?, &query.q, &query.permission, &query.page, &query.page_size)?))
+}
+
+async fn create_role(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.create_role(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn save_role(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(role): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.save_role(&require_session(&app, &headers)?, &role, &body)?))
+}
+
+async fn delete_role(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(role): Path<String>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.delete_role(&require_session(&app, &headers)?, &role)?))
+}
+
+async fn admin_events(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_events(&require_session(&app, &headers)?, &query.q, &query.status, &query.page, &query.page_size)?))
+}
+
+async fn save_admin_event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_save_event(&require_session(&app, &headers)?, &event_id, &body)?))
+}
+
+async fn admin_categories(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_categories(&require_session(&app, &headers)?, &query.q, &query.event, &query.page, &query.page_size)?))
+}
+
+async fn create_admin_category(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_create_category(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn save_admin_category(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(category_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_save_category(&require_session(&app, &headers)?, &category_id, &body)?))
+}
+
+async fn delete_admin_category(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(category_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_delete_category(&require_session(&app, &headers)?, &category_id)?))
+}
+
+async fn admin_tickets(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_tickets(&require_session(&app, &headers)?, &query.q, &query.event, &query.category, &query.state, &query.page, &query.page_size)?))
+}
+
+async fn request_email_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "otp", "", 8, Duration::from_secs(600))?;
+    let email = body.get("email").and_then(Value::as_str).unwrap_or("");
+    limited(&app, &headers, "otp-email", email, 5, Duration::from_secs(600))?;
+    Ok(Json(app.store.request_email_code(email)?))
+}
+
+async fn verify_email(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
+    limited(&app, &headers, "verify", "", 10, Duration::from_secs(600))?;
+    let email = body.get("email").and_then(Value::as_str).unwrap_or("");
+    let code = body.get("code").and_then(Value::as_str).unwrap_or("");
+    Ok(auth_response(&app, app.store.verify_email(email, code)?))
+}
+
+async fn request_phone_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "otp", "", 8, Duration::from_secs(600))?;
+    let pending = session_of(&headers, "pending").unwrap_or_default();
+    let phone = body.get("phone").and_then(Value::as_str).unwrap_or("");
+    limited(&app, &headers, "otp-phone", &phone, 5, Duration::from_secs(600))?;
+    Ok(Json(app.store.request_phone_code(&pending, phone)?))
+}
+
+async fn verify_phone(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
+    limited(&app, &headers, "verify", "", 10, Duration::from_secs(600))?;
+    let pending = session_of(&headers, "pending").unwrap_or_default();
+    let phone = body.get("phone").and_then(Value::as_str).unwrap_or("");
+    let code = body.get("code").and_then(Value::as_str).unwrap_or("");
+    Ok(auth_response(&app, app.store.verify_phone(&pending, phone, code)?))
+}
+
+async fn pending(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "pending", "", 30, Duration::from_secs(600))?;
+    let pending = session_of(&headers, "pending").unwrap_or_default();
+    Ok(Json(app.store.pending(&pending)?))
+}
+
+fn active_google(app: &App) -> google::Config {
+    app.store.google_from_db().ok().flatten().unwrap_or_else(|| app.google.clone())
+}
+
+async fn google_start(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> Response {
+    if limited(&app, &headers, "google", "", 20, Duration::from_secs(600)).is_err() {
+        return redirect("/login?error=google");
+    }
+    let config = active_google(&app);
+    if !google::enabled(&config) {
+        return redirect("/login?error=google");
+    }
+    let state = uuid::Uuid::new_v4().to_string();
+    let url = google::authorize_url(&config, &state);
+    let mut response = redirect(&url);
+    response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "oauth", &state, 600));
+    response
+}
+
+async fn google_callback(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, request: Request) -> Response {
+    if limited(&app, &headers, "google", "", 20, Duration::from_secs(600)).is_err() {
+        return redirect("/login?error=google");
+    }
+    let query = request.uri().query().unwrap_or("");
+    let code = query_value(query, "code");
+    let state = query_value(query, "state");
+    if code.len() > 2048 || state.len() > 80 {
+        return redirect("/login?error=google");
+    }
+    let expected = session_of(&headers, "oauth").unwrap_or_default();
+    let config = active_google(&app);
+    if code.is_empty() || state.is_empty() || state != expected || !google::enabled(&config) {
+        return redirect("/login?error=google");
+    }
+    let profile = if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::task::block_in_place(|| google::profile(&config, &code))
+    } else {
+        google::profile(&config, &code)
+    };
+    let Ok(profile) = profile else { return redirect("/login?error=google"); };
+    let Ok(done) = app.store.finish_google(&profile.sub, &profile.email, &profile.name) else { return redirect("/login?error=google"); };
+    match done {
+        store::AuthFinish::Session(_, token) => {
+            let mut response = redirect("/events");
+            response.headers_mut().append(header::SET_COOKIE, set_cookie(&app, &token));
+            response.headers_mut().append(header::SET_COOKIE, clear_named("oauth"));
+            response.headers_mut().append(header::SET_COOKIE, clear_named("pending"));
+            response
+        }
+        store::AuthFinish::Sent(_) => redirect("/login?error=google"),
+        store::AuthFinish::NeedPhone(_, pending) => {
+            let mut response = redirect("/verify-phone");
+            response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "pending", &pending, 15 * 60));
+            response.headers_mut().append(header::SET_COOKIE, clear_named("oauth"));
+            response
+        }
+    }
+}
+
+fn auth_response(app: &App, done: store::AuthFinish) -> Response {
+    match done {
+        store::AuthFinish::Session(body, token) => {
+            let mut response = Json(body).into_response();
+            response.headers_mut().append(header::SET_COOKIE, set_cookie(app, &token));
+            response.headers_mut().append(header::SET_COOKIE, clear_named("pending"));
+            response
+        }
+        store::AuthFinish::NeedPhone(body, pending) => {
+            let mut response = Json(body).into_response();
+            response.headers_mut().append(header::SET_COOKIE, named_cookie(app, "pending", &pending, 15 * 60));
+            response
+        }
+        store::AuthFinish::Sent(body) => Json(body).into_response(),
+    }
+}
+
+fn redirect(url: &str) -> Response {
+    let mut response = StatusCode::FOUND.into_response();
+    if let Ok(value) = HeaderValue::from_str(url) {
+        response.headers_mut().insert(header::LOCATION, value);
+    }
+    response
+}
+
+fn query_value(query: &str, name: &str) -> String {
+    for pair in query.split('&') {
+        let Some((key, value)) = pair.split_once('=') else { continue };
+        if key == name {
+            return urlencoding_decode(value);
+        }
+    }
+    String::new()
+}
+
+fn urlencoding_decode(value: &str) -> String {
+    let mut out = Vec::new();
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => out.push(b' '),
+            b'%' if index + 2 < bytes.len() => {
+                let hex = &value[index + 1..index + 3];
+                if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                    out.push(byte);
+                    index += 3;
+                    continue;
+                }
+                out.push(bytes[index]);
+            }
+            byte => out.push(byte),
+        }
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+async fn logout(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Response> {
+    limited(&app, &headers, "logout", "", 30, Duration::from_secs(600))?;
+    let token = session_of(&headers, &app.cookie).unwrap_or_default();
+    let actor = session_of(&headers, "impersonator").unwrap_or_default();
+    let body = app.store.logout(&token)?;
+    if !actor.is_empty() && actor != token {
+        app.store.logout(&actor)?;
+    }
+    let mut response = Json(body).into_response();
+    response.headers_mut().append(header::SET_COOKIE, clear_cookie(&app));
+    response.headers_mut().append(header::SET_COOKIE, clear_named("impersonator"));
+    Ok(response)
+}
+
+async fn me(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.me(session_of(&headers, &app.cookie).as_deref(), session_of(&headers, "impersonator").as_deref())?))
+}
+
+async fn save_me(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "profile", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.save_profile(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn identity(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "identity", "", 30, Duration::from_secs(600))?;
+    Ok(Json(app.store.identity(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn step_up(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "step-up", "", 30, Duration::from_secs(600))?;
+    Ok(Json(app.store.step_up(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn events(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.events()?))
+}
+
+async fn event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.event(&event_id, session_of(&headers, &app.cookie).as_deref())?))
+}
+
+async fn screen(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "screen", "", 30, Duration::from_secs(600))?;
+    Ok(Json(app.store.screen(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn create_hold(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "hold", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.create_hold(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn get_hold(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.get_hold(&require_session(&app, &headers)?, &hold_id)?))
+}
+
+async fn cancel_hold(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "hold", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.cancel_hold(&require_session(&app, &headers)?, &hold_id)?))
+}
+
+async fn prepare_payment(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    Ok(Json(app.store.prepare_payment(&require_session(&app, &headers)?, &hold_id, &body)?))
+}
+
+async fn pay(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    Ok(Json(app.store.pay(&require_session(&app, &headers)?, &hold_id, &body)?))
+}
+
+async fn retry_hold(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    Ok(Json(app.store.retry(&require_session(&app, &headers)?, &hold_id)?))
+}
+
+async fn wallet(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.wallet(&require_session(&app, &headers)?)?))
+}
+
+async fn ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.ticket(&require_session(&app, &headers)?, &ticket_id)?))
+}
+
+async fn door_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "door-code", "", 60, Duration::from_secs(60))?;
+    Ok(Json(app.store.door_code(&require_session(&app, &headers)?, &ticket_id)?))
+}
+
+async fn list_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "listing", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.list_ticket(&require_session(&app, &headers)?, &ticket_id, &body)?))
+}
+
+async fn cancel_listing(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "listing", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.cancel_listing(&require_session(&app, &headers)?, &ticket_id)?))
+}
+
+async fn organizer_events(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.organizer_list(&require_session(&app, &headers)?)?))
+}
+
+async fn create_event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "organizer-create", "", 10, Duration::from_secs(3600))?;
+    Ok(Json(app.store.create_event(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn organizer_event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.organizer_event(&require_session(&app, &headers)?, &event_id)?))
+}
+
+async fn patch_event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "organizer-update", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.patch_event(&require_session(&app, &headers)?, &event_id, &body)?))
+}
+
+async fn publish(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "publish", "", 10, Duration::from_secs(600))?;
+    Ok(Json(app.store.publish(&require_session(&app, &headers)?, &event_id)?))
+}
+
+async fn overview(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.overview(&require_session(&app, &headers)?, &event_id)?))
+}
+
+async fn door_events(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.door_events(&require_session(&app, &headers)?)?))
+}
+
+async fn reset_sim(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    if !app.allow_reset {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Not found."));
+    }
+    limited(&app, &headers, "reset", "", 5, Duration::from_secs(600))?;
+    Ok(Json(app.store.reset()?))
+}
+
+async fn scan(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "scan", "", 60, Duration::from_secs(60))?;
+    Ok(Json(app.store.scan(&require_session(&app, &headers)?, &event_id, &body)?))
+}
+
+fn load_env_file() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".env");
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if env::var(key).is_err() {
+            env::set_var(key, value.trim());
+        }
+    }
+}
