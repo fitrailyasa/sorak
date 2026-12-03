@@ -1,0 +1,95 @@
+# Data
+
+What is stored, and where. Validation ranges are in [guards](guards.md). The program account is in [contracts](contracts.md). Which process holds which store is in [deployment](deployment.md).
+
+MySQL is the source of truth. Redis holds rate-limit counters only when `REDIS_URL` is set. The in-process ledger holds the Token-2022 accounts and is new whenever the API process starts. A browser signature does not write a ticket row.
+
+## People and access
+
+`people.roles` is a comma-separated list with no spaces, so `FIND_IN_SET` matches a role key.
+
+| Column | Contents |
+| --- | --- |
+| `id` | 1–80 letters, digits, and hyphens |
+| `phone` | Digits, unique, nullable |
+| `display_name` | The name door staff read |
+| `identity_verified` | `0` or `1` |
+| `step_up` | `0` or `1`. Set when the extra check has passed |
+| `roles` | Role keys, comma-separated, no spaces |
+| `email` | Unique, nullable |
+| `email_verified`, `phone_verified` | `0` or `1` |
+| `google_sub` | Unique, nullable |
+| `password_hash` | `salt$hash`. Never selected into a JSON person |
+
+`sessions` is `id`, `person_id`, `expires_at`. The cookie stores `id`, which is a random token, not a person id. An expired row is deleted when it is read.
+
+`pending` is the same shape. It marks a registration that still needs a phone code.
+
+`otps` is keyed by `channel` and `target`. `code_hash` is not the six digits. `attempts` counts failures. `expires_at` is five minutes from the request.
+
+`permissions` is `role_name`, `permission`, and `surface`. The primary key is `(role_name, permission)`. `surface` is `client` or `admin`. The same permission key always has the same surface. Seeded rows:
+
+| Permission | Surface | Seeded role |
+| --- | --- | --- |
+| `admin.users` | `admin` | `admin` |
+| `admin.settings` | `admin` | `admin` |
+| `admin.roles` | `admin` | `admin` |
+| `admin.catalog` | `admin` | `admin` |
+| `events.manage` | `client` | `organizer` |
+| `door.scan` | `client` | `door` |
+| `tickets.buy` | `client` | `buyer` |
+
+An existing database does not gain `surface` from `CREATE TABLE IF NOT EXISTS`. The open path adds the column when it is missing, the same way `password_hash` was added, and ignores a duplicate-column error.
+
+## Catalog
+
+`events`: `id`, `organizer_id`, `name`, `description`, `venue`, `start_at`, `end_at`, `door_time`, `artwork`, `sale_open`, `sale_close`, `status` (`draft` or `published`). `venue` must accept 160 characters, the width the validator allows.
+
+`classes` is the ticket category. The organizer screen calls the same row a class. There is no second category table. Columns: `id`, `event_id`, `name`, `quantity`, `face_price`, `per_person_limit`, `resale_allowed`, `cap_percent`, `issued_count`. `cap_percent` is null when resale is off. Prices are integer rupiah. An event has 1 to 8 categories before it can be published. Admin reads and edits these rows under `admin.catalog`. The organizer still publishes and mints.
+
+`tickets`:
+
+| Column | Contents |
+| --- | --- |
+| `id`, `ticket_number` | The row id, and the number a fan sees |
+| `class_id`, `event_id`, `seat` | Which allotment and which seat |
+| `state` | `issued`, `held`, `owned`, `listed`, or `redeemed` |
+| `holder_id` | Current owner. Empty when unsold |
+| `held_for_id` | The buyer a live hold is reserved for |
+| `mint_address`, `escrow_address`, `token_account` | Program-derived addresses. Not a fan's wallet |
+| `listing_price` | Set while `listed` |
+| `hold_id`, `settled_hold` | The live hold, and the hold that already completed |
+| `hold_origin` | `0` when no hold is active, `1` primary, `2` resale |
+| `primary_done` | `1` after the primary sale has completed |
+
+`holds`: `id`, `person_id`, `class_id`, `amount`, `status`, `kind` (`primary` or `resale`), `expires_at`, `ticket_ids`. One hold lasts 10 minutes. `payments` has one row per hold (`hold_id` is unique): `amount`, `status`, `created_at`.
+
+`history`: `ticket_id`, `type` (`issued`, `purchased`, `listed`, `resale`, `redeemed`), `time`, `summary`. The summary is the plain sentence on the ticket.
+
+`attempts`: `person_id`, `class_id`, `requested_quantity`, `outcome` (`allow`, `step-up`, `limit`), `allowed_quantity`, `group_id`, `time`. This feeds the organizer summary. It is not shown to other buyers.
+
+## Site
+
+One row, `id = site`.
+
+| Column | Contents |
+| --- | --- |
+| `title` | At most 80. Default `sorak` |
+| `description` | At most 400. Default `Tiket untuk penonton, bukan untuk calo.` |
+| `google_json` | `clientId`, `clientSecret`, `redirectUri` |
+| `twilio_json` | `accountSid`, `authToken`, `from` |
+| `otp_enabled` | `0` or `1`. Default `0` |
+| `updated_at` | When the row was last saved |
+
+The public read returns title, description, `otpEnabled`, and `googleEnabled`. The two JSON secrets stay on the admin read.
+
+## What is not a table
+
+| Item | Where it lives |
+| --- | --- |
+| Session cookie, impersonator cookie, pending cookie, OAuth state | Browser. The server row is `sessions` or `pending` |
+| Admin theme | `localStorage` key `admin-theme` |
+| Sidebar open or closed | Cookie `sidebar_state` |
+| Rate-limit counts | Memory, or Redis when `REDIS_URL` is set |
+| The mint and the frozen token account | The in-process ledger |
+| One-time code plaintext when Twilio is empty | API log and `DATA_DIR/otp-outbox.log` |
