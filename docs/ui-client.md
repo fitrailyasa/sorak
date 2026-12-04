@@ -39,7 +39,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | --- | --- |
 | `/` | Tagline and a link to events |
 | `/events` | A 16:9 cover with the sale state as a badge, then the name, date, and venue, and the lowest face price on a bar. An event without an uploaded image uses the placeholder. Desktop shows four cards across, and a narrower desktop shows three. A tablet shows two. A phone shows one |
-| `/events/[eventId]` | The same cover, then schedule, venue, each class with its name, a sale badge, face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
+| `/events/[eventId]` | A cover with the sale badge, then labeled rows for venue, schedule, doors, and the sale window. Each class shows its name, a sale badge, face price, remaining, per-person limit, resale cap in percent and rupiah, and buy. Listings stay at or below the cap |
 | `/login` | Email and password, with an eye control on the password. Remember me is on by default. Google, when configured, is below Login and shows the Google mark: Sign in with Google. No email code on this page. A link to `/verify-email` appears only after a login attempt for an account that is not verified yet |
 | `/register` | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Register is above Sign up with Google. Submit opens `/verify-email` |
 | `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |

@@ -47,6 +47,19 @@ header.site .row a:hover, header.site .bar > a:hover { transform: translate(2px,
 .badge.soon { background: #7ecbff; color: #111; }
 .badge.sold { background: #111; color: #fff; }
 .badge.closed { background: #fff; color: #111; }
+.facts { padding: 0; overflow: hidden; gap: 0; }
+.facts .cover { position: relative; display: block; }
+.facts .poster { border: 0; border-bottom: 3px solid #111; box-shadow: none; }
+.facts .badge { position: absolute; top: 0.7rem; left: 0.7rem; max-width: calc(100% - 1.4rem); }
+.facts .blurb { padding: 0.9rem 1rem 0; }
+.facts dl { display: grid; gap: 0; margin: 0.85rem 0 0; }
+.facts dl div { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.75rem; align-items: start; padding: 0.7rem 1rem; border-top: 2px solid #111; }
+.facts dt { display: flex; gap: 0.35rem; align-items: center; margin: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.facts dt svg { width: 1rem; height: 1rem; flex: none; }
+.facts dd { margin: 0; font-weight: 700; }
+@media (max-width: 640px) {
+  .facts dl div { grid-template-columns: 1fr; gap: 0.15rem; }
+}
 .ticket-head { display: flex; flex-wrap: wrap; gap: 0.45rem 0.7rem; align-items: center; justify-content: space-between; }
 .face { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; background: #d7ecff; border: 3px solid #111; box-shadow: 3px 3px 0 #111; padding: 0.4rem 0.65rem; font-weight: 700; }
 .face strong { font-size: 1.15rem; }

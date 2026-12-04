@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarDaysIcon, DoorOpenIcon, MapPinIcon, TicketIcon } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -8,7 +9,7 @@ import { SaleBadge } from "@/components/sale-badge";
 import { ApiError, api, recoverAuth } from "@/lib/api-client";
 import { eventImageSrc } from "@/lib/event-image";
 import { inRange } from "@/lib/checks";
-import { idr, when } from "@/lib/format";
+import { idr, salePhase, when } from "@/lib/format";
 import type { ClassView, ListingView, PublicEvent, ScreenResult } from "@/lib/types";
 
 export default function EventDetailPage() {
@@ -75,19 +76,37 @@ export default function EventDetailPage() {
   if (!event && !error) return <p>Loading…</p>;
   if (!event) return <p className="banner">{error}</p>;
 
+  const remaining = event.classes.reduce((sum, ticketClass) => sum + ticketClass.remaining, 0);
+  const phase = salePhase(Date.now(), event.saleOpen, event.saleClose, remaining);
+
   return (
     <div className="stack">
       <h1>{event.name}</h1>
-      <EventPoster src={eventImageSrc(event.id, event.artwork.startsWith("image/"))} alt="" />
-      <p>{event.description}</p>
-      <p>{event.venue}</p>
-      <p>
-        {when(event.start)} – {when(event.end)}
-      </p>
-      <p>Doors {when(event.doorTime)}</p>
-      <p>
-        Sale {when(event.saleOpen)} – {when(event.saleClose)}
-      </p>
+      <section className="card facts">
+        <span className="cover">
+          <EventPoster src={eventImageSrc(event.id, event.artwork.startsWith("image/"))} alt="" />
+          <SaleBadge phase={phase} />
+        </span>
+        {event.description ? <p className="blurb">{event.description}</p> : null}
+        <dl>
+          <div>
+            <dt><MapPinIcon aria-hidden="true" />Venue</dt>
+            <dd>{event.venue}</dd>
+          </div>
+          <div>
+            <dt><CalendarDaysIcon aria-hidden="true" />When</dt>
+            <dd>{when(event.start)} – {when(event.end)}</dd>
+          </div>
+          <div>
+            <dt><DoorOpenIcon aria-hidden="true" />Doors</dt>
+            <dd>{when(event.doorTime)}</dd>
+          </div>
+          <div>
+            <dt><TicketIcon aria-hidden="true" />Sale</dt>
+            <dd>{when(event.saleOpen)} – {when(event.saleClose)}</dd>
+          </div>
+        </dl>
+      </section>
       {error ? <p className="banner">{error}</p> : null}
       {notice ? <p className="banner">{notice}</p> : null}
       {event.classes.map((ticketClass) => (
