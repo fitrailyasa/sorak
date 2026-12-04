@@ -88,6 +88,7 @@ async fn main() {
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login_email))
         .route("/api/auth/email/otp", post(request_email_code))
+        .route("/api/auth/email/signup", post(resend_signup_code))
         .route("/api/auth/email/verify", post(verify_email))
         .route("/api/auth/phone/otp", post(request_phone_code))
         .route("/api/auth/phone/verify", post(verify_phone))
@@ -488,6 +489,13 @@ async fn save_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: Head
 async fn delete_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-write", 30)?;
     Ok(Json(app.store.admin_delete_ticket(&require_session(&app, &headers)?, &ticket_id)?))
+}
+
+async fn resend_signup_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "otp", "", 8, Duration::from_secs(600))?;
+    let email = body.get("email").and_then(Value::as_str).unwrap_or("");
+    limited(&app, &headers, "otp-email", email, 5, Duration::from_secs(600))?;
+    Ok(Json(app.store.resend_signup_code(email)?))
 }
 
 async fn request_email_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {

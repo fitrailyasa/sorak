@@ -40,8 +40,9 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/` | Tagline and a link to events |
 | `/events` | Name, date, venue, lowest face price, sold-out or sale state |
 | `/events/[eventId]` | Schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
-| `/login` | Email and password. Google only when public settings say it is configured. A one-time code only while that switch is on |
-| `/register` | Name, email, phone, password, and buyer or organizer. An email code is always required. A phone code follows only while the switch is on |
+| `/login` | Email and password. Google only when public settings say it is configured. A one-time code only while that switch is on. An unverified manual registration shows a link to `/verify-email` |
+| `/register` | Name, email, phone, password, and buyer or organizer. Submit opens `/verify-email` |
+| `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on |
 | `/verify-phone` | Phone and phone code, for a registration that is still pending |
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |

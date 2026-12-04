@@ -40,7 +40,8 @@ test("registration offers buyer or organizer and opens My tickets", async ({ pag
   await page.getByLabel("Phone number").fill(account.phone);
   await page.getByLabel("Password").fill(account.password);
   await page.getByLabel("Role").selectOption("buyer");
-  await page.getByRole("button", { name: "Send email code" }).click();
+  await page.getByRole("button", { name: "Register" }).click();
+  await page.waitForURL(/\/verify-email/);
   await expect(page.getByText(`Code sent to ${account.email}`)).toBeVisible();
   await page.getByLabel("Email code").fill(emailCode(account.email));
   await page.getByRole("button", { name: "Continue" }).click();

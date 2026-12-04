@@ -49,7 +49,7 @@ export default function VerifyPhonePage() {
   return (
     <div className="stack">
       <h1>Verify phone</h1>
-      <p>Google already verified the email. The phone number still needs a one-time code.</p>
+      <p>The email is verified. The phone number still needs a one-time code.</p>
       <label>
         Phone number
         <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" autoComplete="tel" maxLength={15} />

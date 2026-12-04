@@ -232,11 +232,24 @@ impl Store {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This account is disabled."));
             }
             if !person.email_verified {
-                return Err(ApiError::new(StatusCode::CONFLICT, "Verify the email first."));
+                return Err(ApiError::code(StatusCode::CONFLICT, "Verify the email first.", "verify-email"));
             }
             let session = issue_session(conn, &person.id)?;
             Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session))
         })
+    }
+
+    pub fn resend_signup_code(&self, email: &str) -> ApiResult<Value> {
+        let email = clean_email(email)?;
+        self.with(|conn| {
+            let person = load_person_email(conn, &email)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Register first."))?;
+            if person.email_verified {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This email is already verified. Sign in."));
+            }
+            Ok(())
+        })?;
+        self.send_code("email", &email)?;
+        Ok(json!({ "sent": true }))
     }
 
     pub fn request_email_code(&self, email: &str) -> ApiResult<Value> {
@@ -4231,7 +4244,10 @@ mod tests {
             AuthFinish::Session(_, _) | AuthFinish::NeedPhone(_, _) => panic!("manual registration sends an email code"),
         }
         match store.login("ayu@example.com", "password") {
-            Err(error) => assert_eq!(error.message, "Verify the email first."),
+            Err(error) => {
+                assert_eq!(error.message, "Verify the email first.");
+                assert_eq!(error.code, Some("verify-email"));
+            }
             Ok(_) => panic!("an unverified email signed in"),
         }
         let code = inbox.0.lock().unwrap().get("ayu@example.com").cloned().expect("email code");

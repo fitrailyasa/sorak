@@ -70,7 +70,7 @@ The seeder does not overwrite the password or roles of an account that already e
 
 Login is email and password. There is no simulated-account button.
 
-Manual registration always sends an email code before a session exists. The form collects name, email, phone, password, and a role of `buyer` or `organizer`, then asks for that code. Password login is refused with `Verify the email first.` until the code is accepted. The one-time-code switch lives in settings and defaults to off. While it is on, the same registration also sends a phone code after the email. While it is off, verifying the email opens the session. Password login still works for an account whose email is already verified, including the four test accounts. Google asks only for the phone when the switch is on, because Google already verified the email. A new Google account uses the role from the register link. An existing account keeps its roles.
+Manual registration collects name, email, phone, password, and a role of `buyer` or `organizer`, then opens `/verify-email`. That page is the only place the registration code is entered. Password login stays email and password. An account whose email is not verified yet is `409` with code `verify-email`, and the login page shows a link to `/verify-email`. The one-time-code switch lives in settings and defaults to off. While it is on, verifying the email continues to `/verify-phone`. While it is off, the email code opens the session. Password login still works for an account whose email is already verified, including the four test accounts. Google asks only for the phone when the switch is on, because Google already verified the email. A new Google account uses the role from the register link. An existing account keeps its roles.
 
 A one-time code is a random 6 digits and is stored as a hash. It is valid only after it is requested, for 5 minutes, and 5 failures lock that request. Twilio is read from the settings JSON (`accountSid`, `authToken`, `from`). If any of those is empty, the phone code is written to the API log and to `data/otp-outbox.log`. Email codes are written there too. Google is read from the same kind of JSON (`clientId`, `clientSecret`, `redirectUri`). If the id or the secret is empty, the Google button returns to `/login?error=google`.
 
@@ -104,8 +104,9 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/` | Everyone | Tagline and a link to events |
 | `/events` | Everyone | Name, date, venue, lowest price, quota or sale state |
 | `/events/[eventId]` | Everyone | Schedule, classes, remaining, per-person cap, resale cap in percent and rupiah, sale window, buy, listings |
-| `/login` | Everyone | Email, password, and Google when its keys are set. The email code appears only while the OTP switch is on |
-| `/register` | Everyone | Name, email, phone, password, and buyer or organizer. Codes only while the OTP switch is on |
+| `/login` | Everyone | Email, password, and Google when its keys are set. The email code appears only while the OTP switch is on. An unverified manual registration links to `/verify-email` |
+| `/register` | Everyone | Name, email, phone, password, and buyer or organizer. Submit opens `/verify-email` |
+| `/verify-email` | A manual registration waiting on the email code | Email and the code. Continue opens the site, or `/verify-phone` while the phone-code switch is on |
 | `/verify-phone` | A registration still waiting on a phone | Phone number and phone code |
 | `/admin` | Any permission with surface `admin` | Dashboard: total users, published events, categories, tickets, OTP state, and whether Google is filled in. Counts are totals, not the current page |
 | `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert. Scheduled times can change after publish |
@@ -152,9 +153,10 @@ The `next` parameter on the login page is accepted only when it is a path on thi
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | `{ "email", "password" }` | `{ "person" }` and a cookie. A wrong password is 401. An existing session is 409. An unverified email is 409 `Verify the email first.` |
+| POST | `/api/auth/login` | `{ "email", "password" }` | `{ "person" }` and a cookie. A wrong password is 401. An existing session is 409. An unverified email is 409 `Verify the email first.` with code `verify-email`. The login page links to `/verify-email` |
 | POST | `/api/auth/register` | `{ "displayName", "email", "phone", "password", "role" }` | `{ "sent": true }` and an email code. `role` is `buyer` or `organizer`. Anything else is 400 `Choose buyer or organizer.` |
-| POST | `/api/auth/email/otp` | `{ "email" }` | `{ "sent": true }`. 409 when OTP is off |
+| POST | `/api/auth/email/otp` | `{ "email" }` | `{ "sent": true }` for an account whose email is already verified. 409 when that email is not verified yet |
+| POST | `/api/auth/email/signup` | `{ "email" }` | `{ "sent": true }` for a manual registration that is still unverified. 404 when the email is not registered. 409 when it is already verified |
 | POST | `/api/auth/email/verify` | `{ "email", "code" }` | A session, or `needPhone` plus the `pending` cookie |
 | POST | `/api/auth/phone/otp` | `{ "phone" }` | `{ "sent": true }`. Requires the pending cookie |
 | POST | `/api/auth/phone/verify` | `{ "phone", "code" }` | `{ "person" }` and a session cookie |

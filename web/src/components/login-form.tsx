@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { publishAuth } from "@/components/auth-sync";
-import { api, safeNext } from "@/lib/api-client";
+import { ApiError, api, safeNext } from "@/lib/api-client";
 
 export function LoginForm() {
   const [email, setEmail] = useState("");
@@ -14,6 +14,7 @@ export function LoginForm() {
   const [otp, setOtp] = useState(false);
   const [google, setGoogle] = useState(false);
   const [error, setError] = useState("");
+  const [needsVerify, setNeedsVerify] = useState(false);
   const [busy, setBusy] = useState(false);
   const [next, setNext] = useState("/events");
   const [ready, setReady] = useState(false);
@@ -45,13 +46,15 @@ export function LoginForm() {
 
   async function enter() {
     setError("");
+    setNeedsVerify(false);
     setBusy(true);
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
       publishAuth(true);
       window.location.href = next;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed.");
+      if (caught instanceof ApiError && caught.code === "verify-email") setNeedsVerify(true);
+      else setError(caught instanceof Error ? caught.message : "Failed.");
       setBusy(false);
     }
   }
@@ -118,6 +121,11 @@ export function LoginForm() {
             Sign in with a code
           </button>
         </>
+      ) : null}
+      {needsVerify ? (
+        <p>
+          <Link href={`/verify-email?email=${encodeURIComponent(email.trim())}`}>Verify your email</Link>
+        </p>
       ) : null}
       {error ? <p className="banner">{error}</p> : null}
       <p>
