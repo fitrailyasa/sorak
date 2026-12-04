@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { rememberChoice } from "@/components/auth-fields";
 import { publishAuth } from "@/components/auth-sync";
 import { api } from "@/lib/api-client";
 
@@ -26,7 +27,7 @@ export default function VerifyEmailPage() {
     setError("");
     setBusy(true);
     try {
-      const body = await api<{ needPhone?: boolean }>("/api/auth/email/verify", { method: "POST", body: JSON.stringify({ email, code }) });
+      const body = await api<{ needPhone?: boolean }>("/api/auth/email/verify", { method: "POST", body: JSON.stringify({ email, code, remember: rememberChoice() }) });
       if (body.needPhone) {
         window.location.href = "/verify-phone";
         return;

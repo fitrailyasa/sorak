@@ -33,7 +33,7 @@ There is no second middleware stack per role. Buyer, organizer, door, and admin 
 
 | Cookie | Lifetime | What it holds |
 | --- | --- | --- |
-| `session` (name from `SESSION_COOKIE`) | 14 days | The session id. A random token, not a person id |
+| `session` (name from `SESSION_COOKIE`) | 14 days when Remember me is on. No `Max-Age` when it is off, so the browser drops it on close. The server row still lasts 14 days | The session id. A random token, not a person id |
 | `impersonator` | 14 days | The admin session id while impersonating |
 | `pending` | 15 minutes | A registration that still needs a phone code |
 | `oauth` | 10 minutes | The Google state value |
@@ -154,7 +154,7 @@ The two shells do not share a component set, so a client page cannot inherit an 
 | | Client | Admin |
 | --- | --- | --- |
 | Layout | `(client)`, header, `.site` | `(admin)`, sidebar, no client header |
-| Look | Temporary neobrutalism under `.site`: yellow canvas, black borders, hard shadows, Space Grotesk. CSS is unlayered | shadcn `base-nova`, Tailwind v4, Geist |
+| Look | Temporary neobrutalism under `.site`: blue canvas, black borders, hard shadows, Space Grotesk. CSS is unlayered | shadcn `base-nova`, Tailwind v4, Geist |
 | Copy | English, including alerts. Impersonation return is `Back to admin` | English, including the page code and the API errors |
 | Theme | Light only. `dark` is removed from `html` when the admin layout unmounts | Dark by default. `admin-theme` in `localStorage` |
 | Icons | Not a chrome language. The admit word is `Admit` | Only theme, CRUD, back, impersonate, sidebar, page previous and next, and badges. The Roles mark is a key |

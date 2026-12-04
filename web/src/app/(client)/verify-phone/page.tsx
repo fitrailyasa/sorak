@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { rememberChoice } from "@/components/auth-fields";
 import { publishAuth } from "@/components/auth-sync";
 import { api } from "@/lib/api-client";
 
@@ -37,7 +38,7 @@ export default function VerifyPhonePage() {
     setError("");
     setBusy(true);
     try {
-      await api("/api/auth/phone/verify", { method: "POST", body: JSON.stringify({ phone, code }) });
+      await api("/api/auth/phone/verify", { method: "POST", body: JSON.stringify({ phone, code, remember: rememberChoice() }) });
       publishAuth(true);
       window.location.href = "/events";
     } catch (caught) {

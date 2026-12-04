@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { GoogleLink, PasswordField, storeRemember } from "@/components/auth-fields";
 import { api } from "@/lib/api-client";
 
 export default function RegisterPage() {
@@ -10,6 +11,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [role, setRole] = useState<"buyer" | "organizer">("buyer");
   const [google, setGoogle] = useState(false);
   const [error, setError] = useState("");
@@ -31,6 +33,7 @@ export default function RegisterPage() {
     setBusy(true);
     try {
       await api("/api/auth/register", { method: "POST", body: JSON.stringify({ displayName: name, email, phone, password, role }) });
+      storeRemember(remember);
       window.location.href = `/verify-email?email=${encodeURIComponent(email.trim())}`;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -44,11 +47,6 @@ export default function RegisterPage() {
     <div className="stack">
       <h1>Register</h1>
       <p>Create an account. The email code is on the next page.</p>
-      {google ? (
-        <p>
-          <a href={`/api/auth/google?role=${role}`}>Continue with Google</a>
-        </p>
-      ) : null}
       <form
         className="card"
         onSubmit={(event) => {
@@ -68,10 +66,7 @@ export default function RegisterPage() {
           Phone number
           <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" autoComplete="tel" maxLength={15} />
         </label>
-        <label>
-          Password
-          <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="new-password" maxLength={80} />
-        </label>
+        <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" maxLength={80} />
         <label>
           Role
           <select value={role} onChange={(event) => setRole(event.target.value === "organizer" ? "organizer" : "buyer")}>
@@ -80,10 +75,15 @@ export default function RegisterPage() {
           </select>
         </label>
         <p>{role === "organizer" ? "An organizer creates events." : "A buyer purchases tickets."}</p>
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+          Remember me
+        </label>
         <button type="submit" disabled={busy || !ready}>
           Register
         </button>
         {error ? <p className="banner">{error}</p> : null}
+        {google ? <GoogleLink href={`/api/auth/google?role=${role}`} label="Sign up with Google" remember={remember} /> : null}
       </form>
       <p>
         Already have an account? <Link href="/login">Login</Link>

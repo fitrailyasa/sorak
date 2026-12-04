@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { GoogleLink, PasswordField } from "@/components/auth-fields";
 import { publishAuth } from "@/components/auth-sync";
 import { ApiError, api, safeNext } from "@/lib/api-client";
 
 export function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [google, setGoogle] = useState(false);
   const [error, setError] = useState("");
   const [needsVerify, setNeedsVerify] = useState(false);
@@ -40,7 +42,7 @@ export function LoginForm() {
     setNeedsVerify(false);
     setBusy(true);
     try {
-      await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password, remember }) });
       publishAuth(true);
       window.location.href = next;
     } catch (caught) {
@@ -56,18 +58,14 @@ export function LoginForm() {
     <div className="stack">
       <h1>Login</h1>
       <p>Sign in with email and password. Test accounts use the password password.</p>
-      {google ? (
-        <p>
-          <a href="/api/auth/google">Continue with Google</a>
-        </p>
-      ) : null}
       <label>
         Email
         <input value={email} onChange={(event) => setEmail(event.target.value)} inputMode="email" autoComplete="email" maxLength={120} />
       </label>
-      <label>
-        Password
-        <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="current-password" maxLength={80} />
+      <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" maxLength={80} />
+      <label className="check">
+        <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+        Remember me
       </label>
       <button type="button" onClick={() => void enter()} disabled={busy || !email.includes("@") || password.length < 8}>
         Login
@@ -78,6 +76,7 @@ export function LoginForm() {
         </p>
       ) : null}
       {error ? <p className="banner">{error}</p> : null}
+      {google ? <GoogleLink href="/api/auth/google" label="Sign in with Google" remember={remember} /> : null}
       <p>
         No account yet? <Link href="/register">Register</Link>
       </p>

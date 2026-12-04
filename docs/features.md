@@ -64,7 +64,7 @@ Role names do not get folders. A permission row stores `surface` as `client` or 
 
 Uses: the `permissions` table (`role_name`, `permission`, `surface`), `GET /api/me` returning `permissions` as `{ key, surface }[]`, one `(client)` layout, and one `(admin)` layout. Seeded surfaces: `admin.users`, `admin.settings`, `admin.roles`, and `admin.catalog` are `admin`. `events.manage`, `door.scan`, and `tickets.buy` are `client`. The same key always has the same surface.
 
-Notes: an account may hold both surfaces and then sees both shells. The client header shows a destination only when the account has that client permission. The admin shell opens when any permission has surface `admin`. Both sites are English. The client site is on a temporary neobrutalism skin: yellow canvas, black borders, hard shadows, and Space Grotesk. The screen contracts are [ui-client](ui-client.md) and [ui-admin](ui-admin.md).
+Notes: an account may hold both surfaces and then sees both shells. The client header shows a destination only when the account has that client permission. The admin shell opens when any permission has surface `admin`. Both sites are English. The client site is on a temporary neobrutalism skin: blue canvas, black borders, hard shadows, and Space Grotesk. The screen contracts are [ui-client](ui-client.md) and [ui-admin](ui-admin.md).
 
 ### Admin console
 

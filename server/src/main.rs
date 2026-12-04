@@ -215,7 +215,17 @@ fn session_of(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 fn set_cookie(app: &App, token: &str) -> HeaderValue {
-    named_cookie(app, &app.cookie, token, 14 * 24 * 3600)
+    session_cookie(app, token, true)
+}
+
+fn session_cookie(app: &App, token: &str, remember: bool) -> HeaderValue {
+    let secure = if app.secure { "; Secure" } else { "" };
+    let max_age = if remember { "; Max-Age=1209600" } else { "" };
+    HeaderValue::from_str(&format!("{}={token}; HttpOnly; Path=/; SameSite=Lax{max_age}{secure}", app.cookie)).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn wants_remember(body: &Value) -> bool {
+    body.get("remember").and_then(Value::as_bool).unwrap_or(true)
 }
 
 fn named_cookie(app: &App, name: &str, token: &str, max_age: u64) -> HeaderValue {
@@ -308,7 +318,7 @@ struct RoleListQuery {
 async fn register(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
     limited(&app, &headers, "register", "", 8, Duration::from_secs(600))?;
     refuse_if_signed_in(&app, &headers)?;
-    Ok(auth_response(&app, app.store.register(&body)?))
+    Ok(auth_response(&app, app.store.register(&body)?, true))
 }
 
 async fn login_email(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
@@ -316,7 +326,7 @@ async fn login_email(State(app): State<std::sync::Arc<App>>, headers: HeaderMap,
     refuse_if_signed_in(&app, &headers)?;
     let email = body.get("email").and_then(Value::as_str).unwrap_or("");
     let password = body.get("password").and_then(Value::as_str).unwrap_or("");
-    Ok(auth_response(&app, app.store.login(email, password)?))
+    Ok(auth_response(&app, app.store.login(email, password)?, wants_remember(&body)))
 }
 
 async fn public_settings(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
@@ -510,7 +520,7 @@ async fn verify_email(State(app): State<std::sync::Arc<App>>, headers: HeaderMap
     refuse_if_signed_in(&app, &headers)?;
     let email = body.get("email").and_then(Value::as_str).unwrap_or("");
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
-    Ok(auth_response(&app, app.store.verify_email(email, code)?))
+    Ok(auth_response(&app, app.store.verify_email(email, code)?, wants_remember(&body)))
 }
 
 async fn request_phone_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
@@ -527,7 +537,7 @@ async fn verify_phone(State(app): State<std::sync::Arc<App>>, headers: HeaderMap
     let pending = session_of(&headers, "pending").unwrap_or_default();
     let phone = body.get("phone").and_then(Value::as_str).unwrap_or("");
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
-    Ok(auth_response(&app, app.store.verify_phone(&pending, phone, code)?))
+    Ok(auth_response(&app, app.store.verify_phone(&pending, phone, code)?, wants_remember(&body)))
 }
 
 async fn pending(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
@@ -553,11 +563,13 @@ async fn google_start(State(app): State<std::sync::Arc<App>>, headers: HeaderMap
     }
     let asked = query_value(request.uri().query().unwrap_or(""), "role");
     let role = if asked == "organizer" { "organizer" } else { "buyer" };
+    let remember = if query_value(request.uri().query().unwrap_or(""), "remember") == "0" { "0" } else { "1" };
     let state = uuid::Uuid::new_v4().to_string();
     let url = google::authorize_url(&config, &state);
     let mut response = redirect(&url);
     response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "oauth", &state, 600));
     response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "signup", role, 600));
+    response.headers_mut().append(header::SET_COOKIE, named_cookie(&app, "remember", remember, 600));
     response
 }
 
@@ -586,13 +598,15 @@ async fn google_callback(State(app): State<std::sync::Arc<App>>, headers: Header
     };
     let Ok(profile) = profile else { return redirect("/login?error=google"); };
     let role = session_of(&headers, "signup").unwrap_or_else(|| "buyer".into());
+    let remember = session_of(&headers, "remember").as_deref() != Some("0");
     let Ok(done) = app.store.finish_google(&profile.sub, &profile.email, &profile.name, &role) else { return redirect("/login?error=google"); };
     match done {
         store::AuthFinish::Session(_, token) => {
             let mut response = redirect("/events");
-            response.headers_mut().append(header::SET_COOKIE, set_cookie(&app, &token));
+            response.headers_mut().append(header::SET_COOKIE, session_cookie(&app, &token, remember));
             response.headers_mut().append(header::SET_COOKIE, clear_named("oauth"));
             response.headers_mut().append(header::SET_COOKIE, clear_named("signup"));
+            response.headers_mut().append(header::SET_COOKIE, clear_named("remember"));
             response.headers_mut().append(header::SET_COOKIE, clear_named("pending"));
             response
         }
@@ -607,11 +621,11 @@ async fn google_callback(State(app): State<std::sync::Arc<App>>, headers: Header
     }
 }
 
-fn auth_response(app: &App, done: store::AuthFinish) -> Response {
+fn auth_response(app: &App, done: store::AuthFinish, remember: bool) -> Response {
     match done {
         store::AuthFinish::Session(body, token) => {
             let mut response = Json(body).into_response();
-            response.headers_mut().append(header::SET_COOKIE, set_cookie(app, &token));
+            response.headers_mut().append(header::SET_COOKIE, session_cookie(app, &token, remember));
             response.headers_mut().append(header::SET_COOKIE, clear_named("pending"));
             response
         }

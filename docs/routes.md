@@ -4,7 +4,7 @@ This map is the pages and the API those pages call. It follows the screens in th
 
 Next.js pages proxy `/api` to the Axum API in `server/` (`API_URL`, default `http://127.0.0.1:8080`). Accounts, events, tickets, holds, payments, sessions, and site settings are stored in MySQL. When an event is published, the program mints one Token-2022 NFT per ticket on the in-process ledger. The token account stays frozen. Payment moves that NFT to the buyer, resale moves the same NFT, and door entry marks the ticket used without burning the NFT. Those transactions are not sent to a public Solana cluster.
 
-There are two layouts. The client layout is English. Its current skin is a temporary neobrutalism pass: yellow canvas, black borders, hard shadows, and Space Grotesk. The admin layout is the shadcn/ui shell in [ui-admin](ui-admin.md). Which layout a page uses comes from the permission `surface` column: `client` (is-client) or `admin` (is-admin). Role names do not get their own layout or folder. The two shells do not wrap each other. The client screen contract is [ui-client](ui-client.md).
+There are two layouts. The client layout is English. Its current skin is a temporary neobrutalism pass: blue canvas, black borders, hard shadows, and Space Grotesk. The admin layout is the shadcn/ui shell in [ui-admin](ui-admin.md). Which layout a page uses comes from the permission `surface` column: `client` (is-client) or `admin` (is-admin). Role names do not get their own layout or folder. The two shells do not wrap each other. The client screen contract is [ui-client](ui-client.md).
 
 ## Running
 
@@ -74,7 +74,7 @@ Manual registration collects name, email, phone, password, and a role of `buyer`
 
 A one-time code is a random 6 digits and is stored as a hash. It is valid only after it is requested, for 5 minutes, and 5 failures lock that request. Twilio is read from the settings JSON (`accountSid`, `authToken`, `from`). If any of those is empty, the phone code is written to the API log and to `data/otp-outbox.log`. Email codes are written there too. Google is read from the same kind of JSON (`clientId`, `clientSecret`, `redirectUri`). If the id or the secret is empty, the Google button returns to `/login?error=google`.
 
-The session is the cookie named by `SESSION_COOKIE`. The default is `session`. The value is a random token, not a person id. The cookie is `httpOnly`, `SameSite=Lax`, and `Secure` in production. Every tab in the browser shares it. Login and register leave for the site when that cookie is already a live session. A second login, registration, email-code sign-in, or phone-code sign-in is `409` `You are already signed in.` Google returns to `/events` instead of starting another account. Logout deletes the token on the server. Signing in or out in one tab reloads the others. The `pending` cookie only marks a phone verification that is not finished.
+The session is the cookie named by `SESSION_COOKIE`. The default is `session`. The value is a random token, not a person id. The cookie is `httpOnly`, `SameSite=Lax`, and `Secure` in production. Remember me, on by default, sets `Max-Age` to 14 days. Turning it off omits `Max-Age`, so the browser drops the cookie when it closes. The server row still lasts 14 days. Google and the later email or phone check use the same choice. Every tab in the browser shares it. Login and register leave for the site when that cookie is already a live session. A second login, registration, email-code sign-in, or phone-code sign-in is `409` `You are already signed in.` Google returns to `/events` instead of starting another account. Logout deletes the token on the server. Signing in or out in one tab reloads the others. The `pending` cookie only marks a phone verification that is not finished.
 
 Roles are stored on the account and in the permissions table. Roles are no longer read from the environment.
 
@@ -104,8 +104,8 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/` | Everyone | Tagline and a link to events |
 | `/events` | Everyone | Name, date, venue, lowest price, quota or sale state |
 | `/events/[eventId]` | Everyone | Schedule, classes, remaining, per-person cap, resale cap in percent and rupiah, sale window, buy, listings |
-| `/login` | Everyone | Email, password, and Google when its keys are set. No email code on this page. After a refused login, an unverified account links to `/verify-email` |
-| `/register` | Everyone | Name, email, phone, password, and buyer or organizer. Submit opens `/verify-email` |
+| `/login` | Everyone | Email, password with an eye control, Remember me, and Login. Google, when its keys are set, sits below Login as Sign in with Google. No email code on this page. After a refused login, an unverified account links to `/verify-email` |
+| `/register` | Everyone | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Sign up with Google sits below Register. Submit opens `/verify-email` |
 | `/verify-email` | A manual registration waiting on the email code | Email and the code. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
 | `/verify-phone` | A registration still waiting on a phone | Phone number and phone code |
 | `/admin` | Any permission with surface `admin` | Dashboard: total users, published events, categories, tickets, OTP state, and whether Google is filled in. Counts are totals, not the current page |
@@ -153,15 +153,15 @@ The `next` parameter on the login page is accepted only when it is a path on thi
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | `{ "email", "password" }` | `{ "person" }` and a cookie. A wrong password is 401. An existing session is 409. An unverified email is 409 `Verify the email first.` with code `verify-email`. The login page links to `/verify-email` |
+| POST | `/api/auth/login` | `{ "email", "password", "remember"? }` | `{ "person" }` and a cookie. `remember` defaults to true and sets `Max-Age` to 14 days. `false` omits `Max-Age`. A wrong password is 401. An existing session is 409. An unverified email is 409 `Verify the email first.` with code `verify-email`. The login page links to `/verify-email` |
 | POST | `/api/auth/register` | `{ "displayName", "email", "phone", "password", "role" }` | `{ "sent": true }` and an email code. `role` is `buyer` or `organizer`. Anything else is 400 `Choose buyer or organizer.` |
 | POST | `/api/auth/email/otp` | `{ "email" }` | `{ "sent": true }` for an account whose email is already verified. 409 when that email is not verified yet |
 | POST | `/api/auth/email/signup` | `{ "email" }` | `{ "sent": true }` for a manual registration that is still unverified. 404 when the email is not registered. 409 when it is already verified |
-| POST | `/api/auth/email/verify` | `{ "email", "code" }` | A session, or `needPhone` plus the `pending` cookie |
+| POST | `/api/auth/email/verify` | `{ "email", "code", "remember"? }` | A session, or `needPhone` plus the `pending` cookie. `remember` defaults to true |
 | POST | `/api/auth/phone/otp` | `{ "phone" }` | `{ "sent": true }`. Requires the pending cookie |
-| POST | `/api/auth/phone/verify` | `{ "phone", "code" }` | `{ "person" }` and a session cookie |
+| POST | `/api/auth/phone/verify` | `{ "phone", "code", "remember"? }` | `{ "person" }` and a session cookie. `remember` defaults to true |
 | GET | `/api/auth/pending` | - | The email and phone still waiting |
-| GET | `/api/auth/google` | `role` query, optional | Redirect to Google, or `/login?error=google`. A new account is `organizer` only when `role=organizer`. Otherwise it is `buyer` |
+| GET | `/api/auth/google` | `role` and `remember` query, optional | Redirect to Google, or `/login?error=google`. A new account is `organizer` only when `role=organizer`. Otherwise it is `buyer`. `remember=0` makes the later session cookie end when the browser closes |
 | GET | `/api/auth/google/callback` | `code`, `state` | A session, or `/verify-phone` when the account is not an admin |
 | DELETE | `/api/auth/session` | - | Logout. Body `{ "loggedOut": true }` |
 | GET | `/api/me` | - | `{ "person", "permissions", "impersonating" }`. `person` is null when signed out. `permissions` is `{ "key", "surface" }[]` for that account. `surface` is `client` or `admin`. `impersonating` is true while `impersonator` still belongs to an account with an admin-surface permission |

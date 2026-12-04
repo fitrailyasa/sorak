@@ -11,7 +11,7 @@ The client shell is plain page CSS, not shadcn. The current skin is a temporary 
 | Piece | What it is for |
 | --- | --- |
 | Next.js route group `(client)` | Home, events, login, register, verify phone, identity, step-up, checkout, my tickets, wallet ticket, organizer, and door. One layout wraps them in `SiteShell` |
-| `.site` | Unlayered CSS. A temporary neobrutalism skin: yellow dotted canvas, white sheet, black 3px borders, hard offset shadows, Space Grotesk. It beats layered Tailwind, so admin utilities do not restyle these pages |
+| `.site` | Unlayered CSS. A temporary neobrutalism skin: blue dotted canvas, white sheet, black 3px borders, hard offset shadows, Space Grotesk. It beats layered Tailwind, so admin utilities do not restyle these pages |
 | `web/src/components/header.tsx` | The top bar. The title comes from public settings |
 | `api()` in `web/src/lib/api-client.ts` | `credentials: "include"`, `cache: "no-store"`. A failure without an `error` field shows `Request failed.` A server or proxy failure shows `The server is unavailable. Try again.` |
 | `safeNext` | Keeps `next` on this site. See [guards](guards.md) |
@@ -40,8 +40,8 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/` | Tagline and a link to events |
 | `/events` | Name, date, venue, lowest face price, sold-out or sale state |
 | `/events/[eventId]` | Schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
-| `/login` | Email and password. Google only when public settings say it is configured. No email code on this page. A link to `/verify-email` appears only after a login attempt for an account that is not verified yet |
-| `/register` | Name, email, phone, password, and buyer or organizer. Submit opens `/verify-email` |
+| `/login` | Email and password, with an eye control on the password. Remember me is on by default. Google, when configured, is below Login and shows the Google mark: Sign in with Google. No email code on this page. A link to `/verify-email` appears only after a login attempt for an account that is not verified yet |
+| `/register` | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Register is above Sign up with Google. Submit opens `/verify-email` |
 | `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
 | `/verify-phone` | Phone and phone code, for a registration that is still pending |
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
