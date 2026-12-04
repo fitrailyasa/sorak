@@ -102,6 +102,7 @@ async fn main() {
         .route("/api/admin/users", get(admin_users).post(create_user))
         .route("/api/admin/users/{personId}", axum::routing::patch(save_user).delete(delete_user))
         .route("/api/admin/users/{personId}/impersonate", post(impersonate_user))
+        .route("/api/admin/users/{personId}/active", post(set_user_active))
         .route("/api/admin/impersonate/stop", post(stop_impersonation))
         .route("/api/admin/roles/bulk", post(bulk_roles))
         .route("/api/admin/roles", get(admin_roles).post(create_role))
@@ -370,6 +371,12 @@ async fn create_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap,
 async fn save_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(person_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-write", 30)?;
     Ok(Json(app.store.save_user(&require_session(&app, &headers)?, &person_id, &body)?))
+}
+
+async fn set_user_active(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(person_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    let active = body.get("active").and_then(Value::as_bool).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Choose on or off."))?;
+    Ok(Json(app.store.set_user_active(&require_session(&app, &headers)?, &person_id, active)?))
 }
 
 async fn delete_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(person_id): Path<String>) -> ApiResult<Json<Value>> {

@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { confirmAlert } from "@/lib/alert";
 import { publishAuth } from "@/components/auth-sync";
@@ -26,6 +27,7 @@ type AdminUser = {
   phone: string;
   roles: string[];
   enabled?: boolean;
+  emailVerified?: boolean;
 };
 
 type RoleRow = { role: string };
@@ -161,6 +163,19 @@ export default function UsersPage() {
     }
   }
 
+  async function setActive(user: AdminUser, active: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/admin/users/${user.id}/active`, { method: "POST", body: JSON.stringify({ active }) });
+      setReload((value) => value + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(user: AdminUser) {
     const yes = await confirmAlert("Delete user", "Delete this user? This cannot be undone.");
     if (!yes) return;
@@ -245,13 +260,14 @@ export default function UsersPage() {
             <TableHead>Phone</TableHead>
             <TableHead>Roles</TableHead>
             <TableHead>Enabled</TableHead>
+            <TableHead>Verified</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
           {users.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={bulkActions.length > 0 ? 7 : 6}>No users.</TableCell>
+              <TableCell colSpan={bulkActions.length > 0 ? 8 : 7}>No users.</TableCell>
             </TableRow>
           ) : users.map((user) => (
             <TableRow key={user.id}>
@@ -265,6 +281,14 @@ export default function UsersPage() {
                 </span>
               </TableCell>
               <TableCell><ToneBadge tone={user.enabled === false ? "off" : "on"}>{user.enabled === false ? "Off" : "On"}</ToneBadge></TableCell>
+              <TableCell>
+                <Switch
+                  checked={user.emailVerified !== false}
+                  disabled={!grants.can("edit-user") || busy}
+                  aria-label={`Verified ${user.displayName || user.email || "user"}`}
+                  onCheckedChange={(checked) => void setActive(user, checked === true)}
+                />
+              </TableCell>
               <TableCell>
                 <span className="flex justify-end gap-1">
                   {grants.can("impersonate-user") ? <IconButton label="Impersonate" variant="outline" onClick={() => void impersonate(user)}><LogInIcon /></IconButton> : null}

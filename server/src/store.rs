@@ -553,6 +553,24 @@ impl Store {
         })
     }
 
+    pub fn set_user_active(&self, session: &str, person_id: &str, active: bool) -> ApiResult<Value> {
+        admin_id(person_id)?;
+        self.with(|conn| {
+            let actor = require_any(conn, session, &["edit-user"])?;
+            let person = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
+            if !active && actor.id == person.id {
+                return Err(ApiError::new(StatusCode::CONFLICT, "You cannot deactivate your own account."));
+            }
+            let flag = i64::from(active);
+            conn.execute("UPDATE people SET email_verified = ?1, phone_verified = CASE WHEN ?1 = 1 THEN 1 ELSE phone_verified END WHERE id = ?2", params![flag, person.id]).map_err(db_err)?;
+            if !active {
+                conn.execute("DELETE FROM sessions WHERE person_id = ?1", params![person.id]).map_err(db_err)?;
+            }
+            let person = load_person(conn, &person.id)?.unwrap_or(person);
+            Ok(json!({ "person": person_view(&person) }))
+        })
+    }
+
     pub fn save_profile(&self, session: &str, body: &Value) -> ApiResult<Value> {
         let name = admin_text(body.get("displayName"), "Name is required.", 80)?;
         let email = admin_email(body.get("email").and_then(Value::as_str).unwrap_or(""))?;
@@ -4240,6 +4258,38 @@ mod tests {
         assert!(public.get("clientSecret").is_none());
         assert!(public.get("authToken").is_none());
         assert!(store.wallet(&session).is_err());
+    }
+
+    #[test]
+    fn admin_activates_a_manual_registration() {
+        let (store, inbox, _guard) = store_at();
+        let admin = register_as(&store, inbox.as_ref(), "Admin", "active-admin@example.com", "081200000081", "buyer");
+        match store.register(&json!({
+            "displayName": "Wait", "email": "waiting@example.com", "phone": "081200000082", "password": "password", "role": "buyer"
+        })).unwrap() {
+            AuthFinish::Sent(_) => {}
+            AuthFinish::Session(_, _) | AuthFinish::NeedPhone(_, _) => panic!("manual registration sends an email code"),
+        }
+        match store.login("waiting@example.com", "password") {
+            Err(error) => assert_eq!(error.message, "Verify the email first."),
+            Ok(_) => panic!("an unverified email signed in"),
+        }
+        let listed = store.admin_users(&admin, "waiting@example.com", "", "1", "10").unwrap();
+        assert_eq!(listed["users"][0]["emailVerified"], false);
+        let id = listed["users"][0]["id"].as_str().unwrap();
+        let turned = store.set_user_active(&admin, id, true).unwrap();
+        assert_eq!(turned["person"]["emailVerified"], true);
+        assert!(store.login("waiting@example.com", "password").is_ok());
+        store.set_user_active(&admin, id, false).unwrap();
+        match store.login("waiting@example.com", "password") {
+            Err(error) => assert_eq!(error.message, "Verify the email first."),
+            Ok(_) => panic!("a deactivated account signed in"),
+        }
+        assert_eq!(store.set_user_active(&admin, &admin_person(&store, &admin), false).unwrap_err().message, "You cannot deactivate your own account.");
+    }
+
+    fn admin_person(store: &Store, session: &str) -> String {
+        store.me(Some(session), None).unwrap()["person"]["id"].as_str().unwrap().to_string()
     }
 
     #[test]

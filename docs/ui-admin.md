@@ -34,7 +34,7 @@ Installed shadcn pieces the admin screens actually mount:
 | Select | Page size, the permission filter on roles, event status, the event filter, the category filter, ticket state, and the bulk action on each table. An item value cannot be empty, so "all" means every row and "none" means no bulk action yet |
 | DropdownMenu, DropdownMenuCheckboxItem | The user role filter. Several roles can stay checked. `closeOnClick` is false so the menu stays open |
 | Checkbox | One box per role in the user modal, one box per permission in the role modal, and one box per row for bulk actions |
-| Switch | The one-time-code setting, and resale on a category |
+| Switch | The phone-code setting, resale on a category, and verified on a user row |
 | Dialog | Create and edit for users, roles, events, categories, and tickets. Settings does not use one |
 | Alert | SweetAlert. An error or a success line opens a popup. Delete and bulk apply confirm in SweetAlert |
 | Pagination | Previous and next around the `page / pages` text |
@@ -109,6 +109,8 @@ Users, roles, events, categories, and tickets each have a checkbox on the row an
 | Pages | Previous, next, and the `page / pages` label. Past the end is an empty page with the real total |
 
 Create and edit open a modal. Delete sits beside edit on the row and confirms in SweetAlert. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is also refused when a ticket, hold, or event still points at the account.
+
+The Verified column is a switch. It needs `edit-user`. On marks the email verified, and the phone verified, so a manual registration can sign in without the code. Off clears the email verification, signs that account out, and the next login asks for the email code again. You cannot turn off your own row.
 
 Impersonate is an action on the row. It opens the client site as that account. Return is "Stop impersonating" in this shell and "Back to admin" in the client header. See [routes](routes.md) for the cookie.
 
