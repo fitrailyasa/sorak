@@ -9,9 +9,6 @@ import { ApiError, api, safeNext } from "@/lib/api-client";
 export function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
-  const [otp, setOtp] = useState(false);
   const [google, setGoogle] = useState(false);
   const [error, setError] = useState("");
   const [needsVerify, setNeedsVerify] = useState(false);
@@ -33,15 +30,9 @@ export function LoginForm() {
         setReady(true);
       })
       .catch(() => setReady(true));
-    api<{ otpEnabled?: boolean; googleEnabled?: boolean }>("/api/settings/public")
-      .then((body) => {
-        setOtp(Boolean(body.otpEnabled));
-        setGoogle(Boolean(body.googleEnabled));
-      })
-      .catch(() => {
-        setOtp(false);
-        setGoogle(false);
-      });
+    api<{ googleEnabled?: boolean }>("/api/settings/public")
+      .then((body) => setGoogle(Boolean(body.googleEnabled)))
+      .catch(() => setGoogle(false));
   }, []);
 
   async function enter() {
@@ -55,32 +46,6 @@ export function LoginForm() {
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "verify-email") setNeedsVerify(true);
       else setError(caught instanceof Error ? caught.message : "Failed.");
-      setBusy(false);
-    }
-  }
-
-  async function requestCode() {
-    setError("");
-    setBusy(true);
-    try {
-      await api("/api/auth/email/otp", { method: "POST", body: JSON.stringify({ email }) });
-      setSent(true);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function verify() {
-    setError("");
-    setBusy(true);
-    try {
-      const body = await api<{ needPhone?: boolean }>("/api/auth/email/verify", { method: "POST", body: JSON.stringify({ email, code }) });
-      if (!body.needPhone) publishAuth(true);
-      window.location.href = body.needPhone ? "/verify-phone" : next;
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed.");
       setBusy(false);
     }
   }
@@ -107,21 +72,6 @@ export function LoginForm() {
       <button type="button" onClick={() => void enter()} disabled={busy || !email.includes("@") || password.length < 8}>
         Login
       </button>
-      {otp ? (
-        <>
-          <button type="button" onClick={() => void requestCode()} disabled={busy || !email.includes("@")}>
-            Send email code
-          </button>
-          {sent ? <p>Code sent to {email}. It is valid for 5 minutes.</p> : null}
-          <label>
-            Email code
-            <input value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" maxLength={6} />
-          </label>
-          <button type="button" onClick={() => void verify()} disabled={busy || code.length !== 6}>
-            Sign in with a code
-          </button>
-        </>
-      ) : null}
       {needsVerify ? (
         <p>
           <Link href={`/verify-email?email=${encodeURIComponent(email.trim())}`}>Verify your email</Link>

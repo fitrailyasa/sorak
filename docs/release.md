@@ -164,7 +164,7 @@ Public and buyer:
 | Home | Tagline, short explanation, link to events |
 | Event list | Name, date, venue, lowest face price, sold-out state |
 | Event detail | Schedule, venue, each class with face price, remaining count, per-person limit, resale cap in percent and rupiah, sale window, primary action to buy, resale listings at or below the cap |
-| Login | Email and password. Google when the database has a client id and secret. A one-time code only while that switch is on |
+| Login | Email and password. Google when the database has a client id and secret. No email code on this page. A link to verify appears only after a login attempt for an account that is not verified yet |
 | Identity | The shipped check (face and/or linked account) and the display name |
 | Step-up | Why a check is needed, in calm language, and the check itself |
 | Checkout | Class, quantity, IDR total, pay, cancel. A local-ledger signature pays the hold and does not move the NFT |

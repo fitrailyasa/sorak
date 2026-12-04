@@ -40,7 +40,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/` | Tagline and a link to events |
 | `/events` | Name, date, venue, lowest face price, sold-out or sale state |
 | `/events/[eventId]` | Schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
-| `/login` | Email and password. Google only when public settings say it is configured. A one-time code only while that switch is on. An unverified manual registration shows a link to `/verify-email` |
+| `/login` | Email and password. Google only when public settings say it is configured. No email code on this page. A link to `/verify-email` appears only after a login attempt for an account that is not verified yet |
 | `/register` | Name, email, phone, password, and buyer or organizer. Submit opens `/verify-email` |
 | `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
 | `/verify-phone` | Phone and phone code, for a registration that is still pending |
