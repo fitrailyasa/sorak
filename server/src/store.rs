@@ -1180,7 +1180,27 @@ impl Store {
                     }
                     changes.push((class, row.get("resaleAllowed").and_then(Value::as_bool) == Some(false), next_cap));
                 }
-                tx.execute("UPDATE events SET description = ?1, artwork = ?2 WHERE id = ?3", params![description, artwork, event.id]).map_err(db_err)?;
+                let start = if body.get("start").is_some() { require_date(body.get("start"), "The start time is not valid.")? } else { event.start.clone() };
+                let end = if body.get("end").is_some() { require_date(body.get("end"), "The end time is not valid.")? } else { event.end.clone() };
+                let door_time = if body.get("doorTime").is_some() { require_date(body.get("doorTime"), "The door time is not valid.")? } else { event.door_time.clone() };
+                let sale_open = if body.get("saleOpen").is_some() { require_date(body.get("saleOpen"), "The sale opening time is not valid.")? } else { event.sale_open.clone() };
+                let sale_close = if body.get("saleClose").is_some() { require_date(body.get("saleClose"), "The sale closing time is not valid.")? } else { event.sale_close.clone() };
+                check_window(&EventInput {
+                    name: event.name.clone(),
+                    description: description.clone(),
+                    venue: event.venue.clone(),
+                    start: start.clone(),
+                    end: end.clone(),
+                    door_time: door_time.clone(),
+                    artwork: artwork.clone(),
+                    sale_open: sale_open.clone(),
+                    sale_close: sale_close.clone(),
+                    classes: Vec::new(),
+                })?;
+                tx.execute(
+                    "UPDATE events SET description = ?1, artwork = ?2, start_at = ?3, end_at = ?4, door_time = ?5, sale_open = ?6, sale_close = ?7 WHERE id = ?8",
+                    params![description, artwork, start, end, door_time, sale_open, sale_close, event.id],
+                ).map_err(db_err)?;
                 for (mut class, off, next_cap) in changes {
                     let mut account = chain::class_account(&event.id, &class.id, class.face_price as u64, class.quantity as u32, class.issued_count as u32, class.resale_allowed, class.cap_percent.unwrap_or(0) as u16);
                     if off {
@@ -1391,7 +1411,7 @@ impl Store {
                 "SELECT e.id, e.name, e.venue, e.status, e.start_at, e.end_at, e.door_time, e.sale_open, e.sale_close, e.description, e.artwork, IFNULL(p.display_name, ''), (SELECT COUNT(*) FROM classes c WHERE c.event_id = e.id), (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id) FROM events e LEFT JOIN people p ON p.id = e.organizer_id WHERE (LOWER(e.name) LIKE ?1 OR LOWER(e.venue) LIKE ?1) AND (?2 = '' OR e.status = ?2) ORDER BY e.name, e.id LIMIT {limit} OFFSET {offset}"
             )).map_err(db_err)?;
             let events = stmt.query_map(params![pattern, status], read_admin_event).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
-            Ok(json!({ "events": events, "page": page, "pageSize": page_size, "total": total }))
+            Ok(json!({ "events": events, "organizers": organizer_options(conn)?, "page": page, "pageSize": page_size, "total": total }))
         })
     }
 
@@ -1403,24 +1423,82 @@ impl Store {
         let artwork = admin_optional(body.get("artwork"), 200)?;
         self.with(|conn| {
             require_admin(conn, session, "admin.catalog")?;
-            let event = admin_event(conn, event_id)?;
-            let (start, end, door, sale_open, sale_close) = if event.status == "draft" {
-                let start = require_date(body.get("start"), "Start time is not valid.")?;
-                let end = require_date(body.get("end"), "End time is not valid.")?;
-                let door = require_date(body.get("doorTime"), "Door time is not valid.")?;
-                let sale_open = require_date(body.get("saleOpen"), "Sale open is not valid.")?;
-                let sale_close = require_date(body.get("saleClose"), "Sale close is not valid.")?;
-                admin_window(&start, &end, &door, &sale_open, &sale_close)?;
-                (start, end, door, sale_open, sale_close)
-            } else {
-                (event.start.clone(), event.end.clone(), event.door_time.clone(), event.sale_open.clone(), event.sale_close.clone())
-            };
+            admin_event(conn, event_id)?;
+            let start = require_date(body.get("start"), "Start time is not valid.")?;
+            let end = require_date(body.get("end"), "End time is not valid.")?;
+            let door = require_date(body.get("doorTime"), "Door time is not valid.")?;
+            let sale_open = require_date(body.get("saleOpen"), "Sale open is not valid.")?;
+            let sale_close = require_date(body.get("saleClose"), "Sale close is not valid.")?;
+            admin_window(&start, &end, &door, &sale_open, &sale_close)?;
             conn.execute(
                 "UPDATE events SET name=?1, description=?2, venue=?3, artwork=?4, start_at=?5, end_at=?6, door_time=?7, sale_open=?8, sale_close=?9 WHERE id=?10",
                 params![name, description, venue, artwork, start, end, door, sale_open, sale_close, event_id],
             ).map_err(db_err)?;
             let saved = admin_event(conn, event_id)?;
             Ok(admin_event_one(conn, &saved)?)
+        })
+    }
+
+    pub fn admin_create_event(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let name = admin_text(body.get("name"), "Name is required.", 120)?;
+        let description = admin_optional(body.get("description"), 2000)?;
+        let venue = admin_text(body.get("venue"), "Venue is required.", 160)?;
+        let artwork = admin_optional(body.get("artwork"), 200)?;
+        let start = require_date(body.get("start"), "Start time is not valid.")?;
+        let end = require_date(body.get("end"), "End time is not valid.")?;
+        let door = require_date(body.get("doorTime"), "Door time is not valid.")?;
+        let sale_open = require_date(body.get("saleOpen"), "Sale open is not valid.")?;
+        let sale_close = require_date(body.get("saleClose"), "Sale close is not valid.")?;
+        admin_window(&start, &end, &door, &sale_open, &sale_close)?;
+        let organizer_id = body.get("organizerId").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if organizer_id.is_empty() {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose an organizer."));
+        }
+        admin_id(&organizer_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let organizer = load_person(conn, &organizer_id)?.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Choose an organizer."))?;
+            if !organizer.roles.iter().any(|role| role == "organizer") {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose an organizer."));
+            }
+            let id = Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT INTO events (id, organizer_id, name, description, venue, start_at, end_at, door_time, artwork, sale_open, sale_close, status) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'draft')",
+                params![id, organizer_id, name, description, venue, start, end, door, artwork, sale_open, sale_close],
+            ).map_err(db_err)?;
+            let saved = admin_event(conn, &id)?;
+            admin_event_one(conn, &saved)
+        })
+    }
+
+    pub fn admin_delete_event(&self, session: &str, event_id: &str) -> ApiResult<Value> {
+        admin_id(event_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let event = admin_event(conn, event_id)?;
+            let busy: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM tickets WHERE event_id = ?1 AND state <> 'issued'",
+                params![event.id],
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            let live: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM holds INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1 AND holds.status IN ('open', 'confirming', 'paid')",
+                params![event.id],
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            if busy > 0 || live > 0 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This event still has a sold or held ticket."));
+            }
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            tx.execute("DELETE payments FROM payments INNER JOIN holds ON holds.id = payments.hold_id INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
+            tx.execute("DELETE holds FROM holds INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
+            tx.execute("DELETE attempts FROM attempts INNER JOIN classes ON classes.id = attempts.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
+            tx.execute("DELETE history FROM history INNER JOIN tickets ON tickets.id = history.ticket_id WHERE tickets.event_id = ?1", params![event.id]).map_err(db_err)?;
+            tx.execute("DELETE FROM tickets WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
+            tx.execute("DELETE FROM classes WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
+            tx.execute("DELETE FROM events WHERE id = ?1", params![event.id]).map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "deleted": true }))
         })
     }
 
@@ -2546,6 +2624,11 @@ fn refuse_changed(body: &Value, key: &str, current: i64, message: &str) -> ApiRe
         return Err(ApiError::new(StatusCode::BAD_REQUEST, message));
     }
     Ok(())
+}
+
+fn organizer_options(conn: &Connection) -> ApiResult<Vec<Value>> {
+    let stmt = conn.prepare("SELECT id, display_name FROM people WHERE CONCAT(',', roles, ',') LIKE '%,organizer,%' ORDER BY display_name, id").map_err(db_err)?;
+    stmt.query_map(params![], |row| Ok(json!({ "id": row.get::<String>(0)?, "name": row.get::<String>(1)? }))).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
 fn admin_event(conn: &Connection, id: &str) -> ApiResult<EventRow> {
@@ -3953,5 +4036,41 @@ mod tests {
         assert!(store.wallet(temporary).is_err());
         store.logout(&admin).unwrap();
         store.logout(again["token"].as_str().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn admin_creates_edits_times_and_deletes_an_event() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        let created = store.admin_create_event(&admin, &json!({
+            "name": "Uji Coba",
+            "description": "A draft.",
+            "venue": "Hall",
+            "artwork": "",
+            "organizerId": "p-studio",
+            "start": "2026-12-20T10:00:00.000Z",
+            "end": "2026-12-20T13:00:00.000Z",
+            "doorTime": "2026-12-20T09:00:00.000Z",
+            "saleOpen": "2026-12-01T00:00:00.000Z",
+            "saleClose": "2026-12-19T00:00:00.000Z"
+        })).unwrap();
+        assert_eq!(created["status"], "draft");
+        let id = created["id"].as_str().unwrap().to_string();
+        let saved = store.admin_save_event(&admin, "konser-utara", &json!({
+            "name": "Konser Utara",
+            "description": "On sale. Regular and VIP categories, plus one resale listing.",
+            "venue": "Gelora Utara",
+            "artwork": "Black and white poster",
+            "start": "2026-12-21T10:00:00.000Z",
+            "end": "2026-12-21T13:00:00.000Z",
+            "doorTime": "2026-12-21T09:00:00.000Z",
+            "saleOpen": "2026-12-01T00:00:00.000Z",
+            "saleClose": "2026-12-20T00:00:00.000Z"
+        })).unwrap();
+        assert!(saved["start"].as_str().unwrap().starts_with("2026-12-21T10:00:00"));
+        assert!(store.admin_delete_event(&admin, "konser-utara").is_err());
+        assert!(store.admin_delete_event(&admin, &id).unwrap()["deleted"].as_bool().unwrap());
+        assert!(store.admin_events(&admin, "Uji Coba", "", "1", "10").unwrap()["events"].as_array().unwrap().is_empty());
     }
 }

@@ -38,12 +38,17 @@ impl Limiter {
 }
 
 fn allow_redis(connection: &mut redis::Connection, key: &str, max: usize, window: Duration) -> bool {
+    let seconds = window.as_secs().max(1);
     let count: i64 = match redis::cmd("INCR").arg(key).query(connection) {
         Ok(count) => count,
         Err(_) => return false,
     };
-    if count == 1 {
-        let seconds = window.as_secs().max(1);
+    let ttl: i64 = redis::cmd("TTL").arg(key).query(connection).unwrap_or(-2);
+    if ttl < 0 && count > max as i64 {
+        let _: Result<String, _> = redis::cmd("SET").arg(key).arg(1_i64).arg("EX").arg(seconds).query(connection);
+        return true;
+    }
+    if ttl < 0 {
         let _: Result<i64, _> = redis::cmd("EXPIRE").arg(key).arg(seconds).query(connection);
     }
     count > 0 && (count as usize) <= max

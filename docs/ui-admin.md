@@ -147,7 +147,7 @@ Seeded surfaces:
 | Status | All, draft, or published |
 | Show | 10, 50, or 100 |
 
-Columns are name, venue, organizer, status, categories, tickets, and the edit action. Edit opens a modal. Name (120), description (2000), venue (160), and artwork (200) can change at any status. Start, end, door, sale open, and sale close can change only while the event is a draft. Status, the organizer, and the minted tickets stay as they are. This page does not publish and does not mint.
+Columns are name, venue, organizer, status, categories, tickets, and the edit action. Create and edit open a modal. Delete asks for confirmation in that modal. Name (120), description (2000), venue (160), artwork (200), start, end, door, sale open, and sale close can change at any status. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
 
 ## Categories
 

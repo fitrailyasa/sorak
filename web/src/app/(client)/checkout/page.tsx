@@ -54,13 +54,18 @@ export default function CheckoutPage() {
     setError("");
     try {
       for (let attempt = 0; attempt < 20; attempt += 1) {
-        const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${id}/confirm`, { method: "POST" });
-        if (body.paid) {
-          window.sessionStorage.removeItem(payingKey(id));
-          window.location.href = "/my-tickets";
-          return;
+        try {
+          const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${id}/confirm`, { method: "POST" });
+          if (body.paid) {
+            window.sessionStorage.removeItem(payingKey(id));
+            window.location.href = "/my-tickets";
+            return;
+          }
+        } catch (caught) {
+          const message = caught instanceof Error ? caught.message : "";
+          if (!message.includes("Too many attempts")) throw caught;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 400));
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
       }
       setError("Payment is still pending. The ticket shows on My tickets after the gateway confirms it.");
     } catch (caught) {

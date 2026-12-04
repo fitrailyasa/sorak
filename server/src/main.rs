@@ -104,8 +104,8 @@ async fn main() {
         .route("/api/admin/impersonate/stop", post(stop_impersonation))
         .route("/api/admin/roles", get(admin_roles).post(create_role))
         .route("/api/admin/roles/{role}", axum::routing::patch(save_role).delete(delete_role))
-        .route("/api/admin/events", get(admin_events))
-        .route("/api/admin/events/{eventId}", axum::routing::patch(save_admin_event))
+        .route("/api/admin/events", get(admin_events).post(create_admin_event))
+        .route("/api/admin/events/{eventId}", axum::routing::patch(save_admin_event).delete(delete_admin_event))
         .route("/api/admin/categories", get(admin_categories).post(create_admin_category))
         .route("/api/admin/categories/{categoryId}", axum::routing::patch(save_admin_category).delete(delete_admin_category))
         .route("/api/admin/tickets", get(admin_tickets))
@@ -388,6 +388,16 @@ async fn save_admin_event(State(app): State<std::sync::Arc<App>>, headers: Heade
     Ok(Json(app.store.admin_save_event(&require_session(&app, &headers)?, &event_id, &body)?))
 }
 
+async fn create_admin_event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_create_event(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn delete_admin_event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_delete_event(&require_session(&app, &headers)?, &event_id)?))
+}
+
 async fn admin_categories(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-list", 600)?;
     Ok(Json(app.store.admin_categories(&require_session(&app, &headers)?, &query.q, &query.event, &query.page, &query.page_size)?))
@@ -637,22 +647,22 @@ async fn cancel_hold(State(app): State<std::sync::Arc<App>>, headers: HeaderMap,
 }
 
 async fn prepare_payment(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
-    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    limited(&app, &headers, "checkout", "", 40, Duration::from_secs(600))?;
     Ok(Json(app.store.prepare_payment(&require_session(&app, &headers)?, &hold_id, &body)?))
 }
 
 async fn pay(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
-    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    limited(&app, &headers, "checkout", "", 40, Duration::from_secs(600))?;
     Ok(Json(app.store.pay(&require_session(&app, &headers)?, &hold_id, &body)?))
 }
 
 async fn start_gateway(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
-    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    limited(&app, &headers, "checkout", "", 40, Duration::from_secs(600))?;
     Ok(Json(app.store.start_gateway(&require_session(&app, &headers)?, &hold_id, &body)?))
 }
 
 async fn confirm_gateway(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>) -> ApiResult<Json<Value>> {
-    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    limited(&app, &headers, "confirm", "", 240, Duration::from_secs(600))?;
     Ok(Json(app.store.confirm_gateway(&require_session(&app, &headers)?, &hold_id)?))
 }
 
@@ -679,7 +689,7 @@ async fn paymenku_notice(State(app): State<std::sync::Arc<App>>, headers: Header
 }
 
 async fn retry_hold(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(hold_id): Path<String>) -> ApiResult<Json<Value>> {
-    limited(&app, &headers, "pay", "", 15, Duration::from_secs(600))?;
+    limited(&app, &headers, "checkout", "", 40, Duration::from_secs(600))?;
     Ok(Json(app.store.retry(&require_session(&app, &headers)?, &hold_id)?))
 }
 

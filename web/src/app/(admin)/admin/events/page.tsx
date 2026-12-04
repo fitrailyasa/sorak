@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
-import { CheckIcon, PencilIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,33 @@ type AdminEvent = {
   ticketCount: number;
 };
 
+type OrganizerOption = { id: string; name: string };
+
+function localShift(hours: number) {
+  const date = new Date(Date.now() + hours * 60 * 60 * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function blankEvent(): AdminEvent {
+  return {
+    id: "",
+    name: "",
+    venue: "",
+    status: "draft",
+    start: localShift(48),
+    end: localShift(51),
+    doorTime: localShift(47),
+    saleOpen: localShift(-1),
+    saleClose: localShift(36),
+    description: "",
+    artwork: "",
+    organizerName: "",
+    categoryCount: 0,
+    ticketCount: 0,
+  };
+}
+
 export default function EventsPage() {
   const [rows, setRows] = useState<AdminEvent[]>([]);
   const [total, setTotal] = useState(0);
@@ -43,8 +70,11 @@ export default function EventsPage() {
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const [editing, setEditing] = useState<AdminEvent | null>(null);
+  const [editing, setEditing] = useState<AdminEvent | "new" | null>(null);
   const [form, setForm] = useState<AdminEvent | null>(null);
+  const [organizers, setOrganizers] = useState<OrganizerOption[]>([]);
+  const [organizerId, setOrganizerId] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -69,14 +99,23 @@ export default function EventsPage() {
     const params = new URLSearchParams({ q: search, page: String(page), pageSize: String(pageSize) });
     if (status !== "all") params.set("status", status);
     if (!ready) return;
-    api<{ events: AdminEvent[]; total: number }>(`/api/admin/events?${params}`)
+    api<{ events: AdminEvent[]; organizers?: OrganizerOption[]; total: number }>(`/api/admin/events?${params}`)
       .then((body) => {
         setRows(body.events);
         setTotal(body.total);
+        setOrganizers(body.organizers ?? []);
         setError("");
       })
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
   }, [ready, search, status, page, pageSize, reload]);
+
+  function openCreate() {
+    setForm(blankEvent());
+    setOrganizerId(organizers[0]?.id ?? "");
+    setConfirming(false);
+    setEditing("new");
+    setError("");
+  }
 
   function openEdit(row: AdminEvent) {
     setForm({
@@ -87,6 +126,7 @@ export default function EventsPage() {
       saleOpen: toLocalInput(row.saleOpen),
       saleClose: toLocalInput(row.saleClose),
     });
+    setConfirming(false);
     setEditing(row);
     setError("");
   }
@@ -96,20 +136,37 @@ export default function EventsPage() {
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/events/${form.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: form.name,
-          description: form.description,
-          venue: form.venue,
-          artwork: form.artwork,
-          start: fromLocalInput(form.start),
-          end: fromLocalInput(form.end),
-          doorTime: fromLocalInput(form.doorTime),
-          saleOpen: fromLocalInput(form.saleOpen),
-          saleClose: fromLocalInput(form.saleClose),
-        }),
-      });
+      const body = {
+        name: form.name,
+        description: form.description,
+        venue: form.venue,
+        artwork: form.artwork,
+        start: fromLocalInput(form.start),
+        end: fromLocalInput(form.end),
+        doorTime: fromLocalInput(form.doorTime),
+        saleOpen: fromLocalInput(form.saleOpen),
+        saleClose: fromLocalInput(form.saleClose),
+      };
+      if (editing === "new") {
+        await api("/api/admin/events", { method: "POST", body: JSON.stringify({ ...body, organizerId }) });
+      } else {
+        await api(`/api/admin/events/${form.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      }
+      setEditing(null);
+      setReload((value) => value + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!form || editing === "new") return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/admin/events/${form.id}`, { method: "DELETE" });
       setEditing(null);
       setReload((value) => value + 1);
     } catch (caught) {
@@ -139,7 +196,10 @@ export default function EventsPage() {
 
   return (
     <div className="grid gap-4">
-      <h1 className="text-2xl font-semibold">Events</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Events</h1>
+        <IconButton label="Create event" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
+      </div>
       {error && !editing ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
@@ -198,14 +258,31 @@ export default function EventsPage() {
         </Table>
       </div>
       <Pager page={page} pages={pages} onPage={setPage} />
-      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { setEditing(null); setConfirming(false); } }}>
         <DialogContent className={dialogClass}>
           <DialogHeader>
-            <DialogTitle>Edit event</DialogTitle>
-            <DialogDescription>{draftEvent ? "This draft can still change its times." : "Scheduled times stay fixed after publish. Open doors now only moves the door time to this moment."}</DialogDescription>
+            <DialogTitle>{editing === "new" ? "Create event" : "Edit event"}</DialogTitle>
+            <DialogDescription>
+              {editing === "new"
+                ? "A new event starts as a draft. Add categories after it is saved."
+                : "Name, venue, artwork, and the scheduled times can all be changed. An event with a sold or held ticket cannot be deleted."}
+            </DialogDescription>
           </DialogHeader>
-          {form ? (
+          {confirming ? (
+            <p>Delete this event? Issued tickets that nobody has bought are removed with it. This cannot be undone.</p>
+          ) : form ? (
             <div className="grid gap-3">
+              {editing === "new" ? (
+                <Label className="grid gap-1.5">
+                  Organizer
+                  <Select value={organizerId || "none"} onValueChange={(value) => setOrganizerId(!value || value === "none" ? "" : value)}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {organizers.length === 0 ? <SelectItem value="none">No organizer</SelectItem> : organizers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name || item.id}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Label>
+              ) : null}
               <Label className="grid gap-1.5">Name<Input value={form.name} maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Label>
               <Label className="grid gap-1.5">Venue<Input value={form.venue} maxLength={160} onChange={(event) => setForm({ ...form, venue: event.target.value })} /></Label>
               <Label className="grid gap-1.5">Description<Textarea value={form.description} maxLength={2000} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Label>
@@ -213,20 +290,30 @@ export default function EventsPage() {
               {(["start", "end", "doorTime", "saleOpen", "saleClose"] as const).map((field) => (
                 <Label key={field} className="grid gap-1.5">
                   {field === "doorTime" ? "Door" : field === "saleOpen" ? "Sale open" : field === "saleClose" ? "Sale close" : field === "start" ? "Start" : "End"}
-                  <Input type="datetime-local" value={form[field]} disabled={!draftEvent} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
+                  <Input type="datetime-local" value={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
                 </Label>
               ))}
             </div>
           ) : null}
-          {form && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
+          {!confirming && form && editing !== "new" && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
             <Button type="button" variant="outline" disabled={busy} onClick={() => void openDoors()}>
               Open doors now
             </Button>
           ) : null}
           {error && editing ? <Notice>{error}</Notice> : null}
           <DialogFooter>
-            <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
-            <IconButton label="Save" size="icon" disabled={busy || !form || !textLen(form.name, 1, 120) || !textLen(form.venue, 1, 160) || form.description.trim().length > 2000 || form.artwork.trim().length > 200} onClick={() => void save()}><CheckIcon /></IconButton>
+            {confirming ? (
+              <>
+                <IconButton label="Back" variant="outline" onClick={() => setConfirming(false)}><ArrowLeftIcon /></IconButton>
+                <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
+              </>
+            ) : (
+              <>
+                {editing !== "new" ? <IconButton label="Delete" variant="destructive" onClick={() => { setConfirming(true); setError(""); }}><Trash2Icon /></IconButton> : null}
+                <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
+                <IconButton label="Save" size="icon" disabled={busy || !form || !textLen(form.name, 1, 120) || !textLen(form.venue, 1, 160) || form.description.trim().length > 2000 || form.artwork.trim().length > 200 || (editing === "new" && !organizerId)} onClick={() => void save()}><CheckIcon /></IconButton>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

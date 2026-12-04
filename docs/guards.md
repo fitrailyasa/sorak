@@ -126,7 +126,8 @@ The key is `bucket:address` for admin, and `bucket:address:extra` for the other 
 | Logout | 30 | 10 minutes |
 | Screening | 30 | 10 minutes |
 | Create or cancel a hold | 20 | 10 minutes |
-| Pay, prepare payment, retry, start or confirm a gateway | 15 | 10 minutes |
+| Pay, prepare payment, retry, or start a gateway | 40 | 10 minutes |
+| Confirm a gateway payment | 240 | 10 minutes |
 | Gateway notification | 60 | 1 minute |
 | Scan | 60 | 1 minute |
 | Door code | 60 | 1 minute |

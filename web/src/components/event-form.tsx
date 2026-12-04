@@ -115,15 +115,15 @@ export function EventForm({
       </label>
       <label>
         Start
-        <input type="datetime-local" value={start || defaults.start} onChange={(event) => setStart(event.target.value)} disabled={published} />
+        <input type="datetime-local" value={start || defaults.start} onChange={(event) => setStart(event.target.value)} />
       </label>
       <label>
         End
-        <input type="datetime-local" value={end || defaults.end} onChange={(event) => setEnd(event.target.value)} disabled={published} />
+        <input type="datetime-local" value={end || defaults.end} onChange={(event) => setEnd(event.target.value)} />
       </label>
       <label>
         Door time
-        <input type="datetime-local" value={doorTime || defaults.doorTime} onChange={(event) => setDoorTime(event.target.value)} disabled={published} />
+        <input type="datetime-local" value={doorTime || defaults.doorTime} onChange={(event) => setDoorTime(event.target.value)} />
       </label>
       <label>
         Artwork (text, no theme yet)
@@ -131,11 +131,11 @@ export function EventForm({
       </label>
       <label>
         Sale opens
-        <input type="datetime-local" value={saleOpen || defaults.saleOpen} onChange={(event) => setSaleOpen(event.target.value)} disabled={published} />
+        <input type="datetime-local" value={saleOpen || defaults.saleOpen} onChange={(event) => setSaleOpen(event.target.value)} />
       </label>
       <label>
         Sale closes
-        <input type="datetime-local" value={saleClose || defaults.saleClose} onChange={(event) => setSaleClose(event.target.value)} disabled={published} />
+        <input type="datetime-local" value={saleClose || defaults.saleClose} onChange={(event) => setSaleClose(event.target.value)} />
       </label>
       </div>
       {classes.map((ticketClass, index) => {
