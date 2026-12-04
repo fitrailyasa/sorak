@@ -40,6 +40,8 @@ These exist in the tree. The catalog after them is the full set. A row that is n
 | `permissions_follow_the_surface` | `server` | A buyer or door account cannot publish. An organizer cannot scan. `/api/me` carries `surface` |
 | `publish_keeps_the_cap_and_the_owner` | `server` | A bad window or a missing cap is refused. The cap cannot rise and resale cannot turn back on. Another organizer cannot publish it |
 | `holds_resale_and_the_door_follow_each_refusal` | `server` | Identity, step-up, cancel, fail, confirming, a second payer, the seller's own listing, an old slice, and the wrong event |
+| `a_drop_returns_stock_and_a_second_payment_is_the_same_ticket` | `server` | A 10-minute hold lowers the remaining count. Cancel, failure, and expiry put that ticket back to `Issued`. Paying the same hold again does not add a charge or a ticket |
+| `two_buyers_cannot_hold_the_last_ticket` | `server` | Two buyers request the last ticket at the same time. One hold succeeds. The other is told it is gone |
 | `admin_lists_roles_settings_and_impersonation` | `server` | Admin search, roles, a fixed issued category, settings without a public secret, and stop impersonation |
 | `memory_limiter_counts_until_the_cap` | `server` | One process counts. The next call past the cap is refused |
 | `client_ip_uses_the_first_forwarded_address` | `server` | The limiter key uses the first forwarded address |
@@ -133,12 +135,12 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Phone ending in `99`, step-up not passed | `step-up`. A hold is refused until it passes |
 | Step-up fail | No charge, no ticket |
 | Allow | Hold of 10 minutes. Those tickets are `Held` |
-| Two buyers, one ticket left | One hold succeeds. The other is told it is gone |
+| Two buyers, one ticket left, at the same time | One hold succeeds. The other is told it is gone |
 | Cancel or timeout of a primary hold | Tickets return to `Issued` |
 | `{ "result": "success" }` | One payment row. The mint moves to the buyer's program-derived account. State `Owned` |
 | `{ "result": "fail" }` | No ownership change |
 | `{ "result": "confirming" }` | Wallet shows confirming. Retry does not create a second payment |
-| Same hold and same buyer paid twice | Still one owner |
+| Same hold and same buyer paid twice | Still one owner and one payment. The second success returns the paid hold |
 | A second payer for a ticket already owned | The instruction fails. That payment is refunded. No second mint |
 | Rupiah payment then ticket record | The gateway amount matches the hold. The NFT moves only in the program instruction after that. The mint is not in a browser wallet |
 | `signAndSendTransaction` | Not used |

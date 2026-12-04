@@ -842,10 +842,15 @@ impl Store {
             let tx = conn.unchecked_transaction().map_err(db_err)?;
             let person = require_buyer(&tx, session)?;
             let mut hold = own_hold(&tx, &person.id, hold_id)?;
+            let result = body.get("result").and_then(Value::as_str).unwrap_or("");
+            if hold.status == "paid" && result == "success" {
+                let view = hold_view(&tx, &hold)?;
+                tx.commit().map_err(db_err)?;
+                return Ok(json!({ "hold": view }));
+            }
             if hold.status != "open" {
                 return Err(ApiError::new(StatusCode::CONFLICT, "This payment cannot continue."));
             }
-            let result = body.get("result").and_then(Value::as_str).unwrap_or("");
             if body.get("transaction").and_then(Value::as_str).is_some() || body.get("publicKey").and_then(Value::as_str).is_some() {
                 return Err(ApiError::new(StatusCode::BAD_REQUEST, "Payment is in rupiah."));
             } else if result == "fail" {
@@ -1749,7 +1754,7 @@ fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&so
     let class_id;
     if let Some(ticket_id) = body.get("ticketId").and_then(Value::as_str) {
         valid_id(ticket_id)?;
-        let ticket = load_ticket(conn, ticket_id)?;
+        let ticket = lock_ticket(conn, ticket_id)?;
         let event = load_event(conn, &ticket.event_id)?;
         let class = load_class(conn, &ticket.class_id)?;
         if ticket.holder_id.as_deref() == Some(person.id.as_str()) && ticket.state == "listed" {
@@ -1824,12 +1829,19 @@ fn hold_one(conn: &Connection, ticket: &TicketRow, person: &Person, resale: bool
     } else {
         state::hold_primary(&mut chain_ticket, buyer, hold_bytes).map_err(chain::map_rule)?;
     }
+    let expected = if resale { "listed" } else { "issued" };
+    let changed = conn.execute(
+        "UPDATE tickets SET state = 'held', held_for_id = ?1, hold_origin = ?2 WHERE id = ?3 AND state = ?4",
+        params![person.id, if resale { 2 } else { 1 }, ticket.id, expected],
+    ).map_err(db_err)?;
+    if changed != 1 {
+        return Err(ApiError::new(StatusCode::CONFLICT, if resale { "This listing is not available." } else { "This category is sold out." }));
+    }
     if let Some(ledger) = chain {
         let key = ticket_key(ticket);
         prepare_ledger(ledger, ticket, key, resale)?;
         ledger.hold(key, person_seed(&person.id), hold_bytes, resale).map_err(chain_err)?;
     }
-    conn.execute("UPDATE tickets SET state = 'held', held_for_id = ?1, hold_origin = ?2 WHERE id = ?3", params![person.id, if resale { 2 } else { 1 }, ticket.id]).map_err(db_err)?;
     Ok(())
 }
 
@@ -3063,6 +3075,10 @@ fn load_ticket(conn: &Connection, id: &str) -> ApiResult<TicketRow> {
     conn.query_row("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE id = ?1", params![id], read_ticket).optional().map_err(db_err)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Ticket not found."))
 }
 
+fn lock_ticket(conn: &Connection, id: &str) -> ApiResult<TicketRow> {
+    conn.query_row("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE id = ?1 FOR UPDATE", params![id], read_ticket).optional().map_err(db_err)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Ticket not found."))
+}
+
 fn find_ticket_number(conn: &Connection, number: &str) -> ApiResult<Option<TicketRow>> {
     conn.query_row("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE ticket_number = ?1", params![number], read_ticket).optional().map_err(db_err)
 }
@@ -3074,7 +3090,7 @@ fn tickets_for_event(conn: &Connection, event_id: &str) -> ApiResult<Vec<TicketR
 }
 
 fn issued_tickets(conn: &Connection, class_id: &str, limit: i64) -> ApiResult<Vec<TicketRow>> {
-    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE class_id = ?1 AND state = 'issued' ORDER BY seat LIMIT ?2").map_err(db_err)?;
+    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE class_id = ?1 AND state = 'issued' ORDER BY seat LIMIT ?2 FOR UPDATE").map_err(db_err)?;
     let rows = stmt.query_map(params![class_id, limit], read_ticket).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
@@ -3290,6 +3306,11 @@ mod tests {
             let url = db::database_url("sorak");
             let _ = db::drop_database(&url, &self.0);
         }
+    }
+
+    fn store_named(name: &str, inbox: Arc<Inbox>) -> Store {
+        let url = db::database_url(name);
+        Store::new(url, db::open(&url).expect("database"), Vec::new(), Vec::new(), inbox)
     }
 
     fn store_at() -> (Store, Arc<Inbox>, DbGuard) {
@@ -3682,6 +3703,104 @@ mod tests {
         );
     }
 
+    fn issued_count(store: &Store, class_id: &str) -> i64 {
+        store.with(|conn| {
+            let count: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1 AND state = 'issued'", params![class_id], |row| row.get(0)).map_err(db_err)?;
+            Ok(count)
+        }).expect("issued")
+    }
+
+    #[test]
+    fn a_drop_returns_stock_and_a_second_payment_is_the_same_ticket() {
+        let (store, _inbox, _guard) = store_at();
+        let organizer = register_as(&store, "Owner", "drop@example.com", "081200000041", "organizer");
+        let buyer = register_as(&store, "Fan", "dropfan@example.com", "081200000042", "buyer");
+        store.identity(&buyer, &json!({ "displayName": "Fan", "method": "face" })).unwrap();
+        let created = store.create_event(&organizer, &event_body("Drop", 2, 2, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
+        let event_id = created["id"].as_str().unwrap().to_string();
+        let class_id = created["classes"][0]["id"].as_str().unwrap().to_string();
+        store.publish(&organizer, &event_id).unwrap();
+        let page = store.event(&event_id, None).unwrap();
+        assert_eq!(page["classes"][0]["remaining"], 2);
+        assert!(page["classes"][0].get("queuePosition").is_none());
+        assert!(page.get("waitlist").is_none());
+
+        let held = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        let hold_id = held["hold"]["id"].as_str().unwrap().to_string();
+        let expires = DateTime::parse_from_rfc3339(held["hold"]["expiresAt"].as_str().unwrap()).unwrap();
+        let minutes = (expires.timestamp() - Utc::now().timestamp()) / 60;
+        assert!((8..=10).contains(&minutes));
+        assert_eq!(store.event(&event_id, None).unwrap()["classes"][0]["remaining"], 1);
+        store.with(|conn| {
+            conn.execute("UPDATE holds SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?1", params![hold_id]).map_err(db_err)?;
+            Ok(())
+        }).unwrap();
+        assert_eq!(store.event(&event_id, None).unwrap()["classes"][0]["remaining"], 2);
+        assert_eq!(issued_count(&store, &class_id), 2);
+
+        let failed = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        store.pay(&buyer, failed["hold"]["id"].as_str().unwrap(), &json!({ "result": "fail" })).unwrap();
+        assert_eq!(issued_count(&store, &class_id), 2);
+        assert_eq!(payment_rows(&store, failed["hold"]["id"].as_str().unwrap()), 0);
+
+        let paid = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        let paid_id = paid["hold"]["id"].as_str().unwrap().to_string();
+        assert_eq!(store.pay(&buyer, &paid_id, &json!({ "result": "success" })).unwrap()["hold"]["status"], "paid");
+        assert_eq!(store.pay(&buyer, &paid_id, &json!({ "result": "success" })).unwrap()["hold"]["status"], "paid");
+        assert_eq!(payment_rows(&store, &paid_id), 1);
+        assert_eq!(store.event(&event_id, None).unwrap()["classes"][0]["remaining"], 1);
+        assert_eq!(store.wallet(&buyer).unwrap()["upcoming"].as_array().unwrap().len(), 1);
+        let ticket_id = store.wallet(&buyer).unwrap()["upcoming"][0]["id"].as_str().unwrap().to_string();
+        let purchases = store.with(|conn| {
+            let count: i64 = conn.query_row("SELECT COUNT(*) FROM history WHERE ticket_id = ?1 AND type = 'purchased'", params![ticket_id], |row| row.get(0)).map_err(db_err)?;
+            Ok(count)
+        }).unwrap();
+        assert_eq!(purchases, 1);
+    }
+
+    #[test]
+    fn two_buyers_cannot_hold_the_last_ticket() {
+        let (store, inbox, _guard) = store_at();
+        let organizer = register_as(&store, "Owner", "race@example.com", "081200000051", "organizer");
+        let buyer = register_as(&store, "Fan", "racefan@example.com", "081200000052", "buyer");
+        let second = register_as(&store, "Other", "raceother@example.com", "081200000053", "buyer");
+        store.identity(&buyer, &json!({ "displayName": "Fan", "method": "face" })).unwrap();
+        store.identity(&second, &json!({ "displayName": "Other", "method": "face" })).unwrap();
+        let created = store.create_event(&organizer, &event_body("Race", 1, 1, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
+        let event_id = created["id"].as_str().unwrap().to_string();
+        let class_id = created["classes"][0]["id"].as_str().unwrap().to_string();
+        store.publish(&organizer, &event_id).unwrap();
+        let name: String = store.with(|conn| conn.query_row("SELECT DATABASE()", params![], |row| row.get(0)).map_err(db_err)).unwrap();
+        let other = store_named(&name, inbox.clone());
+        let checker = store_named(&name, inbox);
+        let body = json!({ "classId": class_id, "quantity": 1 });
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let left_gate = barrier.clone();
+        let right_gate = barrier;
+        let left_body = body.clone();
+        let left = std::thread::spawn(move || {
+            left_gate.wait();
+            store.create_hold(&buyer, &left_body)
+        });
+        let right = std::thread::spawn(move || {
+            right_gate.wait();
+            other.create_hold(&second, &body)
+        });
+        let left = left.join().expect("first buyer");
+        let right = right.join().expect("second buyer");
+        let wins = [&left, &right].into_iter().filter(|item| item.is_ok()).count();
+        assert_eq!(wins, 1);
+        let lost = if left.is_err() { left.unwrap_err() } else { right.unwrap_err() };
+        assert_eq!(lost.message, "This category is sold out.");
+        assert_eq!(checker.event(&event_id, None).unwrap()["classes"][0]["remaining"], 0);
+        assert_eq!(issued_count(&checker, &class_id), 0);
+        let open_holds = checker.with(|conn| {
+            let count: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE class_id = ?1 AND status = 'open'", params![class_id], |row| row.get(0)).map_err(db_err)?;
+            Ok(count)
+        }).unwrap();
+        assert_eq!(open_holds, 1);
+    }
+
     #[test]
     fn holds_resale_and_the_door_follow_each_refusal() {
         let (store, _inbox, _guard) = store_at();
@@ -3728,7 +3847,8 @@ mod tests {
         assert!(store.wallet(&buyer).unwrap()["upcoming"][0]["confirming"].as_bool().unwrap());
         assert_eq!(store.retry(&buyer, &pending_id).unwrap()["hold"]["status"], "paid");
         assert_eq!(payment_rows(&store, &pending_id), 1);
-        assert!(store.pay(&buyer, &pending_id, &json!({ "result": "success" })).is_err());
+        assert_eq!(store.pay(&buyer, &pending_id, &json!({ "result": "success" })).unwrap()["hold"]["status"], "paid");
+        assert_eq!(payment_rows(&store, &pending_id), 1);
 
         let owned = store.wallet(&buyer).unwrap()["upcoming"][0].clone();
         let ticket_id = owned["id"].as_str().unwrap().to_string();
