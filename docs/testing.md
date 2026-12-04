@@ -92,7 +92,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Email and the right password | 200, `Set-Cookie` for the session, `HttpOnly`, `SameSite=Lax`. The body has `person` and no hash |
 | Wrong password | 401 `Email atau kata sandi salah.` The message does not say which field was wrong |
 | Password shorter than 8 or longer than 80 | 400 |
-| Register while one-time codes are off | Session immediately. Name, email, phone, and password are stored |
+| Register | Email code before a session. Name, email, phone, and password are stored. Login before the code is `Verify the email first.` |
 | Register while one-time codes are on | Email code, then phone code. Each code works once, expires in 5 minutes, and locks after 5 failures |
 | Twilio empty | The code is in the API log and `DATA_DIR/otp-outbox.log`. It is not in the JSON |
 | Google id or secret empty | `/login?error=google` |

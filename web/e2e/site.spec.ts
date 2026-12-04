@@ -1,6 +1,15 @@
+import { execFileSync } from "node:child_process";
+
 import { expect, test } from "@playwright/test";
 
 import { loadRun, login, logout, saveRun, type Run } from "./helpers";
+
+function emailCode(email: string): string {
+  const log = execFileSync("docker", ["exec", "sorak-api-1", "cat", "/data/otp-outbox.log"], { encoding: "utf8" });
+  const line = log.trim().split("\n").reverse().find((item) => item.startsWith(`email\t${email}\t`));
+  if (!line) throw new Error(`No email code for ${email}`);
+  return line.split("\t")[2] ?? "";
+}
 
 function buyer(): Run {
   return loadRun();
@@ -31,7 +40,10 @@ test("registration offers buyer or organizer and opens My tickets", async ({ pag
   await page.getByLabel("Phone number").fill(account.phone);
   await page.getByLabel("Password").fill(account.password);
   await page.getByLabel("Role").selectOption("buyer");
-  await page.getByRole("button", { name: "Register" }).click();
+  await page.getByRole("button", { name: "Send email code" }).click();
+  await expect(page.getByText(`Code sent to ${account.email}`)).toBeVisible();
+  await page.getByLabel("Email code").fill(emailCode(account.email));
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL(/\/events$/);
   await expect(page.getByRole("link", { name: "My tickets" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Organizer" })).toHaveCount(0);

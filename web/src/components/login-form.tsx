@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { publishAuth } from "@/components/auth-sync";
 import { api, safeNext } from "@/lib/api-client";
 
 export function LoginForm() {
@@ -15,12 +16,22 @@ export function LoginForm() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [next, setNext] = useState("/events");
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const value = params.get("next");
-    if (value) setNext(safeNext(value));
+    const dest = params.get("next") ? safeNext(params.get("next") ?? "") : "/events";
+    setNext(dest);
     if (params.get("error") === "google") setError("Google is not set up. Add the keys in admin settings, or sign in with email.");
+    api<{ person: { id: string } | null }>("/api/me")
+      .then((body) => {
+        if (body.person) {
+          window.location.replace(dest);
+          return;
+        }
+        setReady(true);
+      })
+      .catch(() => setReady(true));
     api<{ otpEnabled?: boolean; googleEnabled?: boolean }>("/api/settings/public")
       .then((body) => {
         setOtp(Boolean(body.otpEnabled));
@@ -37,6 +48,7 @@ export function LoginForm() {
     setBusy(true);
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      publishAuth(true);
       window.location.href = next;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -62,12 +74,15 @@ export function LoginForm() {
     setBusy(true);
     try {
       const body = await api<{ needPhone?: boolean }>("/api/auth/email/verify", { method: "POST", body: JSON.stringify({ email, code }) });
+      if (!body.needPhone) publishAuth(true);
       window.location.href = body.needPhone ? "/verify-phone" : next;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
       setBusy(false);
     }
   }
+
+  if (!ready) return <p>Loading…</p>;
 
   return (
     <div className="stack">

@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { confirmAlert } from "@/lib/alert";
+import { publishAuth } from "@/components/auth-sync";
 import { api } from "@/lib/api-client";
 import { emailOk, passwordOk, phoneOk, textLen } from "@/lib/checks";
 import { useGrants } from "@/lib/grants";
@@ -127,6 +128,7 @@ export default function UsersPage() {
           : admin && keys.size === 0
             ? "/admin"
             : "/events";
+      publishAuth(true);
       window.location.href = home;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { publishAuth } from "@/components/auth-sync";
 import { api } from "@/lib/api-client";
 import type { PersonView } from "@/lib/types";
 
@@ -32,6 +33,7 @@ export function Header({ siteName }: { siteName: string }) {
 
   async function logOut() {
     await api("/api/auth/session", { method: "DELETE" });
+    publishAuth(false);
     window.location.href = "/";
   }
 

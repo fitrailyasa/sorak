@@ -212,18 +212,9 @@ impl Store {
         let password = clean_password(body.get("password").and_then(Value::as_str).unwrap_or(""))?;
         let role = signup_role(body.get("role"))?;
         let hash = otp::hash_password(&password);
-        let otp_on = self.with(|conn| {
-            save_person(conn, &name, &email, &phone, &hash, role, &self.organizers, &self.doors)?;
-            otp_enabled(conn)
+        self.with(|conn| {
+            save_person(conn, &name, &email, &phone, &hash, role, &self.organizers, &self.doors)
         })?;
-        if !otp_on {
-            return self.with(|conn| {
-                conn.execute("UPDATE people SET email_verified = 1, phone_verified = 1 WHERE email = ?1", params![email]).map_err(db_err)?;
-                let person = load_person_email(conn, &email)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Account not found."))?;
-                let session = issue_session(conn, &person.id)?;
-                Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session))
-            });
-        }
         self.send_code("email", &email)?;
         Ok(AuthFinish::Sent(json!({ "sent": true })))
     }
@@ -239,6 +230,9 @@ impl Store {
             }
             if !row_on(conn, "people", &person.id)? {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This account is disabled."));
+            }
+            if !person.email_verified {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Verify the email first."));
             }
             let session = issue_session(conn, &person.id)?;
             Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session))
@@ -688,6 +682,10 @@ impl Store {
             conn.execute("DELETE FROM sessions WHERE id = ?1", params![session]).map_err(db_err)?;
             Ok(json!({ "loggedOut": true }))
         })
+    }
+
+    pub fn active_session(&self, session: &str) -> ApiResult<bool> {
+        self.with(|conn| Ok(person_by_session(conn, session)?.is_some()))
     }
 
     pub fn me(&self, session: Option<&str>, actor: Option<&str>) -> ApiResult<Value> {
@@ -4149,10 +4147,15 @@ mod tests {
         }
     }
 
-    fn register_as(store: &Store, name: &str, email: &str, phone: &str, role: &str) -> String {
-        session_of(store.register(&json!({
+    fn register_as(store: &Store, inbox: &Inbox, name: &str, email: &str, phone: &str, role: &str) -> String {
+        match store.register(&json!({
             "displayName": name, "email": email, "phone": phone, "password": "password", "role": role
-        })).expect("register"))
+        })).expect("register") {
+            AuthFinish::Sent(_) => {}
+            AuthFinish::Session(_, _) | AuthFinish::NeedPhone(_, _) => panic!("manual registration sends an email code"),
+        }
+        let code = inbox.0.lock().unwrap().get(email).cloned().expect("email code");
+        session_of(store.verify_email(email, &code).expect("verify email"))
     }
 
     fn event_body(name: &str, quantity: i64, limit: i64, door: &str, end: &str, sale_close: &str, resale: bool, cap: Option<i64>) -> Value {
@@ -4193,7 +4196,7 @@ mod tests {
 
     #[test]
     fn register_and_login_follow_the_password_rules() {
-        let (store, _inbox, _guard) = store_at();
+        let (store, inbox, _guard) = store_at();
         assert!(store.register(&json!({
             "displayName": "Ayu", "email": "ayu@example.com", "phone": "081200000010", "password": "short", "role": "buyer"
         })).is_err());
@@ -4203,14 +4206,23 @@ mod tests {
             Err(error) => assert_eq!(error.message, "Choose buyer or organizer."),
             Ok(_) => panic!("admin is not a signup role"),
         }
-        let finish = store.register(&json!({
+        match store.register(&json!({
             "displayName": "Ayu", "email": "ayu@example.com", "phone": "081200000010", "password": "password", "role": "buyer"
-        })).unwrap();
-        let (body, session) = match finish {
+        })).unwrap() {
+            AuthFinish::Sent(_) => {}
+            AuthFinish::Session(_, _) | AuthFinish::NeedPhone(_, _) => panic!("manual registration sends an email code"),
+        }
+        match store.login("ayu@example.com", "password") {
+            Err(error) => assert_eq!(error.message, "Verify the email first."),
+            Ok(_) => panic!("an unverified email signed in"),
+        }
+        let code = inbox.0.lock().unwrap().get("ayu@example.com").cloned().expect("email code");
+        let (body, session) = match store.verify_email("ayu@example.com", &code).unwrap() {
             AuthFinish::Session(body, token) => (body, token),
-            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("a code is off, so registration opens a session"),
+            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("email verification opens a session when phone codes are off"),
         };
         assert!(!body.to_string().contains("password"));
+        assert_eq!(body["person"]["emailVerified"], true);
         assert!(body["person"]["roles"].as_array().unwrap().iter().any(|role| role == "admin"));
         match store.login("ayu@example.com", "wrong-password") {
             Err(error) => {
@@ -4220,20 +4232,22 @@ mod tests {
             Ok(_) => panic!("the wrong password must be refused"),
         }
         assert!(store.login("ayu@example.com", "password").is_ok());
+        assert!(store.active_session(&session).unwrap());
+        store.logout(&session).unwrap();
+        assert!(!store.active_session(&session).unwrap());
         let public = store.public_settings().unwrap();
         assert!(public.get("title").is_some());
         assert!(public.get("clientSecret").is_none());
         assert!(public.get("authToken").is_none());
-        store.logout(&session).unwrap();
         assert!(store.wallet(&session).is_err());
     }
 
     #[test]
     fn permissions_follow_the_surface() {
-        let (store, _inbox, _guard) = store_at();
-        let _admin = register_as(&store, "Admin", "admin-test@example.com", "081200000011", "buyer");
-        let organizer = register_as(&store, "Organizer", "org@example.com", "081200000012", "organizer");
-        let buyer = register_as(&store, "Buyer", "buyer@example.com", "081200000013", "buyer");
+        let (store, inbox, _guard) = store_at();
+        let _admin = register_as(&store, inbox.as_ref(), "Admin", "admin-test@example.com", "081200000011", "buyer");
+        let organizer = register_as(&store, inbox.as_ref(), "Organizer", "org@example.com", "081200000012", "organizer");
+        let buyer = register_as(&store, inbox.as_ref(), "Buyer", "buyer@example.com", "081200000013", "buyer");
         let door = login(&store, "081333333333");
         assert_eq!(store.wallet("").unwrap_err().status, StatusCode::UNAUTHORIZED);
         assert_eq!(store.publish(&buyer, "missing-event").unwrap_err().status, StatusCode::FORBIDDEN);
@@ -4247,9 +4261,9 @@ mod tests {
 
     #[test]
     fn publish_keeps_the_cap_and_the_owner() {
-        let (store, _inbox, _guard) = store_at();
-        let owner = register_as(&store, "Owner", "owner@example.com", "081200000021", "organizer");
-        let other = register_as(&store, "Other", "other@example.com", "081200000022", "organizer");
+        let (store, inbox, _guard) = store_at();
+        let owner = register_as(&store, inbox.as_ref(), "Owner", "owner@example.com", "081200000021", "organizer");
+        let other = register_as(&store, inbox.as_ref(), "Other", "other@example.com", "081200000022", "organizer");
         assert!(store.events().unwrap()["events"].as_array().unwrap().is_empty());
         assert_eq!(
             store.create_event(&owner, &event_body("Bad", 1, 1, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2026-10-01T00:00:00.000Z", true, Some(110))).unwrap_err().message,
@@ -4286,9 +4300,9 @@ mod tests {
 
     #[test]
     fn a_drop_returns_stock_and_a_second_payment_is_the_same_ticket() {
-        let (store, _inbox, _guard) = store_at();
-        let organizer = register_as(&store, "Owner", "drop@example.com", "081200000041", "organizer");
-        let buyer = register_as(&store, "Fan", "dropfan@example.com", "081200000042", "buyer");
+        let (store, inbox, _guard) = store_at();
+        let organizer = register_as(&store, inbox.as_ref(), "Owner", "drop@example.com", "081200000041", "organizer");
+        let buyer = register_as(&store, inbox.as_ref(), "Fan", "dropfan@example.com", "081200000042", "buyer");
         store.identity(&buyer, &json!({ "displayName": "Fan", "method": "face" })).unwrap();
         let created = store.create_event(&organizer, &event_body("Drop", 2, 2, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
         let event_id = created["id"].as_str().unwrap().to_string();
@@ -4335,9 +4349,9 @@ mod tests {
     #[test]
     fn two_buyers_cannot_hold_the_last_ticket() {
         let (store, inbox, _guard) = store_at();
-        let organizer = register_as(&store, "Owner", "race@example.com", "081200000051", "organizer");
-        let buyer = register_as(&store, "Fan", "racefan@example.com", "081200000052", "buyer");
-        let second = register_as(&store, "Other", "raceother@example.com", "081200000053", "buyer");
+        let organizer = register_as(&store, inbox.as_ref(), "Owner", "race@example.com", "081200000051", "organizer");
+        let buyer = register_as(&store, inbox.as_ref(), "Fan", "racefan@example.com", "081200000052", "buyer");
+        let second = register_as(&store, inbox.as_ref(), "Other", "raceother@example.com", "081200000053", "buyer");
         store.identity(&buyer, &json!({ "displayName": "Fan", "method": "face" })).unwrap();
         store.identity(&second, &json!({ "displayName": "Other", "method": "face" })).unwrap();
         let created = store.create_event(&organizer, &event_body("Race", 1, 1, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
@@ -4377,11 +4391,11 @@ mod tests {
 
     #[test]
     fn holds_resale_and_the_door_follow_each_refusal() {
-        let (store, _inbox, _guard) = store_at();
-        let organizer = register_as(&store, "Owner", "stage@example.com", "081200000031", "organizer");
-        let buyer = register_as(&store, "Buyer", "fan@example.com", "081200000032", "buyer");
-        let second = register_as(&store, "Second", "fan2@example.com", "081200000033", "buyer");
-        let stepped = register_as(&store, "Wira", "wira@example.com", "081200000099", "buyer");
+        let (store, inbox, _guard) = store_at();
+        let organizer = register_as(&store, inbox.as_ref(), "Owner", "stage@example.com", "081200000031", "organizer");
+        let buyer = register_as(&store, inbox.as_ref(), "Buyer", "fan@example.com", "081200000032", "buyer");
+        let second = register_as(&store, inbox.as_ref(), "Second", "fan2@example.com", "081200000033", "buyer");
+        let stepped = register_as(&store, inbox.as_ref(), "Wira", "wira@example.com", "081200000099", "buyer");
         let door = login(&store, "081333333333");
         let created = store.create_event(&organizer, &event_body("Pintu", 2, 2, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
         let event_id = created["id"].as_str().unwrap().to_string();

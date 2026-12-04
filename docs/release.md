@@ -192,7 +192,7 @@ Admin, in its own layout. The shell is shadcn/ui, English, dark unless the brows
 | --- | --- |
 | Dashboard | Totals for users and published events, whether one-time codes are required, whether Google is configured. Totals are not limited to the current page |
 | Users | Server search (name, email, phone), a multi-select role filter, page size 10 / 50 / 100, and pagination. An account is listed when it has any selected role. No selection lists every account. Create, edit, and delete each open a modal. Impersonate opens the site as that account. The row itself is not a form. The last admin cannot be deleted or cleared |
-| Settings | Edited on the page, not in a modal. Title, description, one-time-code switch defaulting off, Google client id, secret, and redirect URI, Twilio account SID, token, and sender |
+| Settings | Edited on the page, not in a modal. Title, description, phone-code switch defaulting off, Google client id, secret, and redirect URI, Twilio account SID, token, and sender. Manual registration still verifies email |
 | Roles | Server search, permission filter, the same page sizes, and pagination. Each permission shows its key and its surface, Client or Admin. Create, edit, and delete each open a modal. Edit sets the permissions for that role. The admin role cannot be deleted |
 
 ## 8. Key interface states

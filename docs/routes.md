@@ -70,11 +70,11 @@ The seeder does not overwrite the password or roles of an account that already e
 
 Login is email and password. There is no simulated-account button.
 
-The one-time-code switch lives in settings and defaults to off, so testing does not have to request a code. While it is off, register collects name, email, phone, password, and a role of `buyer` or `organizer`, then creates a session immediately. While it is on, the same form sends an email code first, then a phone code. Password login still works for any account that has a hash, including the four test accounts. Google asks only for the phone, because Google already verified the email. A new Google account uses the role from the register link. An existing account keeps its roles.
+Manual registration always sends an email code before a session exists. The form collects name, email, phone, password, and a role of `buyer` or `organizer`, then asks for that code. Password login is refused with `Verify the email first.` until the code is accepted. The one-time-code switch lives in settings and defaults to off. While it is on, the same registration also sends a phone code after the email. While it is off, verifying the email opens the session. Password login still works for an account whose email is already verified, including the four test accounts. Google asks only for the phone when the switch is on, because Google already verified the email. A new Google account uses the role from the register link. An existing account keeps its roles.
 
 A one-time code is a random 6 digits and is stored as a hash. It is valid only after it is requested, for 5 minutes, and 5 failures lock that request. Twilio is read from the settings JSON (`accountSid`, `authToken`, `from`). If any of those is empty, the phone code is written to the API log and to `data/otp-outbox.log`. Email codes are written there too. Google is read from the same kind of JSON (`clientId`, `clientSecret`, `redirectUri`). If the id or the secret is empty, the Google button returns to `/login?error=google`.
 
-The session is the cookie named by `SESSION_COOKIE`. The default is `session`. The value is a random token, not a person id. The cookie is `httpOnly`, `SameSite=Lax`, and `Secure` in production. Logout deletes the token on the server. The `pending` cookie only marks a phone verification that is not finished.
+The session is the cookie named by `SESSION_COOKIE`. The default is `session`. The value is a random token, not a person id. The cookie is `httpOnly`, `SameSite=Lax`, and `Secure` in production. Every tab in the browser shares it. Login and register leave for the site when that cookie is already a live session. A second login, registration, email-code sign-in, or phone-code sign-in is `409` `You are already signed in.` Google returns to `/events` instead of starting another account. Logout deletes the token on the server. Signing in or out in one tab reloads the others. The `pending` cookie only marks a phone verification that is not finished.
 
 Roles are stored on the account and in the permissions table. Roles are no longer read from the environment.
 
@@ -152,8 +152,8 @@ The `next` parameter on the login page is accepted only when it is a path on thi
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | `{ "email", "password" }` | `{ "person" }` and a cookie. A wrong password is 401 |
-| POST | `/api/auth/register` | `{ "displayName", "email", "phone", "password", "role" }` | A session when OTP is off. `{ "sent": true }` when OTP is on. `role` is `buyer` or `organizer`. Anything else is 400 `Choose buyer or organizer.` |
+| POST | `/api/auth/login` | `{ "email", "password" }` | `{ "person" }` and a cookie. A wrong password is 401. An existing session is 409. An unverified email is 409 `Verify the email first.` |
+| POST | `/api/auth/register` | `{ "displayName", "email", "phone", "password", "role" }` | `{ "sent": true }` and an email code. `role` is `buyer` or `organizer`. Anything else is 400 `Choose buyer or organizer.` |
 | POST | `/api/auth/email/otp` | `{ "email" }` | `{ "sent": true }`. 409 when OTP is off |
 | POST | `/api/auth/email/verify` | `{ "email", "code" }` | A session, or `needPhone` plus the `pending` cookie |
 | POST | `/api/auth/phone/otp` | `{ "phone" }` | `{ "sent": true }`. Requires the pending cookie |

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { publishAuth } from "@/components/auth-sync";
 import { api } from "@/lib/api-client";
 
 export default function RegisterPage() {
@@ -21,6 +22,11 @@ export default function RegisterPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    api<{ person: { id: string } | null }>("/api/me")
+      .then((body) => {
+        if (body.person) window.location.replace("/events");
+      })
+      .catch(() => undefined);
     api<{ otpEnabled?: boolean; googleEnabled?: boolean }>("/api/settings/public")
       .then((body) => {
         setOtp(Boolean(body.otpEnabled));
@@ -38,7 +44,6 @@ export default function RegisterPage() {
     try {
       const body = await api<{ sent?: boolean }>("/api/auth/register", { method: "POST", body: JSON.stringify({ displayName: name, email, phone, password, role }) });
       if (body.sent) setEmailSent(true);
-      else window.location.href = "/events";
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
     } finally {
@@ -50,7 +55,12 @@ export default function RegisterPage() {
     setError("");
     setBusy(true);
     try {
-      await api("/api/auth/email/verify", { method: "POST", body: JSON.stringify({ email, code: emailCode }) });
+      const body = await api<{ needPhone?: boolean }>("/api/auth/email/verify", { method: "POST", body: JSON.stringify({ email, code: emailCode }) });
+      if (!body.needPhone) {
+        publishAuth(true);
+        window.location.href = "/events";
+        return;
+      }
       await api("/api/auth/phone/otp", { method: "POST", body: JSON.stringify({ phone }) });
       setPhoneSent(true);
     } catch (caught) {
@@ -65,6 +75,7 @@ export default function RegisterPage() {
     setBusy(true);
     try {
       await api("/api/auth/phone/verify", { method: "POST", body: JSON.stringify({ phone, code: phoneCode }) });
+      publishAuth(true);
       window.location.href = "/events";
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -77,7 +88,7 @@ export default function RegisterPage() {
   return (
     <div className="stack">
       <h1>Register</h1>
-      <p>{otp ? "Registration verifies the email first, then the phone number." : "One-time codes are off. The account is active immediately."}</p>
+      <p>{otp ? "Registration verifies the email first, then the phone number." : "Registration verifies the email before the account can sign in."}</p>
       {google ? (
         <p>
           <a href={`/api/auth/google?role=${role}`}>Continue with Google</a>
@@ -116,10 +127,10 @@ export default function RegisterPage() {
       <p>{role === "organizer" ? "An organizer creates events." : "A buyer purchases tickets."}</p>
       {emailSent ? null : (
         <button type="submit" disabled={busy || !ready}>
-          {otp ? "Send email code" : "Register"}
+          Send email code
         </button>
       )}
-      {otp && emailSent && !phoneSent ? (
+      {emailSent && !phoneSent ? (
         <>
           <p>Code sent to {email}. It is valid for 5 minutes.</p>
           <label>

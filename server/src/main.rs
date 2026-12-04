@@ -233,6 +233,18 @@ fn require_session(app: &App, headers: &HeaderMap) -> ApiResult<String> {
     session_of(headers, &app.cookie).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))
 }
 
+fn signed_in(app: &App, headers: &HeaderMap) -> bool {
+    let Some(token) = session_of(headers, &app.cookie) else { return false };
+    app.store.active_session(&token).unwrap_or(false)
+}
+
+fn refuse_if_signed_in(app: &App, headers: &HeaderMap) -> ApiResult<()> {
+    if signed_in(app, headers) {
+        return Err(ApiError::new(StatusCode::CONFLICT, "You are already signed in."));
+    }
+    Ok(())
+}
+
 fn limited(app: &App, headers: &HeaderMap, bucket: &str, extra: &str, max: usize, window: Duration) -> ApiResult<()> {
     let ip = client_ip(headers);
     if !app.limiter.allow(&format!("{bucket}:{ip}:{extra}"), max, window) {
@@ -293,11 +305,13 @@ struct RoleListQuery {
 
 async fn register(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
     limited(&app, &headers, "register", "", 8, Duration::from_secs(600))?;
+    refuse_if_signed_in(&app, &headers)?;
     Ok(auth_response(&app, app.store.register(&body)?))
 }
 
 async fn login_email(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
     limited(&app, &headers, "login", "", 10, Duration::from_secs(600))?;
+    refuse_if_signed_in(&app, &headers)?;
     let email = body.get("email").and_then(Value::as_str).unwrap_or("");
     let password = body.get("password").and_then(Value::as_str).unwrap_or("");
     Ok(auth_response(&app, app.store.login(email, password)?))
@@ -478,6 +492,7 @@ async fn request_email_code(State(app): State<std::sync::Arc<App>>, headers: Hea
 
 async fn verify_email(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
     limited(&app, &headers, "verify", "", 10, Duration::from_secs(600))?;
+    refuse_if_signed_in(&app, &headers)?;
     let email = body.get("email").and_then(Value::as_str).unwrap_or("");
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
     Ok(auth_response(&app, app.store.verify_email(email, code)?))
@@ -493,6 +508,7 @@ async fn request_phone_code(State(app): State<std::sync::Arc<App>>, headers: Hea
 
 async fn verify_phone(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Response> {
     limited(&app, &headers, "verify", "", 10, Duration::from_secs(600))?;
+    refuse_if_signed_in(&app, &headers)?;
     let pending = session_of(&headers, "pending").unwrap_or_default();
     let phone = body.get("phone").and_then(Value::as_str).unwrap_or("");
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
@@ -510,6 +526,9 @@ fn active_google(app: &App) -> google::Config {
 }
 
 async fn google_start(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, request: Request) -> Response {
+    if signed_in(&app, &headers) {
+        return redirect("/events");
+    }
     if limited(&app, &headers, "google", "", 20, Duration::from_secs(600)).is_err() {
         return redirect("/login?error=google");
     }
@@ -528,6 +547,9 @@ async fn google_start(State(app): State<std::sync::Arc<App>>, headers: HeaderMap
 }
 
 async fn google_callback(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, request: Request) -> Response {
+    if signed_in(&app, &headers) {
+        return redirect("/events");
+    }
     if limited(&app, &headers, "google", "", 20, Duration::from_secs(600)).is_err() {
         return redirect("/login?error=google");
     }

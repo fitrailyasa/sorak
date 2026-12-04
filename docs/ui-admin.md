@@ -114,7 +114,7 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 ## Settings
 
-`/admin/settings` requires `admin.settings`. The form is on the page. There is no modal. Fields: title (80), description (400), the one-time-code switch (default off), Google client id, secret, and redirect URI, the checkout gateway, Midtrans, Paymenku, Twilio account SID, token, and sender. The gateway select is Midtrans or Paymenku. Saving one turns the other off for checkout. Both key sets stay on the row. Save writes the `site` row. The public description is English and is stored on the site row.
+`/admin/settings` requires `admin.settings`. The form is on the page. There is no modal. Fields: title (80), description (400), the phone-code switch (default off; manual registration still verifies email), Google client id, secret, and redirect URI, the checkout gateway, Midtrans, Paymenku, Twilio account SID, token, and sender. The gateway select is Midtrans or Paymenku. Saving one turns the other off for checkout. Both key sets stay on the row. Save writes the `site` row. The public description is English and is stored on the site row.
 
 ## Roles
 

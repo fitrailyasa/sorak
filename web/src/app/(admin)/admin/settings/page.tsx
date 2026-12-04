@@ -98,7 +98,8 @@ export default function SettingsPage() {
           </Label>
           <Label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
             <span className="grid gap-1">
-              Require one-time codes
+              Require a phone code
+              <span className="text-sm text-muted-foreground">Manual registration always verifies email.</span>
               <ToneBadge tone={form.otpEnabled ? "required" : "off"}>{form.otpEnabled ? "Required" : "Off"}</ToneBadge>
             </span>
             <Switch checked={form.otpEnabled} onCheckedChange={(checked) => setForm({ ...form, otpEnabled: checked })} />

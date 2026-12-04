@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { publishAuth } from "@/components/auth-sync";
 import { api } from "@/lib/api-client";
 
 export default function VerifyPhonePage() {
@@ -37,6 +38,7 @@ export default function VerifyPhonePage() {
     setBusy(true);
     try {
       await api("/api/auth/phone/verify", { method: "POST", body: JSON.stringify({ phone, code }) });
+      publishAuth(true);
       window.location.href = "/events";
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");

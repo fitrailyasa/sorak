@@ -27,6 +27,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AuthSync, publishAuth } from "@/components/auth-sync";
 import { api } from "@/lib/api-client";
 import type { PersonView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -97,11 +98,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   async function stopImpersonating() {
     await api("/api/admin/impersonate/stop", { method: "POST" });
+    publishAuth(true);
     window.location.href = "/admin";
   }
 
   async function logOut() {
     await api("/api/auth/session", { method: "DELETE" });
+    publishAuth(false);
     window.location.href = "/";
   }
 
@@ -115,6 +118,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   if (!ready) {
     return (
       <div className={cn(shell, "grid gap-3 p-6")}>
+        <AuthSync />
         <Skeleton className="h-8 w-40" />
         <Skeleton className="h-24 w-full" />
       </div>
@@ -123,6 +127,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <TooltipProvider>
+      <AuthSync />
       <SidebarProvider className={shell}>
         <Sidebar collapsible="offcanvas">
           <SidebarHeader>
