@@ -268,11 +268,11 @@ export default function CategoriesPage() {
                   <Input
                     type="number"
                     min={100}
-                    max={editing !== "new" && editing.issuedCount > 0 && editing.capPercent ? editing.capPercent : 1000}
+                    max={editing !== "new" && editing !== null && editing.issuedCount > 0 && editing.capPercent ? editing.capPercent : 1000}
                     value={form.capPercent}
                     onChange={(event) => {
                       const typed = Number(event.target.value);
-                      const cap = editing !== "new" && editing.issuedCount > 0 && editing.capPercent ? editing.capPercent : 1000;
+                      const cap = editing !== "new" && editing !== null && editing.issuedCount > 0 && editing.capPercent ? editing.capPercent : 1000;
                       setForm({ ...form, capPercent: Number.isFinite(typed) ? Math.min(typed, cap) : 100 });
                     }}
                   />

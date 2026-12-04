@@ -15,14 +15,17 @@ const emptyClass = (): ClassInput => ({
   capPercent: 110,
 });
 
+type ClassDraft = ClassInput & { id?: string };
+type EventDraft = Omit<EventInput, "classes"> & { classes: ClassDraft[] };
+
 export function EventForm({
   initial,
   published,
   onSubmit,
 }: {
-  initial?: EventInput & { classes: (ClassInput & { id?: string })[] };
+  initial?: EventDraft;
   published?: boolean;
-  onSubmit: (body: EventInput & { classes: (ClassInput & { id?: string })[] }, publish: boolean) => Promise<void>;
+  onSubmit: (body: EventDraft, publish: boolean) => Promise<void>;
 }) {
   const [name, setName] = useState(initial?.name ?? "Sample event");
   const [description, setDescription] = useState(initial?.description ?? "A draft for a trial.");
