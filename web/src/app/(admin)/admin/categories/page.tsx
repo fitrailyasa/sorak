@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { confirmAlert } from "@/lib/alert";
 import { api } from "@/lib/api-client";
 import { useGrants } from "@/lib/grants";
 import { inRange, textLen } from "@/lib/checks";
@@ -57,7 +58,6 @@ export default function CategoriesPage() {
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<Category | "new" | null>(null);
   const [form, setForm] = useState(blank);
-  const [deleting, setDeleting] = useState<Category | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
   const pick = usePageSelection(rows.map((row) => row.id));
@@ -154,13 +154,13 @@ export default function CategoriesPage() {
     }
   }
 
-  async function remove() {
-    if (!deleting) return;
+  async function remove(row: Category) {
+    const yes = await confirmAlert("Delete category", "A draft category with no tickets can be deleted. A published category, or one that already has tickets, stays. This cannot be undone.");
+    if (!yes) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/categories/${deleting.id}`, { method: "DELETE" });
-      setDeleting(null);
+      await api(`/api/admin/categories/${row.id}`, { method: "DELETE" });
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -189,8 +189,8 @@ export default function CategoriesPage() {
         <h1 className="text-2xl font-semibold">Categories</h1>
         {grants.can("create-category") ? <IconButton label="Create category" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
-      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
-      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
+      {note && !editing ? <Notice tone="ok">{note}</Notice> : null}
+      {error && !editing ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -252,7 +252,7 @@ export default function CategoriesPage() {
                 <TableCell>
                   <span className="flex justify-end gap-1">
                     {grants.can("edit-category") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
-                    {grants.can("delete-category") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
+                    {grants.can("delete-category") ? <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove(row)}><Trash2Icon /></IconButton> : null}
                   </span>
                 </TableCell>
               </TableRow>
@@ -308,19 +308,6 @@ export default function CategoriesPage() {
           <DialogFooter>
             <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
             <IconButton label="Save" size="icon" disabled={busy || (editing === "new" && !form.eventId) || !textLen(form.name, 1, 80) || !inRange(Number(form.quantity), 1, 5000) || !inRange(Number(form.facePrice), 1, 100_000_000) || !inRange(Number(form.perPersonLimit), 1, 20) || (form.resaleAllowed && !inRange(Number(form.capPercent), 100, 1000))} onClick={() => void save()}><CheckIcon /></IconButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <DialogContent className={dialogClass}>
-          <DialogHeader>
-            <DialogTitle>Delete category</DialogTitle>
-            <DialogDescription>A draft category with no tickets can be deleted. A published category, or one that already has tickets, stays. This cannot be undone.</DialogDescription>
-          </DialogHeader>
-          {error && deleting ? <Notice>{error}</Notice> : null}
-          <DialogFooter>
-            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
-            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,8 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { notify } from "@/lib/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
@@ -11,12 +12,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 export const dialogClass = "max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg";
 
 export function Notice({ children, tone = "error" }: { children: string; tone?: "error" | "ok" }) {
-  if (!children) return null;
-  return (
-    <Alert variant={tone === "error" ? "destructive" : "default"}>
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  );
+  useEffect(() => {
+    if (children) void notify(children, tone);
+  }, [children, tone]);
+  return null;
 }
 
 const tones = [

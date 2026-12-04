@@ -35,8 +35,8 @@ Installed shadcn pieces the admin screens actually mount:
 | DropdownMenu, DropdownMenuCheckboxItem | The user role filter. Several roles can stay checked. `closeOnClick` is false so the menu stays open |
 | Checkbox | One box per role in the user modal, one box per permission in the role modal, and one box per row for bulk actions |
 | Switch | The one-time-code setting, and resale on a category |
-| Dialog | Create, edit, and delete for users, roles, events, categories, and tickets. Settings does not use one |
-| Alert | `Notice`. Destructive for an error, default for a success line |
+| Dialog | Create and edit for users, roles, events, categories, and tickets. Settings does not use one |
+| Alert | SweetAlert. An error or a success line opens a popup. Delete and bulk apply confirm in SweetAlert |
 | Pagination | Previous and next around the `page / pages` text |
 | Sheet | Only inside the sidebar, for the narrow-screen panel |
 | Separator | A break inside the settings form |
@@ -94,7 +94,7 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 
 ## Bulk actions
 
-Users, roles, events, categories, and tickets each have a checkbox on the row and a Bulk action select. Delete is listed when the matching delete permission is on. Enable and Disable are listed when the matching edit permission is on. Apply confirms in a dialog, then sends the selected ids. A row that cannot change is skipped and the reason is shown. Enable and disable are stored on the row. A disabled account cannot sign in. A disabled event, category, or ticket stays out of the public sale and the door scan. The admin role stays enabled. You cannot disable your own account, and one enabled admin must remain. Delete still follows the single-row rules.
+Users, roles, events, categories, and tickets each have a checkbox on the row and a Bulk action select. Delete is listed when the matching delete permission is on. Enable and Disable are listed when the matching edit permission is on. Apply confirms in SweetAlert, then sends the selected ids. A row that cannot change is skipped and the reason is shown. Enable and disable are stored on the row. A disabled account cannot sign in. A disabled event, category, or ticket stays out of the public sale and the door scan. The admin role stays enabled. You cannot disable your own account, and one enabled admin must remain. Delete still follows the single-row rules.
 
 ## Users
 
@@ -107,7 +107,7 @@ Users, roles, events, categories, and tickets each have a checkbox on the row an
 | Show | 10, 50, or 100. Changing it returns to page 1 |
 | Pages | Previous, next, and the `page / pages` label. Past the end is an empty page with the real total |
 
-Create and edit open a modal. Delete sits beside edit on the row and confirms in its own dialog. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is also refused when a ticket, hold, or event still points at the account.
+Create and edit open a modal. Delete sits beside edit on the row and confirms in SweetAlert. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is also refused when a ticket, hold, or event still points at the account.
 
 Impersonate is an action on the row. It opens the client site as that account. Return is "Stop impersonating" in this shell and "Back to admin" in the client header. See [routes](routes.md) for the cookie.
 
@@ -127,7 +127,7 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 Columns are role, permissions, users, and the edit and delete actions. Each permission shows its key and its surface, Client or Admin. That surface is the `surface` column (`client` or `admin`). It is a property of the permission, not of the role, so the same key always has the same surface.
 
-Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. The key is entered only on create. Permissions are checkboxes, grouped by dashboard, events, categories, tickets, users, roles, settings, and the older area keys. Each action is its own key, such as `create-event`, `edit-event`, `delete-event`, `create-ticket`, and `impersonate-user`. The page shows a button only when that action is checked. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. Those four stay locked. The action checkboxes can be cleared. A role that is still assigned cannot be deleted. A role must keep at least one permission.
+Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. The key is entered only on create. Permissions are checkboxes, grouped by dashboard, events, categories, tickets, users, roles, settings, and the older area keys. Each action is its own key, such as `create-event`, `edit-event`, `delete-event`, `create-ticket`, and `impersonate-user`. The page shows a button only when that action is checked. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. Those four stay locked. The action checkboxes can be cleared. A role that is still assigned cannot be deleted. A role must keep at least one permission.
 
 Seeded surfaces:
 
@@ -151,7 +151,7 @@ Seeded surfaces:
 | Status | All, draft, or published |
 | Show | 10, 50, or 100 |
 
-Columns are name, venue, organizer, status, categories, tickets, and the edit and delete actions. Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. Name (120), description (2000), venue (160), artwork (200), start, end, door, sale open, and sale close can change at any status. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
+Columns are name, venue, organizer, status, categories, tickets, and the edit and delete actions. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Name (120), description (2000), venue (160), artwork (200), start, end, door, sale open, and sale close can change at any status. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
 
 ## Categories
 
@@ -165,11 +165,11 @@ Columns are name, venue, organizer, status, categories, tickets, and the edit an
 
 Columns are event, category, quantity, face price, per-person limit, resale, cap, issued, and the edit and delete actions. Prices are integer rupiah.
 
-Create and edit open a modal. Delete sits beside edit on every row and confirms in its own dialog. The API still deletes a category only while the event is a draft and the category has no tickets. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
+Create and edit open a modal. Delete sits beside edit on every row and confirms in SweetAlert. The API still deletes a category only while the event is a draft and the category has no tickets. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
 
 ## Tickets
 
-`/admin/tickets` requires `admin.catalog`. The list is one page from the API. Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. Sale, resale, and the door still change a ticket. An admin create adds one ticket to a published category and assigns a holder. It does not mint. `issued` is only for a minted seat that has not been sold. A held ticket, or a ticket in checkout, cannot be edited or deleted.
+`/admin/tickets` requires `admin.catalog`. The list is one page from the API. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Sale, resale, and the door still change a ticket. An admin create adds one ticket to a published category and assigns a holder. It does not mint. `issued` is only for a minted seat that has not been sold. A held ticket, or a ticket in checkout, cannot be edited or deleted.
 
 | Control | Rule |
 | --- | --- |

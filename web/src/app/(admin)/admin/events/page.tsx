@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { confirmAlert } from "@/lib/alert";
 import { api } from "@/lib/api-client";
 import { useGrants } from "@/lib/grants";
 import { textLen } from "@/lib/checks";
@@ -78,7 +79,6 @@ export default function EventsPage() {
   const [form, setForm] = useState<AdminEvent | null>(null);
   const [organizers, setOrganizers] = useState<OrganizerOption[]>([]);
   const [organizerId, setOrganizerId] = useState("");
-  const [deleting, setDeleting] = useState<AdminEvent | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
   const pick = usePageSelection(rows.map((row) => row.id));
@@ -166,13 +166,13 @@ export default function EventsPage() {
     }
   }
 
-  async function remove() {
-    if (!deleting) return;
+  async function remove(row: AdminEvent) {
+    const yes = await confirmAlert("Delete event", "Issued tickets that nobody has bought are removed with it. An event with a sold or held ticket cannot be deleted. This cannot be undone.");
+    if (!yes) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/events/${deleting.id}`, { method: "DELETE" });
-      setDeleting(null);
+      await api(`/api/admin/events/${row.id}`, { method: "DELETE" });
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -217,8 +217,8 @@ export default function EventsPage() {
         <h1 className="text-2xl font-semibold">Events</h1>
         {grants.can("create-event") ? <IconButton label="Create event" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
-      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
-      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
+      {note && !editing ? <Notice tone="ok">{note}</Notice> : null}
+      {error && !editing ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -277,7 +277,7 @@ export default function EventsPage() {
                 <TableCell>
                   <span className="flex justify-end gap-1">
                     {grants.can("edit-event") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
-                    {grants.can("delete-event") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
+                    {grants.can("delete-event") ? <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove(row)}><Trash2Icon /></IconButton> : null}
                   </span>
                 </TableCell>
               </TableRow>
@@ -330,19 +330,6 @@ export default function EventsPage() {
           <DialogFooter>
             <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
             <IconButton label="Save" size="icon" disabled={busy || !form || !textLen(form.name, 1, 120) || !textLen(form.venue, 1, 160) || form.description.trim().length > 2000 || form.artwork.trim().length > 200 || (editing === "new" && !organizerId)} onClick={() => void save()}><CheckIcon /></IconButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <DialogContent className={dialogClass}>
-          <DialogHeader>
-            <DialogTitle>Delete event</DialogTitle>
-            <DialogDescription>Issued tickets that nobody has bought are removed with it. An event with a sold or held ticket cannot be deleted. This cannot be undone.</DialogDescription>
-          </DialogHeader>
-          {error && deleting ? <Notice>{error}</Notice> : null}
-          <DialogFooter>
-            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
-            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

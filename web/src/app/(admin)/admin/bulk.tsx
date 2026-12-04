@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-import { dialogClass } from "@/app/(admin)/admin/chrome";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { confirmAlert, notify } from "@/lib/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TableCell, TableHead } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
@@ -75,9 +74,7 @@ export function BulkSelect({
   onFinished: (result: BulkResult) => void;
 }) {
   const [action, setAction] = useState("none");
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const chosen = actions.find((item) => item.value === action);
   useEffect(() => {
     if (action !== "none" && !actions.some((item) => item.value === action)) setAction("none");
@@ -85,15 +82,16 @@ export function BulkSelect({
   if (actions.length === 0) return null;
 
   async function run() {
+    if (!chosen || ids.length === 0) return;
+    const yes = await confirmAlert(`${chosen.label} ${ids.length} ${noun}`, "Rows that cannot change stay in the list, with a reason.", chosen.label);
+    if (!yes) return;
     setBusy(true);
-    setError("");
     try {
       const result = await api<BulkResult>(path, { method: "POST", body: JSON.stringify({ action, ids }) });
-      setOpen(false);
       setAction("none");
       onFinished(result);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed.");
+      void notify(caught instanceof Error ? caught.message : "Failed.");
     } finally {
       setBusy(false);
     }
@@ -112,24 +110,11 @@ export function BulkSelect({
             </SelectContent>
           </Select>
         </Label>
-        <Button type="button" disabled={busy || action === "none" || ids.length === 0} onClick={() => { setError(""); setOpen(true); }}>
+        <Button type="button" disabled={busy || action === "none" || ids.length === 0} onClick={() => void run()}>
           Apply
         </Button>
         <span className="pb-2 text-sm text-muted-foreground">{ids.length} selected</span>
       </div>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className={dialogClass}>
-          <DialogHeader>
-            <DialogTitle>{chosen?.label} {ids.length} {noun}</DialogTitle>
-            <DialogDescription>Rows that cannot change stay in the list, with a reason.</DialogDescription>
-          </DialogHeader>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="button" variant={action === "delete" ? "destructive" : "default"} disabled={busy} onClick={run}>Apply</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { confirmAlert } from "@/lib/alert";
 import { api } from "@/lib/api-client";
 import { emailOk, passwordOk, phoneOk, textLen } from "@/lib/checks";
 import { useGrants } from "@/lib/grants";
@@ -45,7 +46,6 @@ export default function UsersPage() {
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<AdminUser | null | "new">(null);
   const [form, setForm] = useState(empty);
-  const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
   const pick = usePageSelection(users.map((user) => user.id));
@@ -159,13 +159,13 @@ export default function UsersPage() {
     }
   }
 
-  async function remove() {
-    if (!deleting) return;
+  async function remove(user: AdminUser) {
+    const yes = await confirmAlert("Delete user", "Delete this user? This cannot be undone.");
+    if (!yes) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/users/${deleting.id}`, { method: "DELETE" });
-      setDeleting(null);
+      await api(`/api/admin/users/${user.id}`, { method: "DELETE" });
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -194,8 +194,8 @@ export default function UsersPage() {
         <h1 className="text-2xl font-semibold">Users</h1>
         {grants.can("create-user") ? <IconButton label="Create user" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
-      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
-      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
+      {note && !editing ? <Notice tone="ok">{note}</Notice> : null}
+      {error && !editing ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -267,7 +267,7 @@ export default function UsersPage() {
                 <span className="flex justify-end gap-1">
                   {grants.can("impersonate-user") ? <IconButton label="Impersonate" variant="outline" onClick={() => void impersonate(user)}><LogInIcon /></IconButton> : null}
                   {grants.can("edit-user") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(user)}><PencilIcon /></IconButton> : null}
-                  {grants.can("delete-user") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(user); setError(""); }}><Trash2Icon /></IconButton> : null}
+                  {grants.can("delete-user") ? <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove(user)}><Trash2Icon /></IconButton> : null}
                 </span>
               </TableCell>
             </TableRow>
@@ -315,19 +315,6 @@ export default function UsersPage() {
           <DialogFooter>
             <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
             <IconButton label="Save" size="icon" disabled={busy || !textLen(form.displayName, 1, 80) || !emailOk(form.email) || !phoneOk(form.phone) || form.roles.length === 0 || (editing === "new" ? !passwordOk(form.password) : form.password !== "" && !passwordOk(form.password))} onClick={() => void save()}><CheckIcon /></IconButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <DialogContent className={dialogClass}>
-          <DialogHeader>
-            <DialogTitle>Delete user</DialogTitle>
-            <DialogDescription>Delete this user? This cannot be undone.</DialogDescription>
-          </DialogHeader>
-          {error && deleting ? <Notice>{error}</Notice> : null}
-          <DialogFooter>
-            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
-            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

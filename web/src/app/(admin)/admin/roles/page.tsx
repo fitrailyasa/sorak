@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { confirmAlert } from "@/lib/alert";
 import { api } from "@/lib/api-client";
 import { roleKeyOk } from "@/lib/checks";
 import { allPermissions, permissionGroups, useGrants } from "@/lib/grants";
@@ -42,7 +43,6 @@ export default function RolesPage() {
   const [editing, setEditing] = useState<AdminRole | "new" | null>(null);
   const [key, setKey] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
-  const [deleting, setDeleting] = useState<AdminRole | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
   const pick = usePageSelection(rows.map((row) => row.role));
@@ -107,13 +107,13 @@ export default function RolesPage() {
     }
   }
 
-  async function remove() {
-    if (!deleting) return;
+  async function remove(row: AdminRole) {
+    const yes = await confirmAlert("Delete role", "Delete this role? This cannot be undone.");
+    if (!yes) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/roles/${deleting.role}`, { method: "DELETE" });
-      setDeleting(null);
+      await api(`/api/admin/roles/${row.role}`, { method: "DELETE" });
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -144,8 +144,8 @@ export default function RolesPage() {
         {grants.can("create-role") ? <IconButton label="Create role" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       <p className="text-sm text-muted-foreground">Search, filter, and page come from the server. Create, edit, and delete open here.</p>
-      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
-      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
+      {note && !editing ? <Notice tone="ok">{note}</Notice> : null}
+      {error && !editing ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -205,7 +205,7 @@ export default function RolesPage() {
               <TableCell>
                 <span className="flex justify-end gap-1">
                   {grants.can("edit-role") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
-                  {grants.can("delete-role") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
+                  {grants.can("delete-role") ? <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove(row)}><Trash2Icon /></IconButton> : null}
                 </span>
               </TableCell>
             </TableRow>
@@ -251,19 +251,6 @@ export default function RolesPage() {
           <DialogFooter>
             <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
             <IconButton label="Save" size="icon" disabled={busy || chosen.length === 0 || (editing === "new" && !roleKeyOk(key))} onClick={() => void save()}><CheckIcon /></IconButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <DialogContent className={dialogClass}>
-          <DialogHeader>
-            <DialogTitle>Delete role</DialogTitle>
-            <DialogDescription>Delete this role? This cannot be undone.</DialogDescription>
-          </DialogHeader>
-          {error && deleting ? <Notice>{error}</Notice> : null}
-          <DialogFooter>
-            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
-            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

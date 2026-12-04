@@ -108,12 +108,12 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/register` | Everyone | Name, email, phone, password, and buyer or organizer. Codes only while the OTP switch is on |
 | `/verify-phone` | A registration still waiting on a phone | Phone number and phone code |
 | `/admin` | Any permission with surface `admin` | Dashboard: total users, published events, categories, tickets, OTP state, and whether Google is filled in. Counts are totals, not the current page |
-| `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Create and edit open a modal. Delete is beside edit and confirms in its own dialog. Scheduled times can change after publish |
+| `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert. Scheduled times can change after publish |
 | `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create and edit open a modal. Delete is beside edit on every row. The API deletes only a draft category that has no tickets |
 | `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Create and edit open a modal. Delete is beside edit |
-| `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create and edit open a modal. Delete is beside edit and confirms in its own dialog. Impersonate opens the site as that account |
+| `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert. Impersonate opens the site as that account |
 | `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Midtrans, Paymenku, and the one active gateway. Twilio stays on the same form. No modal |
-| `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create and edit open a modal. Delete is beside edit and confirms in its own dialog |
+| `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert |
 | `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
 | `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed |

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { confirmAlert } from "@/lib/alert";
 import { api } from "@/lib/api-client";
 import { useGrants } from "@/lib/grants";
 
@@ -69,7 +70,6 @@ export default function TicketsPage() {
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<Ticket | "new" | null>(null);
   const [form, setForm] = useState<TicketForm | null>(null);
-  const [deleting, setDeleting] = useState<Ticket | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
   const pick = usePageSelection(rows.map((row) => row.id));
@@ -149,13 +149,13 @@ export default function TicketsPage() {
     }
   }
 
-  async function remove() {
-    if (!deleting) return;
+  async function remove(row: Ticket) {
+    const yes = await confirmAlert("Delete ticket", `Delete ${row.ticketNumber}? A ticket in checkout cannot be deleted. This cannot be undone.`);
+    if (!yes) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/tickets/${deleting.id}`, { method: "DELETE" });
-      setDeleting(null);
+      await api(`/api/admin/tickets/${row.id}`, { method: "DELETE" });
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -193,8 +193,8 @@ export default function TicketsPage() {
         </div>
         {grants.can("create-ticket") ? <IconButton label="Create ticket" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
-      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
-      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
+      {note && !editing ? <Notice tone="ok">{note}</Notice> : null}
+      {error && !editing ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -280,7 +280,7 @@ export default function TicketsPage() {
                 <TableCell>
                   <span className="flex justify-end gap-1">
                     {grants.can("edit-ticket") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
-                    {grants.can("delete-ticket") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
+                    {grants.can("delete-ticket") ? <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove(row)}><Trash2Icon /></IconButton> : null}
                   </span>
                 </TableCell>
               </TableRow>
@@ -347,21 +347,6 @@ export default function TicketsPage() {
           <DialogFooter>
             <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
             <IconButton label="Save" size="icon" disabled={busy || !canSave} onClick={() => void save()}><CheckIcon /></IconButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <DialogContent className={dialogClass}>
-          <DialogHeader>
-            <DialogTitle>Delete ticket</DialogTitle>
-            <DialogDescription>
-              {deleting ? `Delete ${deleting.ticketNumber}? A ticket in checkout cannot be deleted. This cannot be undone.` : "Delete this ticket?"}
-            </DialogDescription>
-          </DialogHeader>
-          {error && deleting ? <Notice>{error}</Notice> : null}
-          <DialogFooter>
-            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
-            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
