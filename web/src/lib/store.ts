@@ -582,6 +582,7 @@ export function listEvents() {
             start: event.start,
             lowestFacePrice: prices.length ? Math.min(...prices) : 0,
             soldOut: remaining === 0,
+            hasImage: event.artwork.startsWith("image/"),
             phase: remaining === 0 && phase === "open" ? "soldout" : phase,
           };
         }),

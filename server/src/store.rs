@@ -779,6 +779,7 @@ impl Store {
                 cards.push(json!({
                     "id": event.id, "name": event.name, "venue": event.venue, "start": event.start,
                     "lowestFacePrice": lowest, "soldOut": remaining == 0,
+                    "hasImage": is_event_image(&event.artwork),
                     "phase": if remaining == 0 && phase == "open" { "soldout" } else { phase }
                 }));
             }
@@ -1137,7 +1138,8 @@ impl Store {
             let events = stmt.query_map(params![person.id], read_event_row).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
             drop(stmt);
             let cards: Vec<_> = events.into_iter().map(|event| json!({
-                "id": event.id, "name": event.name, "status": event.status, "start": event.start, "venue": event.venue
+                "id": event.id, "name": event.name, "status": event.status, "start": event.start, "venue": event.venue,
+                "hasImage": is_event_image(&event.artwork)
             })).collect();
             Ok(json!({ "events": cards }))
         })
@@ -1240,8 +1242,63 @@ impl Store {
                 }
             }
             tx.commit().map_err(db_err)?;
+            let saved = load_event(conn, event_id)?;
+            release_event_image(event_id, &saved.artwork);
             organizer_event(conn, event_id)
         })
+    }
+
+    pub fn save_event_image(&self, session: &str, event_id: &str, bytes: &[u8]) -> ApiResult<Value> {
+        valid_id(event_id)?;
+        let kind = image_kind(bytes)?;
+        self.with(|conn| {
+            let event = load_event(conn, event_id)?;
+            let person = person_by_session(conn, session)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
+            let owner = event.organizer_id == person.id && allows(conn, &person.roles, "events.manage")?;
+            let editor = allows(conn, &person.roles, "edit-event")?;
+            if !owner && !editor {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This event belongs to another organizer."));
+            }
+            Ok(())
+        })?;
+        write_event_image(event_id, bytes)?;
+        self.with(|conn| {
+            conn.execute("UPDATE events SET artwork = ?1 WHERE id = ?2", params![kind, event_id]).map_err(db_err)?;
+            Ok(json!({ "artwork": kind, "hasImage": true }))
+        })
+    }
+
+    pub fn event_image(&self, event_id: &str, session: Option<&str>) -> ApiResult<(Vec<u8>, &'static str)> {
+        valid_id(event_id)?;
+        let (kind, allowed) = self.with(|conn| {
+            let event = load_event(conn, event_id)?;
+            if !is_event_image(&event.artwork) {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image."));
+            }
+            let public = event.status == "published" && row_on(conn, "events", &event.id)?;
+            if public {
+                return Ok((event.artwork, true));
+            }
+            let person = session.and_then(|token| person_by_session(conn, token).ok()).flatten();
+            let allowed = person.as_ref().is_some_and(|person| {
+                (person.id == event.organizer_id && allows(conn, &person.roles, "events.manage").unwrap_or(false))
+                    || allows(conn, &person.roles, "edit-event").unwrap_or(false)
+            });
+            Ok((event.artwork, allowed))
+        })?;
+        if !allowed {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image."));
+        }
+        let mime = if is_event_image(&kind) { kind } else { return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image.")) };
+        let bytes = std::fs::read(artwork_path(event_id)).map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "This event has no image."))?;
+        let mime = match mime.as_str() {
+            "image/jpeg" => "image/jpeg",
+            "image/png" => "image/png",
+            "image/webp" => "image/webp",
+            "image/gif" => "image/gif",
+            _ => return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image.")),
+        };
+        Ok((bytes, mime))
     }
 
     pub fn publish(&self, session: &str, event_id: &str) -> ApiResult<Value> {
@@ -1462,6 +1519,7 @@ impl Store {
                 "UPDATE events SET name=?1, description=?2, venue=?3, artwork=?4, start_at=?5, end_at=?6, door_time=?7, sale_open=?8, sale_close=?9 WHERE id=?10",
                 params![name, description, venue, artwork, start, end, door, sale_open, sale_close, event_id],
             ).map_err(db_err)?;
+            release_event_image(event_id, &artwork);
             let saved = admin_event(conn, event_id)?;
             Ok(admin_event_one(conn, &saved)?)
         })
@@ -3167,6 +3225,7 @@ fn delete_event_row(conn: &Connection, event_id: &str) -> ApiResult<()> {
     tx.execute("DELETE FROM classes WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
     tx.execute("DELETE FROM events WHERE id = ?1", params![event.id]).map_err(db_err)?;
     tx.commit().map_err(db_err)?;
+    release_event_image(&event.id, "");
     Ok(())
 }
 
@@ -3618,6 +3677,48 @@ fn pending_person(conn: &Connection, pending_id: &str) -> ApiResult<Person> {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "The registration session expired. Register again."));
     }
     load_person(conn, &person_id)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "The registration session expired. Register again."))
+}
+
+fn is_event_image(value: &str) -> bool {
+    matches!(value, "image/jpeg" | "image/png" | "image/webp" | "image/gif")
+}
+
+fn image_kind(bytes: &[u8]) -> ApiResult<&'static str> {
+    if !(12..=1_500_000).contains(&bytes.len()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG, PNG, WEBP, or GIF under 1.5 MB."));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Ok("image/jpeg");
+    }
+    if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+        return Ok("image/png");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Ok("image/gif");
+    }
+    if bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return Ok("image/webp");
+    }
+    Err(ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG, PNG, WEBP, or GIF under 1.5 MB."))
+}
+
+fn artwork_path(event_id: &str) -> std::path::PathBuf {
+    let dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into());
+    std::path::PathBuf::from(dir).join("artwork").join(event_id)
+}
+
+fn write_event_image(event_id: &str, bytes: &[u8]) -> ApiResult<()> {
+    let path = artwork_path(event_id);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
+    }
+    std::fs::write(path, bytes).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))
+}
+
+fn release_event_image(event_id: &str, artwork: &str) {
+    if !is_event_image(artwork) {
+        let _ = std::fs::remove_file(artwork_path(event_id));
+    }
 }
 
 fn clean_email(value: &str) -> ApiResult<String> {
@@ -4815,5 +4916,30 @@ mod tests {
         assert_eq!(held["done"], 0);
         assert!(!held["skipped"][0]["error"].as_str().unwrap().is_empty());
         assert_eq!(store.admin_bulk(&admin, "users", &json!({ "action": "nope", "ids": ["x"] })).unwrap_err().status, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn cover_image_follows_the_event() {
+        let (store, inbox, _guard) = store_at();
+        let session = register_as(&store, &inbox, "Cover", "cover@example.com", "081200000099", "organizer");
+        let created = store.create_event(&session, &event_body("Cover night", 10, 4, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-02T08:00:00.000Z", true, Some(110))).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        assert!(store.save_event_image(&session, &id, b"not-an-image-file").is_err());
+        let png = [0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0, 0, 0, 0, 0];
+        store.save_event_image(&session, &id, &png).unwrap();
+        assert!(store.event_image(&id, None).is_err());
+        let (bytes, mime) = store.event_image(&id, Some(&session)).unwrap();
+        assert_eq!(mime, "image/png");
+        assert_eq!(bytes, png);
+        store.publish(&session, &id).unwrap();
+        let cards = store.events().unwrap();
+        let card = cards["events"].as_array().unwrap().iter().find(|item| item["id"] == id).unwrap();
+        assert_eq!(card["hasImage"], true);
+        assert_eq!(store.event_image(&id, None).unwrap().1, "image/png");
+        let mut cleared = event_body("Cover night", 10, 4, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-02T08:00:00.000Z", true, Some(110));
+        cleared["artwork"] = json!("");
+        store.patch_event(&session, &id, &cleared).unwrap();
+        assert!(store.event_image(&id, None).is_err());
+        assert!(!artwork_path(&id).exists());
     }
 }

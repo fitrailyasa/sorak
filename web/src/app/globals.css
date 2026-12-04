@@ -61,6 +61,7 @@ header.site button:hover:not(:disabled) { background: #d7ecff; }
 .site button.eye:hover:not(:disabled) { background: #d7ecff; transform: translateY(-50%) translate(1px, 1px); box-shadow: 1px 1px 0 #111; }
 .site a.google { display: inline-flex; width: fit-content; align-items: center; justify-content: center; gap: 0.55rem; text-decoration: none; font-weight: 700; background: #fff; border: 3px solid #111; box-shadow: 4px 4px 0 #111; padding: 0.55rem 0.8rem; }
 .site a.google:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #111; }
+.poster { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #d7ecff; border: 3px solid #111; box-shadow: 4px 4px 0 #111; }
 @media (max-width: 640px) {
   div.site { padding: 0.55rem; }
   .site .sheet { box-shadow: 4px 4px 0 #111; }

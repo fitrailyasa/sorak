@@ -43,7 +43,7 @@ An existing database does not gain `surface` from `CREATE TABLE IF NOT EXISTS`. 
 
 ## Catalog
 
-`events`: `id`, `organizer_id`, `name`, `description`, `venue`, `start_at`, `end_at`, `door_time`, `artwork`, `sale_open`, `sale_close`, `status` (`draft` or `published`). `venue` must accept 160 characters, the width the validator allows.
+`events`: `id`, `organizer_id`, `name`, `description`, `venue`, `start_at`, `end_at`, `door_time`, `artwork`, `sale_open`, `sale_close`, `status` (`draft` or `published`). `venue` must accept 160 characters, the width the validator allows. `artwork` is either a short note or an image marker (`image/jpeg`, `image/png`, `image/webp`, `image/gif`). The bytes live at `{DATA_DIR}/artwork/{event_id}`.
 
 `classes` is the ticket category. The organizer screen calls the same row a class. There is no second category table. Columns: `id`, `event_id`, `name`, `quantity`, `face_price`, `per_person_limit`, `resale_allowed`, `cap_percent`, `issued_count`. `cap_percent` is null when resale is off. Prices are integer rupiah. An event has 1 to 8 categories before it can be published. Admin reads and edits these rows under `admin.catalog`. The organizer still publishes and mints.
 

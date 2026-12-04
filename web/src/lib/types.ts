@@ -169,6 +169,7 @@ export type EventCard = {
   lowestFacePrice: number;
   soldOut: boolean;
   phase: SalePhase;
+  hasImage?: boolean;
 };
 
 export type PublicEvent = {

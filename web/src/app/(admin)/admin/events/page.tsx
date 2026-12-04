@@ -12,8 +12,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { CoverField } from "@/components/event-poster";
 import { confirmAlert } from "@/lib/alert";
 import { api } from "@/lib/api-client";
+import { uploadEventImage } from "@/lib/event-image";
 import { useGrants } from "@/lib/grants";
 import { textLen } from "@/lib/checks";
 import { fromLocalInput, toLocalInput } from "@/lib/format";
@@ -80,6 +82,7 @@ export default function EventsPage() {
   const [organizers, setOrganizers] = useState<OrganizerOption[]>([]);
   const [organizerId, setOrganizerId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const grants = useGrants();
   const pick = usePageSelection(rows.map((row) => row.id));
   const bulkActions = bulkChoices(grants.can("edit-event"), grants.can("delete-event"));
@@ -118,6 +121,7 @@ export default function EventsPage() {
 
   function openCreate() {
     setForm(blankEvent());
+    setImageFile(null);
     setOrganizerId(organizers[0]?.id ?? "");
     setEditing("new");
     setError("");
@@ -132,6 +136,7 @@ export default function EventsPage() {
       saleOpen: toLocalInput(row.saleOpen),
       saleClose: toLocalInput(row.saleClose),
     });
+    setImageFile(null);
     setEditing(row);
     setError("");
   }
@@ -152,11 +157,10 @@ export default function EventsPage() {
         saleOpen: fromLocalInput(form.saleOpen),
         saleClose: fromLocalInput(form.saleClose),
       };
-      if (editing === "new") {
-        await api("/api/admin/events", { method: "POST", body: JSON.stringify({ ...body, organizerId }) });
-      } else {
-        await api(`/api/admin/events/${form.id}`, { method: "PATCH", body: JSON.stringify(body) });
-      }
+      const saved = editing === "new"
+        ? await api<AdminEvent>("/api/admin/events", { method: "POST", body: JSON.stringify({ ...body, organizerId }) })
+        : await api<AdminEvent>(`/api/admin/events/${form.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      if (imageFile) await uploadEventImage(`/api/admin/events/${saved.id}/image`, imageFile);
       setEditing(null);
       setReload((value) => value + 1);
     } catch (caught) {
@@ -293,7 +297,7 @@ export default function EventsPage() {
             <DialogDescription>
               {editing === "new"
                 ? "A new event starts as a draft. Add categories after it is saved."
-                : "Name, venue, artwork, and the scheduled times can all be changed."}
+                : "Name, venue, the cover image, and the scheduled times can all be changed."}
             </DialogDescription>
           </DialogHeader>
           {form ? (
@@ -312,7 +316,7 @@ export default function EventsPage() {
               <Label className="grid gap-1.5">Name<Input value={form.name} maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Label>
               <Label className="grid gap-1.5">Venue<Input value={form.venue} maxLength={160} onChange={(event) => setForm({ ...form, venue: event.target.value })} /></Label>
               <Label className="grid gap-1.5">Description<Textarea value={form.description} maxLength={2000} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Label>
-              <Label className="grid gap-1.5">Artwork<Input value={form.artwork} maxLength={200} onChange={(event) => setForm({ ...form, artwork: event.target.value })} /></Label>
+              <CoverField key={editing === "new" ? "new" : form.id} eventId={form.id || undefined} artwork={form.artwork} onArtwork={(artwork) => setForm({ ...form, artwork })} onFile={setImageFile} />
               {(["start", "end", "doorTime", "saleOpen", "saleClose"] as const).map((field) => (
                 <Label key={field} className="grid gap-1.5">
                   {field === "doorTime" ? "Door" : field === "saleOpen" ? "Sale open" : field === "saleClose" ? "Sale close" : field === "start" ? "Start" : "End"}

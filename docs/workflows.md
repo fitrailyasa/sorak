@@ -99,7 +99,7 @@ flowchart TD
 
 ### Steps
 
-1. The organizer enters name, description, venue, start, end, door time, and artwork.
+1. The organizer enters name, description, venue, start, end, door time, and an optional cover image.
 2. The organizer adds at least one ticket class:
    - class name
    - quantity
@@ -123,7 +123,7 @@ flowchart TD
 
 ### After publish
 
-The organizer can edit description and artwork. They cannot raise quantity, change face price, or loosen the cap on a class that has already been issued. Tightening a cap or turning resale off applies to listings created after the change; an already listed legal price is left alone until that listing ends.
+The organizer can edit the description and the cover image. They cannot raise quantity, change face price, or loosen the cap on a class that has already been issued. Tightening a cap or turning resale off applies to listings created after the change; an already listed legal price is left alone until that listing ends.
 
 ---
 

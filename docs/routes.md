@@ -248,8 +248,9 @@ The user modal fields are name, email, phone, password, and roles. The role moda
 
 | Method | Path | Result |
 | --- | --- | --- |
-| GET | `/api/events` | Cards for published events |
+| GET | `/api/events` | Cards for published events. Each card includes `hasImage` |
 | GET | `/api/events/[eventId]` | Detail, classes (remaining, sold, held, listed, admitted, sale phase), and listings under the cap |
+| GET | `/api/events/[eventId]/image` | The cover bytes when `artwork` is `image/jpeg`, `image/png`, `image/webp`, or `image/gif`. Published events are public. A draft image is returned only to its organizer or someone who can edit events |
 
 When the caller is signed in, each class includes `ownedByViewer` for the per-person cap. A listing includes `mine` when it belongs to the caller. The seller's phone number is not sent.
 
@@ -301,11 +302,13 @@ A listing priced above the class cap that is in force is not shown and cannot be
 | GET | `/api/organizer/events` | Events owned by the account |
 | POST | `/api/organizer/events` | Save a draft |
 | GET | `/api/organizer/events/[eventId]` | The event for the form |
-| PATCH | `/api/organizer/events/[eventId]` | Edit a draft, or after publish only the description, text artwork, turning resale off, and lowering the cap |
+| PATCH | `/api/organizer/events/[eventId]` | Edit a draft, or after publish only the description, the cover marker, turning resale off, and lowering the cap |
+| POST | `/api/organizer/events/[eventId]/image` | Raw JPEG, PNG, WEBP, or GIF, at most 1.5 MB. Stores the file and sets `artwork` to that image type |
+| POST | `/api/admin/events/[eventId]/image` | The same upload for someone who can edit events |
 | POST | `/api/organizer/events/[eventId]/publish` | Publish once. A second publish does not add tickets |
 | GET | `/api/organizer/events/[eventId]/overview` | Counts per class and a summary sentence |
 
-Event body: `name`, `description`, `venue`, `start`, `end`, `doorTime`, `artwork`, `saleOpen`, `saleClose`, and `classes`. Each class: `name`, `quantity`, `facePrice`, `perPersonLimit`, `resaleAllowed`, `capPercent` (required and at least 100 when resale is on).
+Event body: `name`, `description`, `venue`, `start`, `end`, `doorTime`, `artwork`, `saleOpen`, `saleClose`, and `classes`. `artwork` stays a short marker. A cover is uploaded separately; clearing `artwork` deletes the file. Each class: `name`, `quantity`, `facePrice`, `perPersonLimit`, `resaleAllowed`, `capPercent` (required and at least 100 when resale is on).
 
 Publish is refused when quantity is below 1, price is below 1, the resale cap is missing or below 100, the sale does not close after it opens, or the door time is after the event ends.
 

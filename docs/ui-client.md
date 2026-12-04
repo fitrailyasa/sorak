@@ -38,8 +38,8 @@ A page the account cannot use sends them home. A missing session sends them to `
 | Route | Must show |
 | --- | --- |
 | `/` | Tagline and a link to events |
-| `/events` | Name, date, venue, lowest face price, sold-out or sale state |
-| `/events/[eventId]` | Schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
+| `/events` | A 16:9 cover, then name, date, venue, lowest face price, sold-out or sale state. An event without an uploaded image uses the placeholder |
+| `/events/[eventId]` | The same cover, then schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
 | `/login` | Email and password, with an eye control on the password. Remember me is on by default. Google, when configured, is below Login and shows the Google mark: Sign in with Google. No email code on this page. A link to `/verify-email` appears only after a login attempt for an account that is not verified yet |
 | `/register` | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Register is above Sign up with Google. Submit opens `/verify-email` |
 | `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
@@ -50,9 +50,9 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/my-tickets` | Upcoming and past tickets for the signed-in buyer. A live ticket shows its rotating QR on the card, the same code as the detail page. A confirming ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR appears only inside the door window and changes every 30 seconds. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
-| `/organizer` | That account's events and create |
+| `/organizer` | That account's events, each with a 16:9 cover, and create |
 | `/organizer/events/new` | Draft fields and a rupiah cap preview |
-| `/organizer/events/[eventId]/edit` | Draft, or after publish only description, artwork, turning resale off, and a tighter cap |
+| `/organizer/events/[eventId]/edit` | Draft, or after publish only description, the cover image, turning resale off, and a tighter cap |
 | `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
 | `/door` | Pick an event |
 | `/door/[eventId]` | Camera only. Result is full width: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. Before the scheduled door time, staff can open the doors now. There is no field to type a code |

@@ -191,7 +191,7 @@ Priority `Release` is required for the first release. `Next` is specified so the
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| FR-E1 | An organizer creates a draft event with name, description, venue, start, end, door time, and artwork. | Release |
+| FR-E1 | An organizer creates a draft event with name, description, venue, start, end, door time, and an optional cover image. | Release |
 | FR-E2 | An organizer adds one or more ticket classes. Each class has a name, quantity, face price in IDR, per-person limit, whether resale is allowed, and a resale cap as a percent of face price. | Release |
 | FR-E3 | The resale cap is required when resale is allowed. The product example is 110% of face price. The organizer sets the actual percent. | Release |
 | FR-E4 | The organizer sets sale open and sale close. Tickets cannot be bought outside that window. | Release |

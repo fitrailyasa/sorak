@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { EventPoster } from "@/components/event-poster";
 import { api } from "@/lib/api-client";
+import { eventImageSrc } from "@/lib/event-image";
 import { idr, phaseLabel, when } from "@/lib/format";
 import type { EventCard } from "@/lib/types";
 
@@ -25,6 +27,7 @@ export default function EventsPage() {
       {events?.length === 0 ? <p>No events yet.</p> : null}
       {events?.map((event) => (
         <Link key={event.id} href={`/events/${event.id}`} className="card">
+          <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage))} alt="" />
           <h2>{event.name}</h2>
           <p>{when(event.start)}</p>
           <p>{event.venue}</p>

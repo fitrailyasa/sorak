@@ -3,7 +3,9 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { EventPoster } from "@/components/event-poster";
 import { ApiError, api, recoverAuth } from "@/lib/api-client";
+import { eventImageSrc } from "@/lib/event-image";
 import { inRange } from "@/lib/checks";
 import { idr, phaseLabel, when } from "@/lib/format";
 import type { ClassView, ListingView, PublicEvent, ScreenResult } from "@/lib/types";
@@ -75,7 +77,7 @@ export default function EventDetailPage() {
   return (
     <div className="stack">
       <h1>{event.name}</h1>
-      <div className="artwork">{event.artwork || "No artwork"}</div>
+      <EventPoster src={eventImageSrc(event.id, event.artwork.startsWith("image/"))} alt="" />
       <p>{event.description}</p>
       <p>{event.venue}</p>
       <p>

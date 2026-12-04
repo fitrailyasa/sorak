@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { CoverField } from "@/components/event-poster";
 import { inRange, textLen } from "@/lib/checks";
 import { idr, maxResale, toLocalInput } from "@/lib/format";
 import type { ClassInput, EventInput, TicketClass } from "@/lib/types";
@@ -19,13 +20,15 @@ type ClassDraft = ClassInput & { id?: string };
 type EventDraft = Omit<EventInput, "classes"> & { classes: ClassDraft[] };
 
 export function EventForm({
+  eventId,
   initial,
   published,
   onSubmit,
 }: {
+  eventId?: string;
   initial?: EventDraft;
   published?: boolean;
-  onSubmit: (body: EventDraft, publish: boolean) => Promise<void>;
+  onSubmit: (body: EventDraft, publish: boolean, image: File | null) => Promise<void>;
 }) {
   const [name, setName] = useState(initial?.name ?? "Sample event");
   const [description, setDescription] = useState(initial?.description ?? "A draft for a trial.");
@@ -34,6 +37,7 @@ export function EventForm({
   const [end, setEnd] = useState(initial?.end ?? "");
   const [doorTime, setDoorTime] = useState(initial?.doorTime ?? "");
   const [artwork, setArtwork] = useState(initial?.artwork ?? "");
+  const [image, setImage] = useState<File | null>(null);
   const [saleOpen, setSaleOpen] = useState(initial?.saleOpen ?? "");
   const [saleClose, setSaleClose] = useState(initial?.saleClose ?? "");
   const [classes, setClasses] = useState<(ClassInput & { id?: string })[]>(initial?.classes?.length ? initial.classes : [emptyClass()]);
@@ -84,6 +88,7 @@ export function EventForm({
           })),
         },
         publish,
+        image,
       );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not save.");
@@ -125,10 +130,7 @@ export function EventForm({
         Door time
         <input type="datetime-local" value={doorTime || defaults.doorTime} onChange={(event) => setDoorTime(event.target.value)} />
       </label>
-      <label>
-        Artwork (text, no theme yet)
-        <input value={artwork} onChange={(event) => setArtwork(event.target.value)} maxLength={200} />
-      </label>
+      <CoverField eventId={eventId} artwork={artwork} onArtwork={setArtwork} onFile={setImage} />
       <label>
         Sale opens
         <input type="datetime-local" value={saleOpen || defaults.saleOpen} onChange={(event) => setSaleOpen(event.target.value)} />

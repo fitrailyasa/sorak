@@ -120,7 +120,10 @@ async fn main() {
         .route("/api/identity", post(identity))
         .route("/api/step-up", post(step_up))
         .route("/api/events", get(events))
+        .route("/api/events/{eventId}/image", get(event_image))
         .route("/api/events/{eventId}", get(event))
+        .route("/api/organizer/events/{eventId}/image", post(organizer_event_image))
+        .route("/api/admin/events/{eventId}/image", post(admin_event_image))
         .route("/api/checkout/screen", post(screen))
         .route("/api/checkout/holds", post(create_hold))
         .route("/api/checkout/holds/{holdId}", get(get_hold).delete(cancel_hold))
@@ -721,6 +724,33 @@ async fn events(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> A
 async fn event(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> ApiResult<Json<Value>> {
     limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
     Ok(Json(app.store.event(&event_id, session_of(&headers, &app.cookie).as_deref())?))
+}
+
+async fn event_image(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>) -> Response {
+    if limited(&app, &headers, "read", "", 600, Duration::from_secs(600)).is_err() {
+        return ApiError::rate().into_response();
+    }
+    match app.store.event_image(&event_id, session_of(&headers, &app.cookie).as_deref()) {
+        Ok((bytes, mime)) => {
+            let mut response = (StatusCode::OK, bytes).into_response();
+            if let Ok(value) = HeaderValue::from_str(mime) {
+                response.headers_mut().insert(header::CONTENT_TYPE, value);
+            }
+            response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=30"));
+            response
+        }
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn organizer_event_image(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>, bytes: Bytes) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "organizer-update", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.save_event_image(&require_session(&app, &headers)?, &event_id, &bytes)?))
+}
+
+async fn admin_event_image(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>, bytes: Bytes) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.save_event_image(&require_session(&app, &headers)?, &event_id, &bytes)?))
 }
 
 async fn screen(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {

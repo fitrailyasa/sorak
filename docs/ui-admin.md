@@ -154,7 +154,7 @@ Seeded surfaces:
 | Status | All, draft, or published |
 | Show | 10, 50, or 100 |
 
-Columns are name, venue, organizer, status, categories, tickets, and the edit and delete actions. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Name (120), description (2000), venue (160), artwork (200), start, end, door, sale open, and sale close can change at any status. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
+Columns are name, venue, organizer, status, categories, tickets, and the edit and delete actions. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Name (120), description (2000), venue (160), the cover image, start, end, door, sale open, and sale close can change at any status. The image is a JPEG, PNG, WEBP, or GIF under 1.5 MB. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
 
 ## Categories
 

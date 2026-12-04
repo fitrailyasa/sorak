@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import { EventForm, formValuesFromEvent } from "@/components/event-form";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
+import { uploadEventImage } from "@/lib/event-image";
 import { fromLocalInput } from "@/lib/format";
 import type { EventInput, OrganizerEvent } from "@/lib/types";
 
@@ -24,7 +25,7 @@ export default function EditEventPage() {
       });
   }, [params.eventId]);
 
-  async function onSubmit(body: EventInput & { classes: (EventInput["classes"][number] & { id?: string })[] }, publish: boolean) {
+  async function onSubmit(body: EventInput & { classes: (EventInput["classes"][number] & { id?: string })[] }, publish: boolean, image: File | null) {
     const payload = {
       ...body,
       start: fromLocalInput(body.start),
@@ -34,6 +35,7 @@ export default function EditEventPage() {
       saleClose: fromLocalInput(body.saleClose),
     };
     await api(`/api/organizer/events/${params.eventId}`, { method: "PATCH", body: JSON.stringify(payload) });
+    if (image) await uploadEventImage(`/api/organizer/events/${params.eventId}/image`, image);
     if (publish) {
       await api(`/api/organizer/events/${params.eventId}/publish`, { method: "POST" });
       router.push(`/organizer/events/${params.eventId}`);
@@ -52,8 +54,8 @@ export default function EditEventPage() {
       <p>
         <Link href={event.status === "published" ? `/organizer/events/${event.id}` : "/organizer"}>Back</Link>
       </p>
-      {event.status === "published" ? <p>Name, schedule, quantity, and face price stay fixed. Description, artwork, turning resale off, and a lower cap can still change.</p> : <p>A draft can still change its categories. At least one category stays.</p>}
-      <EventForm initial={formValuesFromEvent(event)} published={event.status === "published"} onSubmit={onSubmit} />
+      {event.status === "published" ? <p>Name, schedule, quantity, and face price stay fixed. Description, the cover image, turning resale off, and a lower cap can still change.</p> : <p>A draft can still change its categories. At least one category stays.</p>}
+      <EventForm eventId={event.id} initial={formValuesFromEvent(event)} published={event.status === "published"} onSubmit={onSubmit} />
     </div>
   );
 }

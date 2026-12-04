@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { EventForm } from "@/components/event-form";
 import { ApiError, api, denyRole } from "@/lib/api-client";
+import { uploadEventImage } from "@/lib/event-image";
 import { fromLocalInput } from "@/lib/format";
 import type { EventInput, OrganizerEvent } from "@/lib/types";
 
@@ -21,7 +22,7 @@ export default function NewEventPage() {
     });
   }, []);
 
-  async function onSubmit(body: EventInput, publish: boolean) {
+  async function onSubmit(body: EventInput, publish: boolean, image: File | null) {
     const payload = {
       ...body,
       start: fromLocalInput(body.start),
@@ -32,6 +33,7 @@ export default function NewEventPage() {
     };
     try {
       const created = await api<OrganizerEvent>("/api/organizer/events", { method: "POST", body: JSON.stringify(payload) });
+      if (image) await uploadEventImage(`/api/organizer/events/${created.id}/image`, image);
       if (publish) {
         await api(`/api/organizer/events/${created.id}/publish`, { method: "POST" });
         router.push(`/organizer/events/${created.id}`);
