@@ -109,8 +109,8 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/verify-phone` | A registration still waiting on a phone | Phone number and phone code |
 | `/admin` | Any permission with surface `admin` | Dashboard: total users, published events, categories, tickets, OTP state, and whether Google is filled in. Counts are totals, not the current page |
 | `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Create and edit open a modal. Delete is beside edit and confirms in its own dialog. Scheduled times can change after publish |
-| `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create and edit open a modal. Delete is beside edit when the event is a draft and the category has no tickets |
-| `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Read only |
+| `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create and edit open a modal. Delete is beside edit on every row. The API deletes only a draft category that has no tickets |
+| `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Create and edit open a modal. Delete is beside edit |
 | `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create and edit open a modal. Delete is beside edit and confirms in its own dialog. Impersonate opens the site as that account |
 | `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Midtrans, Paymenku, and the one active gateway. Twilio stays on the same form. No modal |
 | `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create and edit open a modal. Delete is beside edit and confirms in its own dialog |
@@ -208,7 +208,10 @@ A page past the end returns an empty list and the real `total`. Changing search,
 | POST | `/api/admin/categories` | `{ "eventId", "name", "quantity", "facePrice", "perPersonLimit", "resaleAllowed", "capPercent" }` | Adds a category to a draft event. Refused when the event is published or already has 8 categories |
 | PATCH | `/api/admin/categories/[categoryId]` | the same fields except `eventId` | Saves the category modal. After tickets are issued, quantity, face price, and the per-person limit are refused when they differ. A higher cap is refused. Turning resale back on is refused |
 | DELETE | `/api/admin/categories/[categoryId]` | - | Deletes after confirmation from the row. Refused unless the event is a draft and the category has no tickets and no holds |
-| GET | `/api/admin/tickets` | `q`, `event`, `category`, `state`, `page`, `pageSize` | `{ "tickets", "page", "pageSize", "total" }`. `q` matches the ticket number. `event` and `category` are empty or one id. `state` is empty or `issued`, `held`, `owned`, `listed`, `redeemed`. An unknown value is 400. Order is ticket number. No write route |
+| GET | `/api/admin/tickets` | `q`, `event`, `category`, `state`, `page`, `pageSize` | `{ "tickets", "holders", "page", "pageSize", "total" }`. `q` matches the ticket number. `event` and `category` are empty or one id. `state` is empty or `issued`, `held`, `owned`, `listed`, `redeemed`. An unknown value is 400. Order is ticket number. Each ticket includes `id` and `holderId`. `holders` is `{ "id", "name", "email" }` |
+| POST | `/api/admin/tickets` | `{ "categoryId", "state", "holderId", "listingPrice" }` | Adds a ticket to a published category. The new seat is past the minted set, so `issued` is refused. `owned`, `listed`, `held`, and `redeemed` need a holder. A listing needs a price inside the cap, and resale must be on. Does not mint |
+| PATCH | `/api/admin/tickets/[ticketId]` | `{ "state", "holderId", "listingPrice" }` | Saves the ticket modal. A held ticket, or a ticket in an open or confirming checkout, is refused. `issued` is allowed only for a minted seat that has not been sold |
+| DELETE | `/api/admin/tickets/[ticketId]` | - | Deletes after confirmation from the row. Refused when the ticket is held, or its hold is open or confirming |
 
 Known permissions, and the `surface` stored on every row of that key:
 

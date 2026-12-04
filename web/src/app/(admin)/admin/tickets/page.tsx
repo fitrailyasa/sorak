@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { Notice, Pager, ToneBadge } from "@/app/(admin)/admin/chrome";
+import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
+import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -11,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api-client";
 
 type Ticket = {
+  id: string;
   ticketNumber: string;
   seat: number;
   state: string;
@@ -20,17 +23,36 @@ type Ticket = {
   categoryId: string;
   categoryName: string;
   holderName: string | null;
+  holderId: string | null;
 };
 
-type EventOption = { id: string; name: string };
-type CategoryOption = { id: string; name: string; eventId: string };
+type EventOption = { id: string; name: string; status?: string };
+type CategoryOption = { id: string; name: string; eventId: string; eventName?: string; eventStatus?: string };
+type Holder = { id: string; name: string; email: string };
+
+type TicketForm = {
+  categoryId: string;
+  state: string;
+  holderId: string;
+  listingPrice: string;
+};
 
 const states = ["issued", "held", "owned", "listed", "redeemed"];
+const createStates = ["owned", "listed", "held", "redeemed"];
+
+function holderLabel(holder: Holder) {
+  return holder.name || holder.email || holder.id;
+}
+
+function blankForm(categoryId: string): TicketForm {
+  return { categoryId, state: "owned", holderId: "none", listingPrice: "" };
+}
 
 export default function TicketsPage() {
   const [rows, setRows] = useState<Ticket[]>([]);
   const [events, setEvents] = useState<EventOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [holders, setHolders] = useState<Holder[]>([]);
   const [total, setTotal] = useState(0);
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
@@ -40,6 +62,11 @@ export default function TicketsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [editing, setEditing] = useState<Ticket | "new" | null>(null);
+  const [form, setForm] = useState<TicketForm | null>(null);
+  const [deleting, setDeleting] = useState<Ticket | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const next = draft.trim();
@@ -57,30 +84,97 @@ export default function TicketsPage() {
     if (eventId !== "all") params.set("event", eventId);
     if (categoryId !== "all") params.set("category", categoryId);
     if (state !== "all") params.set("state", state);
-    api<{ tickets: Ticket[]; total: number }>(`/api/admin/tickets?${params}`)
+    api<{ tickets: Ticket[]; holders: Holder[]; total: number }>(`/api/admin/tickets?${params}`)
       .then((body) => {
         setRows(body.tickets);
+        setHolders(body.holders);
         setTotal(body.total);
         setError("");
       })
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
-  }, [search, eventId, categoryId, state, page, pageSize]);
+  }, [search, eventId, categoryId, state, page, pageSize, reload]);
 
   useEffect(() => {
     api<{ events: EventOption[] }>("/api/admin/events?pageSize=100").then((body) => setEvents(body.events)).catch(() => setEvents([]));
     api<{ categories: CategoryOption[] }>("/api/admin/categories?pageSize=100").then((body) => setCategories(body.categories)).catch(() => setCategories([]));
-  }, []);
+  }, [reload]);
+
+  function openCreate() {
+    const first = categories.find((item) => item.eventStatus === "published");
+    setForm(blankForm(first?.id ?? ""));
+    setEditing("new");
+    setError("");
+  }
+
+  function openEdit(row: Ticket) {
+    setForm({
+      categoryId: row.categoryId,
+      state: row.state,
+      holderId: row.holderId || "none",
+      listingPrice: row.listingPrice == null ? "" : String(row.listingPrice),
+    });
+    setEditing(row);
+    setError("");
+  }
+
+  async function save() {
+    if (!form || !editing) return;
+    const price = Number(form.listingPrice);
+    const body = {
+      state: form.state,
+      holderId: form.state === "issued" || form.holderId === "none" ? "" : form.holderId,
+      listingPrice: form.state === "listed" ? price : null,
+    };
+    setBusy(true);
+    setError("");
+    try {
+      if (editing === "new") {
+        await api("/api/admin/tickets", { method: "POST", body: JSON.stringify({ ...body, categoryId: form.categoryId }) });
+      } else {
+        await api(`/api/admin/tickets/${editing.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      }
+      setEditing(null);
+      setReload((value) => value + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!deleting) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/admin/tickets/${deleting.id}`, { method: "DELETE" });
+      setDeleting(null);
+      setReload((value) => value + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const categoryChoices = categories.filter((item) => eventId === "all" || item.eventId === eventId);
+  const createCategories = categories.filter((item) => item.eventStatus === "published");
+  const needsHolder = form != null && form.state !== "issued";
+  const price = Number(form?.listingPrice);
+  const priceOk = form?.state !== "listed" || (Number.isInteger(price) && price >= 1 && price <= 100_000_000);
+  const canSave = Boolean(form && priceOk && (editing !== "new" || form.categoryId) && (!needsHolder || (form.holderId && form.holderId !== "none")));
 
   return (
     <div className="grid gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Tickets</h1>
-        <p className="text-sm text-muted-foreground">Sale and the door change these rows. This page only reads them.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Tickets</h1>
+          <p className="text-sm text-muted-foreground">Add a ticket to a published category, or change the holder and state. A ticket in checkout stays locked.</p>
+        </div>
+        <IconButton label="Create ticket" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
       </div>
-      {error ? <Notice>{error}</Notice> : null}
+      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -139,11 +233,12 @@ export default function TicketsPage() {
               <TableHead>State</TableHead>
               <TableHead>Holder</TableHead>
               <TableHead>Listing price</TableHead>
+              <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <TableRow key={row.ticketNumber}>
+              <TableRow key={row.id || row.ticketNumber}>
                 <TableCell>{row.ticketNumber}</TableCell>
                 <TableCell>
                   <Link className="underline underline-offset-4" href={`/admin/events?q=${encodeURIComponent(row.eventName)}`}>{row.eventName}</Link>
@@ -157,12 +252,94 @@ export default function TicketsPage() {
                   {row.holderName ? <Link className="underline underline-offset-4" href={`/admin/users?q=${encodeURIComponent(row.holderName)}`}>{row.holderName}</Link> : "—"}
                 </TableCell>
                 <TableCell>{row.listingPrice ?? "—"}</TableCell>
+                <TableCell>
+                  <span className="flex justify-end gap-1">
+                    <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
+                    <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
+                  </span>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
       <Pager page={page} pages={pages} onPage={setPage} />
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
+        <DialogContent className={dialogClass}>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? "Create ticket" : "Edit ticket"}</DialogTitle>
+            <DialogDescription>
+              {editing === "new"
+                ? "A new ticket needs a holder. Issued tickets are created when the event is published."
+                : editing ? `${editing.ticketNumber} · seat ${editing.seat}` : "Change the holder or the state."}
+            </DialogDescription>
+          </DialogHeader>
+          {form ? (
+            <div className="grid gap-3">
+              {editing === "new" ? (
+                <Label className="grid gap-1.5">
+                  Category
+                  <Select value={form.categoryId || "none"} onValueChange={(value) => setForm({ ...form, categoryId: !value || value === "none" ? "" : value })}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {createCategories.length === 0 ? <SelectItem value="none">No published category</SelectItem> : createCategories.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>{item.eventName ? `${item.eventName} · ${item.name}` : item.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Label>
+              ) : null}
+              <Label className="grid gap-1.5">
+                State
+                <Select value={form.state} onValueChange={(value) => setForm({ ...form, state: value || form.state })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {(editing === "new" ? createStates : states).map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Label>
+              {form.state !== "issued" ? (
+                <Label className="grid gap-1.5">
+                  Holder
+                  <Select value={form.holderId || "none"} onValueChange={(value) => setForm({ ...form, holderId: value || "none" })}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Choose a holder</SelectItem>
+                      {holders.map((item) => <SelectItem key={item.id} value={item.id}>{holderLabel(item)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Label>
+              ) : null}
+              {form.state === "listed" ? (
+                <Label className="grid gap-1.5">
+                  Listing price
+                  <Input type="number" value={form.listingPrice} onChange={(event) => setForm({ ...form, listingPrice: event.target.value })} />
+                </Label>
+              ) : null}
+            </div>
+          ) : null}
+          {error && editing ? <Notice>{error}</Notice> : null}
+          <DialogFooter>
+            <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
+            <IconButton label="Save" size="icon" disabled={busy || !canSave} onClick={() => void save()}><CheckIcon /></IconButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
+        <DialogContent className={dialogClass}>
+          <DialogHeader>
+            <DialogTitle>Delete ticket</DialogTitle>
+            <DialogDescription>
+              {deleting ? `Delete ${deleting.ticketNumber}? A ticket in checkout cannot be deleted. This cannot be undone.` : "Delete this ticket?"}
+            </DialogDescription>
+          </DialogHeader>
+          {error && deleting ? <Notice>{error}</Notice> : null}
+          <DialogFooter>
+            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
+            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

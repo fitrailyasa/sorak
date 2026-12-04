@@ -197,7 +197,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Ticket list | One page. `q` matches the ticket number. `state` is empty or one of `issued`, `held`, `owned`, `listed`, `redeemed` |
 | Edit a published category | Name can change. Quantity, face price, and a higher cap are refused. Resale can turn off and cannot turn back on |
 | Add or delete a category | Only while that event is still a draft, and only when the category has no tickets |
-| Ticket row | Read only. Sale and the door change `state` |
+| Ticket row | Create, edit, and delete from the admin list. Create on a draft is refused. `issued` is refused for a seat that was not minted. A ticket in checkout cannot be edited or deleted |
 | Impersonate | Session becomes the target. `impersonator` keeps the admin session. JSON has no token |
 | Impersonate again while that cookie is set | The actor stays the original admin. No nested session |
 | Stop | Admin session restored. Temporary session deleted. Client button is `Back to admin`. Admin button is `Stop impersonating` |

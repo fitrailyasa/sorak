@@ -108,7 +108,8 @@ async fn main() {
         .route("/api/admin/events/{eventId}", axum::routing::patch(save_admin_event).delete(delete_admin_event))
         .route("/api/admin/categories", get(admin_categories).post(create_admin_category))
         .route("/api/admin/categories/{categoryId}", axum::routing::patch(save_admin_category).delete(delete_admin_category))
-        .route("/api/admin/tickets", get(admin_tickets))
+        .route("/api/admin/tickets", get(admin_tickets).post(create_admin_ticket))
+        .route("/api/admin/tickets/{ticketId}", axum::routing::patch(save_admin_ticket).delete(delete_admin_ticket))
         .route("/api/identity", post(identity))
         .route("/api/step-up", post(step_up))
         .route("/api/events", get(events))
@@ -421,6 +422,21 @@ async fn delete_admin_category(State(app): State<std::sync::Arc<App>>, headers: 
 async fn admin_tickets(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-list", 600)?;
     Ok(Json(app.store.admin_tickets(&require_session(&app, &headers)?, &query.q, &query.event, &query.category, &query.state, &query.page, &query.page_size)?))
+}
+
+async fn create_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_create_ticket(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn save_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_save_ticket(&require_session(&app, &headers)?, &ticket_id, &body)?))
+}
+
+async fn delete_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_delete_ticket(&require_session(&app, &headers)?, &ticket_id)?))
 }
 
 async fn request_email_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {

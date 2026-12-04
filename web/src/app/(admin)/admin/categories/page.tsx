@@ -227,7 +227,7 @@ export default function CategoriesPage() {
                 <TableCell>
                   <span className="flex justify-end gap-1">
                     <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
-                    {row.eventStatus === "draft" && row.issuedCount === 0 ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
+                    <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
                   </span>
                 </TableCell>
               </TableRow>
@@ -290,7 +290,7 @@ export default function CategoriesPage() {
         <DialogContent className={dialogClass}>
           <DialogHeader>
             <DialogTitle>Delete category</DialogTitle>
-            <DialogDescription>Delete this category? This cannot be undone.</DialogDescription>
+            <DialogDescription>A draft category with no tickets can be deleted. A published category, or one that already has tickets, stays. This cannot be undone.</DialogDescription>
           </DialogHeader>
           {error && deleting ? <Notice>{error}</Notice> : null}
           <DialogFooter>

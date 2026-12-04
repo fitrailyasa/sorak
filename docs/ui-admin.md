@@ -35,7 +35,7 @@ Installed shadcn pieces the admin screens actually mount:
 | DropdownMenu, DropdownMenuCheckboxItem | The user role filter. Several roles can stay checked. `closeOnClick` is false so the menu stays open |
 | Checkbox | One box per role in the user modal, and one box per permission in the role modal |
 | Switch | The one-time-code setting, and resale on a category |
-| Dialog | Create, edit, and delete for users, roles, and categories. Edit for events. Settings and tickets do not use one |
+| Dialog | Create, edit, and delete for users, roles, events, categories, and tickets. Settings does not use one |
 | Alert | `Notice`. Destructive for an error, default for a success line |
 | Pagination | Previous and next around the `page / pages` text |
 | Sheet | Only inside the sidebar, for the narrow-screen panel |
@@ -161,11 +161,11 @@ Columns are name, venue, organizer, status, categories, tickets, and the edit an
 
 Columns are event, category, quantity, face price, per-person limit, resale, cap, issued, and the edit and delete actions. Prices are integer rupiah.
 
-Create and edit open a modal. Delete sits beside edit when the event is a draft and the category has no tickets, and it confirms in its own dialog. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
+Create and edit open a modal. Delete sits beside edit on every row and confirms in its own dialog. The API still deletes a category only while the event is a draft and the category has no tickets. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
 
 ## Tickets
 
-`/admin/tickets` requires `admin.catalog`. The list is one page from the API. There is no modal. Sale, resale, and the door are what change a ticket.
+`/admin/tickets` requires `admin.catalog`. The list is one page from the API. Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. Sale, resale, and the door still change a ticket. An admin create adds one ticket to a published category and assigns a holder. It does not mint. `issued` is only for a minted seat that has not been sold. A held ticket, or a ticket in checkout, cannot be edited or deleted.
 
 | Control | Rule |
 | --- | --- |
@@ -175,7 +175,7 @@ Create and edit open a modal. Delete sits beside edit when the event is a draft 
 | State | All, or `issued`, `held`, `owned`, `listed`, `redeemed` |
 | Show | 10, 50, or 100 |
 
-Columns are number, event, category, seat, state, holder, and listing price. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table.
+Columns are number, event, category, seat, state, holder, listing price, and the edit and delete actions. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table. Create asks for a published category, a state of `owned`, `listed`, `held`, or `redeemed`, a holder, and a listing price when the state is `listed`. Edit can also set `issued` when that seat was minted.
 
 ## Limits
 

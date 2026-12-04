@@ -1642,10 +1642,85 @@ impl Store {
                 |row| row.get(0),
             ).map_err(db_err)?;
             let stmt = conn.prepare(&format!(
-                "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, '') FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE {where_sql} ORDER BY t.ticket_number LIMIT {limit} OFFSET {offset}"
+                "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, ''), t.id, IFNULL(t.holder_id, '') FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE {where_sql} ORDER BY t.ticket_number LIMIT {limit} OFFSET {offset}"
             )).map_err(db_err)?;
             let tickets = stmt.query_map(params![pattern, event_id, category_id, state], read_admin_ticket).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
-            Ok(json!({ "tickets": tickets, "page": page, "pageSize": page_size, "total": total }))
+            let holders = holder_options(conn)?;
+            Ok(json!({ "tickets": tickets, "holders": holders, "page": page, "pageSize": page_size, "total": total }))
+        })
+    }
+
+    pub fn admin_create_ticket(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let category_id = body.get("categoryId").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if category_id.is_empty() {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a category."));
+        }
+        admin_id(&category_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let class = admin_class(conn, &category_id)?;
+            let event = admin_event(conn, &class.event_id)?;
+            if event.status != "published" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "Publish the event before adding a ticket."));
+            }
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let seat: i64 = tx.query_row("SELECT COALESCE(MAX(seat), -1) + 1 FROM tickets WHERE class_id = ?1", params![class.id], |row| row.get(0)).map_err(db_err)?;
+            if seat >= 5000 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "A category can have at most 5000 tickets."));
+            }
+            let write = admin_ticket_write(&tx, body, &class, seat, false)?;
+            if seat >= class.quantity {
+                tx.execute("UPDATE classes SET quantity = ?1 WHERE id = ?2", params![seat + 1, class.id]).map_err(db_err)?;
+            }
+            let number = admin_ticket_number(&tx, &class.id, seat)?;
+            let id = Uuid::new_v4().to_string();
+            let class_key = state::class_pda(&chain::id_seed("event", &class.event_id), &chain::id_seed("class", &class.id)).0;
+            let mint = state::mint_pda(&class_key, seat as u32).0;
+            let escrow = escrow_pda(&mint).0;
+            tx.execute(
+                "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_origin, primary_done) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,?13)",
+                params![id, number, class.id, class.event_id, seat, write.state, write.holder_id, write.held_for_id, mint.to_string(), escrow.to_string(), escrow.to_string(), write.listing_price, write.primary_done],
+            ).map_err(db_err)?;
+            add_history(&tx, &id, "issued", "Added from the admin catalog.")?;
+            tx.commit().map_err(db_err)?;
+            admin_ticket_one(conn, &id)
+        })
+    }
+
+    pub fn admin_save_ticket(&self, session: &str, ticket_id: &str, body: &Value) -> ApiResult<Value> {
+        admin_id(ticket_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let ticket = load_ticket(conn, ticket_id)?;
+            ticket_in_checkout(conn, &ticket)?;
+            let class = admin_class(conn, &ticket.class_id)?;
+            let write = admin_ticket_write(conn, body, &class, ticket.seat as i64, ticket.primary_done || ticket.settled_hold.is_some())?;
+            conn.execute(
+                "UPDATE tickets SET state = ?1, holder_id = ?2, held_for_id = ?3, listing_price = ?4, primary_done = ?5 WHERE id = ?6",
+                params![write.state, write.holder_id, write.held_for_id, write.listing_price, write.primary_done, ticket.id],
+            ).map_err(db_err)?;
+            add_history(conn, &ticket.id, "adjusted", "Updated from the admin catalog.")?;
+            admin_ticket_one(conn, &ticket.id)
+        })
+    }
+
+    pub fn admin_delete_ticket(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
+        admin_id(ticket_id)?;
+        self.with(|conn| {
+            require_admin(conn, session, "admin.catalog")?;
+            let ticket = load_ticket(conn, ticket_id)?;
+            ticket_in_checkout(conn, &ticket)?;
+            let class = admin_class(conn, &ticket.class_id)?;
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            tx.execute("DELETE FROM history WHERE ticket_id = ?1", params![ticket.id]).map_err(db_err)?;
+            tx.execute("DELETE FROM tickets WHERE id = ?1", params![ticket.id]).map_err(db_err)?;
+            let count: i64 = tx.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1", params![class.id], |row| row.get(0)).map_err(db_err)?;
+            let quantity = class.issued_count.max(count);
+            if quantity > 0 {
+                tx.execute("UPDATE classes SET quantity = ?1 WHERE id = ?2", params![quantity, class.id]).map_err(db_err)?;
+            }
+            tx.commit().map_err(db_err)?;
+            Ok(json!({ "deleted": true }))
         })
     }
 }
@@ -2681,12 +2756,106 @@ fn read_admin_category(row: &Row) -> db::Result<Value> {
 
 fn read_admin_ticket(row: &Row) -> db::Result<Value> {
     let holder: String = row.get(8)?;
+    let holder_id: String = row.get(10)?;
     Ok(json!({
+        "id": row.get::<String>(9)?,
         "ticketNumber": row.get::<String>(0)?, "seat": row.get::<i64>(1)?, "state": row.get::<String>(2)?,
         "listingPrice": row.get::<Option<i64>>(3)?, "eventId": row.get::<String>(4)?, "eventName": row.get::<String>(5)?,
         "categoryId": row.get::<String>(6)?, "categoryName": row.get::<String>(7)?,
-        "holderName": if holder.is_empty() { Value::Null } else { Value::String(holder) }
+        "holderName": if holder.is_empty() { Value::Null } else { Value::String(holder) },
+        "holderId": if holder_id.is_empty() { Value::Null } else { Value::String(holder_id) }
     }))
+}
+
+struct TicketWrite {
+    state: String,
+    holder_id: Option<String>,
+    held_for_id: Option<String>,
+    listing_price: Option<i64>,
+    primary_done: i64,
+}
+
+fn holder_options(conn: &Connection) -> ApiResult<Vec<Value>> {
+    let stmt = conn.prepare("SELECT id, display_name, IFNULL(email, '') FROM people ORDER BY display_name, id LIMIT 200").map_err(db_err)?;
+    stmt.query_map(params![], |row| Ok(json!({ "id": row.get::<String>(0)?, "name": row.get::<String>(1)?, "email": row.get::<String>(2)? }))).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+fn admin_ticket_one(conn: &Connection, id: &str) -> ApiResult<Value> {
+    conn.query_row(
+        "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, ''), t.id, IFNULL(t.holder_id, '') FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE t.id = ?1",
+        params![id],
+        read_admin_ticket,
+    ).map_err(db_err)
+}
+
+fn admin_ticket_number(conn: &Connection, class_id: &str, seat: i64) -> ApiResult<String> {
+    let prefix = if class_id.len() >= 8 { &class_id[..8] } else { class_id };
+    let candidate = format!("SRK-{}-{:03}", prefix.to_uppercase(), seat + 1);
+    let taken: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE ticket_number = ?1", params![candidate], |row| row.get(0)).map_err(db_err)?;
+    if taken == 0 && candidate.chars().count() <= 40 {
+        return Ok(candidate);
+    }
+    let compact = Uuid::new_v4().simple().to_string();
+    Ok(format!("SRK-ADM-{}", &compact[..8].to_uppercase()))
+}
+
+fn admin_ticket_write(conn: &Connection, body: &Value, class: &ClassRow, seat: i64, sold: bool) -> ApiResult<TicketWrite> {
+    let state = ticket_state_filter(body.get("state").and_then(Value::as_str).unwrap_or("owned"))?;
+    if state.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a state."));
+    }
+    if state == "issued" && seat >= class.issued_count {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is not on the ledger. Choose a holder instead of issued."));
+    }
+    if state == "issued" && sold {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This ticket was already sold."));
+    }
+    let holder_raw = body.get("holderId").and_then(Value::as_str).unwrap_or("").trim();
+    let holder = if holder_raw.is_empty() || state == "issued" {
+        None
+    } else {
+        admin_id(holder_raw)?;
+        let person = load_person(conn, holder_raw)?.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Choose a holder."))?;
+        Some(person.id)
+    };
+    if matches!(state.as_str(), "owned" | "listed" | "held" | "redeemed") && holder.is_none() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a holder."));
+    }
+    if state == "listed" && !class.resale_allowed {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This category does not allow resale."));
+    }
+    let listing = if state == "listed" {
+        let price = require_i64(body.get("listingPrice"), "Listing price is not valid.", 1, 100_000_000)?;
+        if let Some(cap) = class.cap_percent {
+            let ceiling = chain::ceiling(class.face_price as u64, cap as u16).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Listing price is not valid."))?;
+            if price as u64 > ceiling {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "Listing price is above the cap."));
+            }
+        }
+        Some(price)
+    } else {
+        None
+    };
+    Ok(TicketWrite {
+        state: state.clone(),
+        holder_id: holder.clone(),
+        held_for_id: if state == "held" { holder } else { None },
+        listing_price: listing,
+        primary_done: i64::from(matches!(state.as_str(), "owned" | "listed" | "redeemed")),
+    })
+}
+
+fn ticket_in_checkout(conn: &Connection, ticket: &TicketRow) -> ApiResult<()> {
+    if let Some(hold_id) = ticket.hold_id.as_deref() {
+        let status: Option<String> = conn.query_row("SELECT status FROM holds WHERE id = ?1", params![hold_id], |row| row.get(0)).optional().map_err(db_err)?;
+        if matches!(status.as_deref(), Some("open") | Some("confirming")) {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is in a checkout."));
+        }
+    }
+    if ticket.state == "held" {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is in a checkout."));
+    }
+    Ok(())
 }
 
 fn category_view(conn: &Connection, id: &str) -> ApiResult<Value> {
@@ -4073,5 +4242,60 @@ mod tests {
         assert!(store.admin_delete_event(&admin, "konser-utara").is_err());
         assert!(store.admin_delete_event(&admin, &id).unwrap()["deleted"].as_bool().unwrap());
         assert!(store.admin_events(&admin, "Uji Coba", "", "1", "10").unwrap()["events"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn admin_creates_edits_and_deletes_a_ticket() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        let draft = store.admin_create_event(&admin, &json!({
+            "name": "Draft Tiket",
+            "description": "A draft.",
+            "venue": "Hall",
+            "artwork": "",
+            "organizerId": "p-studio",
+            "start": "2026-12-20T10:00:00.000Z",
+            "end": "2026-12-20T13:00:00.000Z",
+            "doorTime": "2026-12-20T09:00:00.000Z",
+            "saleOpen": "2026-12-01T00:00:00.000Z",
+            "saleClose": "2026-12-19T00:00:00.000Z"
+        })).unwrap();
+        let category = store.admin_create_category(&admin, &json!({
+            "eventId": draft["id"].as_str().unwrap(),
+            "name": "Draft class",
+            "quantity": 4,
+            "facePrice": 1000,
+            "perPersonLimit": 2,
+            "resaleAllowed": false
+        })).unwrap();
+        assert_eq!(
+            store.admin_create_ticket(&admin, &json!({ "categoryId": category["id"].as_str().unwrap(), "state": "owned", "holderId": "p-login-user" })).unwrap_err().message,
+            "Publish the event before adding a ticket."
+        );
+        assert_eq!(
+            store.admin_create_ticket(&admin, &json!({ "categoryId": "cls-konser-reguler", "state": "issued" })).unwrap_err().message,
+            "This ticket is not on the ledger. Choose a holder instead of issued."
+        );
+        let created = store.admin_create_ticket(&admin, &json!({
+            "categoryId": "cls-konser-reguler",
+            "state": "owned",
+            "holderId": "p-login-user"
+        })).unwrap();
+        assert_eq!(created["state"], "owned");
+        assert_eq!(created["holderId"], "p-login-user");
+        let id = created["id"].as_str().unwrap();
+        let listed = store.admin_tickets(&admin, created["ticketNumber"].as_str().unwrap(), "", "", "owned", "1", "10").unwrap();
+        assert_eq!(listed["tickets"][0]["id"], id);
+        let saved = store.admin_save_ticket(&admin, id, &json!({
+            "state": "listed",
+            "holderId": "p-login-user",
+            "listingPrice": 1000
+        })).unwrap();
+        assert_eq!(saved["state"], "listed");
+        assert_eq!(saved["listingPrice"], 1000);
+        assert!(store.admin_save_ticket(&admin, id, &json!({ "state": "issued" })).is_err());
+        assert!(store.admin_delete_ticket(&admin, id).unwrap()["deleted"].as_bool().unwrap());
+        assert!(store.admin_tickets(&admin, created["ticketNumber"].as_str().unwrap(), "", "", "", "1", "10").unwrap()["tickets"].as_array().unwrap().is_empty());
     }
 }
