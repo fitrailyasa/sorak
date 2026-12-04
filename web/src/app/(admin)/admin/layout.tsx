@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, MoonIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
+import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -99,6 +100,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     window.location.href = "/admin";
   }
 
+  async function logOut() {
+    await api("/api/auth/session", { method: "DELETE" });
+    window.location.href = "/";
+  }
+
   function choose(next: Theme) {
     setTheme(next);
     localStorage.setItem(THEME_KEY, next);
@@ -166,6 +172,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </SidebarGroupContent>
             </SidebarGroup>
           </SidebarContent>
+          <SidebarFooter>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip="Logout" onClick={() => void logOut()}>
+                  <LogOutIcon />
+                  <span>Logout</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarFooter>
           <SidebarRail />
         </Sidebar>
         <SidebarInset>

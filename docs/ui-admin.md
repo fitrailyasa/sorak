@@ -53,7 +53,8 @@ Icons, and only these:
 | Trash | Delete |
 | Check | Save |
 | X | Cancel |
-| ArrowLeft | Back from the delete confirmation, and the sidebar link back to the client site |
+| ArrowLeft | The sidebar link back to the client site |
+| LogOut | Logout at the bottom of the sidebar |
 | LogIn | Impersonate |
 | LayoutDashboard, CalendarDays, Tags, Ticket, Users, Settings, Key | Sidebar destinations |
 | ChevronLeft, ChevronRight | Previous and next page |
@@ -77,7 +78,7 @@ Search, the role filter, the permission filter, the page-size filter, table colu
 
 The pieces, the icon list, and the theme rules are in the sections above. This section is the page chrome.
 
-The header puts the signed-in name at the far right. That name is a link to `/admin/profile`, where the account edits its name, email, phone, and password. A blank password keeps the current hash. Roles are not edited there. While `impersonating` is true, a text button reads "Stop impersonating" and calls `POST /api/admin/impersonate/stop`, then opens `/admin`. The sidebar ends with a link back to the client site.
+The header puts the signed-in name at the far right. That name is a link to `/admin/profile`, where the account edits its name, email, phone, and password. A blank password keeps the current hash. Roles are not edited there. While `impersonating` is true, a text button reads "Stop impersonating" and calls `POST /api/admin/impersonate/stop`, then opens `/admin`. The sidebar menu ends with a link back to the client site. Logout sits in the sidebar footer, under that link, and calls `DELETE /api/auth/session`, then opens `/`.
 
 ## Dashboard
 
