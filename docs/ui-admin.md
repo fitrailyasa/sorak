@@ -69,7 +69,7 @@ Search, the role filter, the permission filter, the page-size filter, table colu
 - Dark is the default. A missing or unknown `admin-theme` value is dark. Choosing light or dark writes that key. The choice does not change the client site.
 - The `dark` class is on `documentElement` while this layout is mounted, and it is removed on unmount. Dialogs, menus, and the mobile sheet portal to `body`, outside the admin wrapper, so they only follow the theme when `html` itself carries `dark`. The wrapper also has the class so the shell paints correctly on the first frame.
 - Tailwind's dark variant is `@custom-variant dark (&:is(.dark *))`. A `dark:` utility applies to descendants of `.dark`, not to the `.dark` element itself. Variables defined on `.dark` apply to that element.
-- Public CSS is unlayered and scoped under `.site`. It beats layered Tailwind. The client `body` is white, black, and Arial. The admin wrapper sets `font-sans`, which is Geist.
+- Public CSS is unlayered and scoped under `.site`. It beats layered Tailwind. The client shell is a temporary neobrutalism skin. The admin wrapper sets `font-sans`, which is Geist.
 - The shell opens for an account that has any permission whose `surface` is `admin`. It does not look up the role key `admin` to decide the layout.
 - List reads allow 600 requests per 10 minutes. Writes, including impersonate, allow 30. Both windows are per caller address. The messages are English.
 - The sidebar component stores its open or closed state in the `sidebar_state` cookie for 7 days. That cookie is not an account setting.

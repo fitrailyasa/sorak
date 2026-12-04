@@ -9,7 +9,7 @@ export default async function HomePage() {
       <h1>{site.description}</h1>
       <p>{site.title} sells numbered tickets, limits how many one person can buy, and caps the resale price. Payment is in rupiah.</p>
       <p>
-        <Link href="/events">See events</Link>
+        <Link className="stamp" href="/events">See events</Link>
       </p>
     </div>
   );

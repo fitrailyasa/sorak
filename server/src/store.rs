@@ -3580,13 +3580,15 @@ fn with_otp<T>(conn: &Connection, channel: &str, target: &str, code: &str, then:
 }
 
 fn finish_auth(conn: &Connection, person: &Person) -> ApiResult<AuthFinish> {
-    if !otp_enabled(conn)? {
+    let otp_on = otp_enabled(conn)?;
+    if !otp_on {
         conn.execute("UPDATE people SET email_verified = 1, phone_verified = 1 WHERE id = ?1", params![person.id]).map_err(db_err)?;
         let person = load_person(conn, &person.id)?.unwrap_or_else(|| person.clone());
         let session = issue_session(conn, &person.id)?;
         return Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session));
     }
-    if person.phone_verified && !person.phone.is_empty() {
+    let admin = person.roles.iter().any(|role| role == "admin");
+    if admin || (person.phone_verified && !person.phone.is_empty()) {
         let session = issue_session(conn, &person.id)?;
         return Ok(AuthFinish::Session(json!({ "person": person_view(person), "needPhone": false }), session));
     }
@@ -3953,6 +3955,15 @@ mod tests {
     fn otp_code_works_once() {
         let (store, inbox, _guard) = store_at();
         enable_otp(&store);
+        store.register(&json!({ "displayName": "Admin", "email": "admin-otp@example.com", "phone": "081200000099", "password": "password", "role": "buyer" })).unwrap();
+        let admin_code = inbox.0.lock().unwrap().get("admin-otp@example.com").unwrap().clone();
+        match store.verify_email("admin-otp@example.com", &admin_code).unwrap() {
+            AuthFinish::Session(body, _) => {
+                assert_eq!(body["needPhone"], false);
+                assert!(body["person"]["roles"].as_array().unwrap().iter().any(|role| role == "admin"));
+            }
+            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("an admin skips the phone code"),
+        }
         store.register(&json!({ "displayName": "Ayu", "email": "ayu@example.com", "phone": "081234567890", "password": "password", "role": "buyer" })).unwrap();
         let email_code = inbox.0.lock().unwrap().get("ayu@example.com").unwrap().clone();
         let wrong = if email_code == "000000" { "000001" } else { "000000" };
@@ -3974,6 +3985,11 @@ mod tests {
     fn google_signup_only_asks_for_a_phone_code() {
         let (store, inbox, _guard) = store_at();
         enable_otp(&store);
+        let _admin = register_as(&store, inbox.as_ref(), "Admin", "otp-admin@example.com", "081200000098", "buyer");
+        match store.finish_google("admin-sub", "otp-admin@example.com", "Admin", "buyer").unwrap() {
+            AuthFinish::Session(body, _) => assert_eq!(body["needPhone"], false),
+            AuthFinish::NeedPhone(_, _) | AuthFinish::Sent(_) => panic!("an admin skips the phone code"),
+        }
         let pending = match store.finish_google("google-sub", "gita@example.com", "Gita", "buyer").unwrap() {
             AuthFinish::NeedPhone(_, token) => token,
             AuthFinish::Session(_, _) | AuthFinish::Sent(_) => panic!("Google still needs a phone number"),

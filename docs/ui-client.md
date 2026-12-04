@@ -6,12 +6,12 @@ The site has two layouts. This one is `(client)`. Buyer, organizer, and door pag
 
 ## What it uses
 
-The client shell is plain page CSS, not shadcn.
+The client shell is plain page CSS, not shadcn. The current skin is a temporary neobrutalism pass.
 
 | Piece | What it is for |
 | --- | --- |
 | Next.js route group `(client)` | Home, events, login, register, verify phone, identity, step-up, checkout, my tickets, wallet ticket, organizer, and door. One layout wraps them in `SiteShell` |
-| `.site` | Unlayered CSS. A light gray page, white raised cards, black text, Arial. It beats layered Tailwind, so admin utilities do not restyle these pages |
+| `.site` | Unlayered CSS. A temporary neobrutalism skin: yellow dotted canvas, white sheet, black 3px borders, hard offset shadows, Space Grotesk. It beats layered Tailwind, so admin utilities do not restyle these pages |
 | `web/src/components/header.tsx` | The top bar. The title comes from public settings |
 | `api()` in `web/src/lib/api-client.ts` | `credentials: "include"`, `cache: "no-store"`. A failure without an `error` field shows `Request failed.` A server or proxy failure shows `The server is unavailable. Try again.` |
 | `safeNext` | Keeps `next` on this site. See [guards](guards.md) |
@@ -42,7 +42,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/events/[eventId]` | Schedule, venue, each class with face price, remaining, per-person limit, resale cap in percent and rupiah, sale window, buy, listings at or below the cap |
 | `/login` | Email and password. Google only when public settings say it is configured. A one-time code only while that switch is on. An unverified manual registration shows a link to `/verify-email` |
 | `/register` | Name, email, phone, password, and buyer or organizer. Submit opens `/verify-email` |
-| `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on |
+| `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
 | `/verify-phone` | Phone and phone code, for a registration that is still pending |
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |

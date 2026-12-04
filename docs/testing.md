@@ -93,7 +93,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Wrong password | 401 `Email atau kata sandi salah.` The message does not say which field was wrong |
 | Password shorter than 8 or longer than 80 | 400 |
 | Register | Opens `/verify-email`. Name, email, phone, and password are stored. Login before the code stays on `/login` and links to `/verify-email` |
-| Register while one-time codes are on | Email code, then phone code. Each code works once, expires in 5 minutes, and locks after 5 failures |
+| Register while one-time codes are on | Email code, then phone code, except an admin, who opens a session after the email code. Each code works once, expires in 5 minutes, and locks after 5 failures |
 | Twilio empty | The code is in the API log and `DATA_DIR/otp-outbox.log`. It is not in the JSON |
 | Google id or secret empty | `/login?error=google` |
 | `next` is `//evil` or contains `:` or `\` | The browser stays on `/events` |
@@ -110,7 +110,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Account with only `tickets.buy` opens `/admin` | Sent home |
 | Account with an admin-surface permission opens `/admin` | The admin shell. The client header is absent |
 | `/api/me` | `permissions` is `{ key, surface }[]`. The header links follow `surface`, not the role key |
-| Client page after leaving admin | `html` has no `dark` class. Background white, text black, font Arial. Copy is English |
+| Client page after leaving admin | `html` has no `dark` class. The client canvas is the temporary neobrutalism skin. Copy is English |
 
 ### Publish
 

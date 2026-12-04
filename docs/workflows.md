@@ -183,7 +183,7 @@ flowchart TD
 ### Steps
 
 1. The buyer enters an email and a password. The API compares the password with the stored hash. A match creates a session. Seeded test accounts all use the password `password`.
-2. A new manual registration always verifies email on `/verify-email` before the session is finished. Login stays email and password, and links there when the email is still unverified. When the site setting requires one-time codes, a phone code follows. Google registration verifies the phone only in that case, because Google already verified the email. Codes are 6 digits, stored as a hash, and last 5 minutes. Twilio credentials come from the settings row. If they are empty, the code is printed in the API log and appended to `data/otp-outbox.log`.
+2. A new manual registration always verifies email on `/verify-email` before the session is finished. Login stays email and password, and links there when the email is still unverified. When the site setting requires one-time codes, a phone code follows, except for an account with the admin role. That account opens a session after the email code. Google registration verifies the phone only when the switch is on and the account is not an admin, because Google already verified the email. Codes are 6 digits, stored as a hash, and last 5 minutes. Twilio credentials come from the settings row. If they are empty, the code is printed in the API log and appended to `data/otp-outbox.log`.
 3. When that switch is off, verifying the email opens the session. The form still collects name, email, phone, password, and buyer or organizer.
 4. The buyer enters the name door staff should see.
 5. The buyer completes the identity check (face or linked account, per the shipped path).

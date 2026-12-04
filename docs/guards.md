@@ -154,7 +154,7 @@ The two shells do not share a component set, so a client page cannot inherit an 
 | | Client | Admin |
 | --- | --- | --- |
 | Layout | `(client)`, header, `.site` | `(admin)`, sidebar, no client header |
-| Look | White, black, Arial. CSS is unlayered under `.site` | shadcn `base-nova`, Tailwind v4, Geist |
+| Look | Temporary neobrutalism under `.site`: yellow canvas, black borders, hard shadows, Space Grotesk. CSS is unlayered | shadcn `base-nova`, Tailwind v4, Geist |
 | Copy | English, including alerts. Impersonation return is `Back to admin` | English, including the page code and the API errors |
 | Theme | Light only. `dark` is removed from `html` when the admin layout unmounts | Dark by default. `admin-theme` in `localStorage` |
 | Icons | Not a chrome language. The admit word is `Admit` | Only theme, CRUD, back, impersonate, sidebar, page previous and next, and badges. The Roles mark is a key |
