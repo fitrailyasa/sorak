@@ -1136,7 +1136,7 @@ impl Store {
             let person = require_organizer(conn, session)?;
             let event = load_event(conn, event_id)?;
             if event.organizer_id != person.id {
-                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This event belongs to another organizer."));
             }
             organizer_event(conn, event_id)
         })
@@ -1148,7 +1148,7 @@ impl Store {
             let person = require_organizer(conn, session)?;
             let event = load_event(conn, event_id)?;
             if event.organizer_id != person.id {
-                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This event belongs to another organizer."));
             }
             let tx = conn.unchecked_transaction().map_err(db_err)?;
             if event.status == "draft" {
@@ -1206,7 +1206,7 @@ impl Store {
             let person = require_organizer(conn, session)?;
             let event = load_event(conn, event_id)?;
             if event.organizer_id != person.id {
-                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This event belongs to another organizer."));
             }
             let classes = load_classes(conn, event_id)?;
             validate_saved(&event, &classes)?;
@@ -1247,7 +1247,7 @@ impl Store {
             let person = require_organizer(conn, session)?;
             let event = load_event(conn, event_id)?;
             if event.organizer_id != person.id {
-                return Err(ApiError::new(StatusCode::FORBIDDEN, "Bukan acaramu."));
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This event belongs to another organizer."));
             }
             let classes = load_classes(conn, event_id)?;
             let mut class_views = Vec::new();

@@ -945,7 +945,7 @@ export function getOrganizerEvent(personId: string, eventId: string) {
     const person = findPerson(db, personId);
     assertOrganizer(person);
     const event = findEvent(db, eventId);
-    if (event.organizerId !== person.id) throw new StoreError(403, "Bukan acaramu.");
+    if (event.organizerId !== person.id) throw new StoreError(403, "This event belongs to another organizer.");
     return organizerEvent(db, event.id);
   });
 }
@@ -955,7 +955,7 @@ export function updateOrganizerEvent(personId: string, eventId: string, body: Re
     const person = findPerson(db, personId);
     assertOrganizer(person);
     const event = findEvent(db, eventId);
-    if (event.organizerId !== person.id) throw new StoreError(403, "Bukan acaramu.");
+    if (event.organizerId !== person.id) throw new StoreError(403, "This event belongs to another organizer.");
     if (event.status === "draft") {
       const input = readEventInput(body);
       event.name = input.name;
@@ -1017,7 +1017,7 @@ export function publishOrganizerEvent(personId: string, eventId: string) {
     const person = findPerson(db, personId);
     assertOrganizer(person);
     const event = findEvent(db, eventId);
-    if (event.organizerId !== person.id) throw new StoreError(403, "Bukan acaramu.");
+    if (event.organizerId !== person.id) throw new StoreError(403, "This event belongs to another organizer.");
     const classes = db.classes.filter((item) => item.eventId === event.id);
     validateEvent({
       name: event.name,
@@ -1050,7 +1050,7 @@ export function eventOverview(personId: string, eventId: string) {
     const person = findPerson(db, personId);
     assertOrganizer(person);
     const event = findEvent(db, eventId);
-    if (event.organizerId !== person.id) throw new StoreError(403, "Bukan acaramu.");
+    if (event.organizerId !== person.id) throw new StoreError(403, "This event belongs to another organizer.");
     const now = Date.now();
     const classes = db.classes.filter((item) => item.eventId === event.id).map((item) => classView(db, item, event, null, now));
     const classIds = new Set(classes.map((item) => item.id));
