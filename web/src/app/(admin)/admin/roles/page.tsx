@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { IconButton, Notice, Pager, RoleBadge, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
-import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -46,7 +46,7 @@ export default function RolesPage() {
   const [editing, setEditing] = useState<AdminRole | "new" | null>(null);
   const [key, setKey] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
-  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState<AdminRole | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -74,7 +74,6 @@ export default function RolesPage() {
   function openCreate() {
     setKey("");
     setChosen([]);
-    setConfirming(false);
     setEditing("new");
     setError("");
   }
@@ -82,7 +81,6 @@ export default function RolesPage() {
   function openEdit(row: AdminRole) {
     setKey(row.role);
     setChosen(row.permissions.map((item) => item.key));
-    setConfirming(false);
     setEditing(row);
     setError("");
   }
@@ -111,12 +109,12 @@ export default function RolesPage() {
   }
 
   async function remove() {
-    if (!editing || editing === "new") return;
+    if (!deleting) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/roles/${editing.role}`, { method: "DELETE" });
-      setEditing(null);
+      await api(`/api/admin/roles/${deleting.role}`, { method: "DELETE" });
+      setDeleting(null);
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -135,7 +133,7 @@ export default function RolesPage() {
         <IconButton label="Create role" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
       </div>
       <p className="text-sm text-muted-foreground">Search, filter, and page come from the server. Create, edit, and delete open here.</p>
-      {error && !editing ? <Notice>{error}</Notice> : null}
+      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -188,7 +186,10 @@ export default function RolesPage() {
               </TableCell>
               <TableCell><ToneBadge tone="count">{row.userCount}</ToneBadge></TableCell>
               <TableCell>
-                <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
+                <span className="flex justify-end gap-1">
+                  <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
+                  <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
+                </span>
               </TableCell>
             </TableRow>
           ))}
@@ -202,10 +203,7 @@ export default function RolesPage() {
             <DialogTitle>{editing === "new" ? "Create role" : "Edit role"}</DialogTitle>
             <DialogDescription>A role needs at least one permission.</DialogDescription>
           </DialogHeader>
-          {confirming ? (
-            <p>Delete this role? This cannot be undone.</p>
-          ) : (
-            <div className="grid gap-3">
+          <div className="grid gap-3">
               {editing === "new" ? (
                 <Label className="grid gap-1.5">
                   Role
@@ -228,21 +226,23 @@ export default function RolesPage() {
                 ))}
               </div>
             </div>
-          )}
           {error && editing ? <Notice>{error}</Notice> : null}
           <DialogFooter>
-            {confirming ? (
-              <>
-                <IconButton label="Back" variant="outline" onClick={() => setConfirming(false)}><ArrowLeftIcon /></IconButton>
-                <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
-              </>
-            ) : (
-              <>
-                {editing !== "new" ? <IconButton label="Delete" variant="destructive" onClick={() => setConfirming(true)}><Trash2Icon /></IconButton> : null}
-                <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
-                <IconButton label="Save" size="icon" disabled={busy || chosen.length === 0 || (editing === "new" && !roleKeyOk(key))} onClick={() => void save()}><CheckIcon /></IconButton>
-              </>
-            )}
+            <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
+            <IconButton label="Save" size="icon" disabled={busy || chosen.length === 0 || (editing === "new" && !roleKeyOk(key))} onClick={() => void save()}><CheckIcon /></IconButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
+        <DialogContent className={dialogClass}>
+          <DialogHeader>
+            <DialogTitle>Delete role</DialogTitle>
+            <DialogDescription>Delete this role? This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          {error && deleting ? <Notice>{error}</Notice> : null}
+          <DialogFooter>
+            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
+            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { IconButton, Notice, Pager, RoleBadge, dialogClass } from "@/app/(admin)/admin/chrome";
-import { ArrowLeftIcon, CheckIcon, LogInIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { CheckIcon, LogInIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -41,7 +41,7 @@ export default function UsersPage() {
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<AdminUser | null | "new">(null);
   const [form, setForm] = useState(empty);
-  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -91,14 +91,12 @@ export default function UsersPage() {
 
   function openCreate() {
     setForm(empty);
-    setConfirming(false);
     setEditing("new");
     setError("");
   }
 
   function openEdit(user: AdminUser) {
     setForm({ displayName: user.displayName, email: user.email, phone: user.phone, password: "", roles: [...user.roles] });
-    setConfirming(false);
     setEditing(user);
     setError("");
   }
@@ -155,12 +153,12 @@ export default function UsersPage() {
   }
 
   async function remove() {
-    if (!editing || editing === "new") return;
+    if (!deleting) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/users/${editing.id}`, { method: "DELETE" });
-      setEditing(null);
+      await api(`/api/admin/users/${deleting.id}`, { method: "DELETE" });
+      setDeleting(null);
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -177,7 +175,7 @@ export default function UsersPage() {
         <h1 className="text-2xl font-semibold">Users</h1>
         <IconButton label="Create user" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
       </div>
-      {error && !editing ? <Notice>{error}</Notice> : null}
+      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -244,6 +242,7 @@ export default function UsersPage() {
                 <span className="flex justify-end gap-1">
                   <IconButton label="Impersonate" variant="outline" onClick={() => void impersonate(user)}><LogInIcon /></IconButton>
                   <IconButton label="Edit" variant="outline" onClick={() => openEdit(user)}><PencilIcon /></IconButton>
+                  <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(user); setError(""); }}><Trash2Icon /></IconButton>
                 </span>
               </TableCell>
             </TableRow>
@@ -260,10 +259,7 @@ export default function UsersPage() {
               {editing === "new" ? "The account can sign in with this password." : "Leave the password blank to keep the current one."}
             </DialogDescription>
           </DialogHeader>
-          {confirming ? (
-            <p>Delete this user? This cannot be undone.</p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
               <Label className="grid gap-1.5 sm:col-span-2">
                 Name
                 <Input value={form.displayName} maxLength={80} onChange={(event) => setForm({ ...form, displayName: event.target.value })} />
@@ -290,21 +286,23 @@ export default function UsersPage() {
                 ))}
               </div>
             </div>
-          )}
           {error && editing ? <Notice>{error}</Notice> : null}
           <DialogFooter>
-            {confirming ? (
-              <>
-                <IconButton label="Back" variant="outline" onClick={() => setConfirming(false)}><ArrowLeftIcon /></IconButton>
-                <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
-              </>
-            ) : (
-              <>
-                {editing !== "new" ? <IconButton label="Delete" variant="destructive" onClick={() => setConfirming(true)}><Trash2Icon /></IconButton> : null}
-                <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
-                <IconButton label="Save" size="icon" disabled={busy || !textLen(form.displayName, 1, 80) || !emailOk(form.email) || !phoneOk(form.phone) || form.roles.length === 0 || (editing === "new" ? !passwordOk(form.password) : form.password !== "" && !passwordOk(form.password))} onClick={() => void save()}><CheckIcon /></IconButton>
-              </>
-            )}
+            <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
+            <IconButton label="Save" size="icon" disabled={busy || !textLen(form.displayName, 1, 80) || !emailOk(form.email) || !phoneOk(form.phone) || form.roles.length === 0 || (editing === "new" ? !passwordOk(form.password) : form.password !== "" && !passwordOk(form.password))} onClick={() => void save()}><CheckIcon /></IconButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
+        <DialogContent className={dialogClass}>
+          <DialogHeader>
+            <DialogTitle>Delete user</DialogTitle>
+            <DialogDescription>Delete this user? This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          {error && deleting ? <Notice>{error}</Notice> : null}
+          <DialogFooter>
+            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
+            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

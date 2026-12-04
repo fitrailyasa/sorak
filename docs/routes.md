@@ -108,12 +108,12 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/register` | Everyone | Name, email, phone, password, and buyer or organizer. Codes only while the OTP switch is on |
 | `/verify-phone` | A registration still waiting on a phone | Phone number and phone code |
 | `/admin` | Any permission with surface `admin` | Dashboard: total users, published events, categories, tickets, OTP state, and whether Google is filled in. Counts are totals, not the current page |
-| `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Edit opens a modal. Draft times can change. Published times stay |
-| `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create, edit, and delete open a modal |
+| `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Create and edit open a modal. Delete is beside edit and confirms in its own dialog. Scheduled times can change after publish |
+| `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create and edit open a modal. Delete is beside edit when the event is a draft and the category has no tickets |
 | `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Read only |
-| `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create, edit, and delete open a modal. Impersonate opens the site as that account |
+| `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create and edit open a modal. Delete is beside edit and confirms in its own dialog. Impersonate opens the site as that account |
 | `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Midtrans, Paymenku, and the one active gateway. Twilio stays on the same form. No modal |
-| `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create, edit, and delete open a modal |
+| `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create and edit open a modal. Delete is beside edit and confirms in its own dialog |
 | `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
 | `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed |
@@ -193,21 +193,21 @@ A page past the end returns an empty list and the real `total`. Changing search,
 | GET | `/api/admin/users` | `q`, `role`, `page`, `pageSize` | `{ "users", "page", "pageSize", "total" }`. `q` matches name, email, or phone. `role` is empty or a comma-separated list of role keys. An account is kept when it has any listed role. Empty `role` is every account. An unknown key is 400. More than 20 keys is 400. Order is display name, then id |
 | POST | `/api/admin/users` | `{ "displayName", "email", "phone", "password", "roles" }` | Creates the account from the user modal. Password is required and stored as a hash |
 | PATCH | `/api/admin/users/[personId]` | `{ "displayName", "email", "phone", "password", "roles" }` | Saves the user modal. An empty or omitted password keeps the current hash. One admin must remain |
-| DELETE | `/api/admin/users/[personId]` | - | Deletes from the user modal after confirmation. Refused for the last admin, and when a ticket, hold, or event still points at the account |
+| DELETE | `/api/admin/users/[personId]` | - | Deletes after confirmation from the row. Refused for the last admin, and when a ticket, hold, or event still points at the account |
 | POST | `/api/admin/users/[personId]/impersonate` | - | Requires `admin.users`. Issues a session for that account, sets `session` to it, and keeps the admin session in `impersonator`. The response is `{ "person", "impersonating": true }` and does not include the token |
 | POST | `/api/admin/impersonate/stop` | - | Requires the `impersonator` cookie to still be an admin session. Restores `session` to that admin session, deletes the temporary session, and clears `impersonator` |
 | GET | `/api/admin/roles` | `q`, `permission`, `page`, `pageSize` | `{ "roles", "page", "pageSize", "total" }`. Each role is `{ "role", "permissions", "userCount" }`. Each permission is `{ "key", "surface" }`. `surface` is `client` or `admin`. `q` matches the role key. `permission` keeps roles that include it. Order is the role key |
 | POST | `/api/admin/roles` | `{ "role", "permissions" }` | Creates a role from the role modal. The key is letters, digits, and hyphens, at most 40 characters, and must be new |
 | PATCH | `/api/admin/roles/[role]` | `{ "permissions" }` | Replaces that role's permissions from the role modal. The key is not renamed |
-| DELETE | `/api/admin/roles/[role]` | - | Deletes from the role modal after confirmation. Refused for the `admin` role, and when `userCount` is not 0 |
+| DELETE | `/api/admin/roles/[role]` | - | Deletes after confirmation from the row. Refused for the `admin` role, and when `userCount` is not 0 |
 | GET | `/api/admin/events` | `q`, `status`, `page`, `pageSize` | `{ "events", "organizers", "page", "pageSize", "total" }`. `q` matches name or venue. `status` is empty, `draft`, or `published`. Any other status is 400. Order is name, then id. Each event includes organizer name, category count, and ticket count. `organizers` is `{ "id", "name" }` for accounts with the organizer role |
 | POST | `/api/admin/events` | `{ "name", "description", "venue", "artwork", "organizerId", "start", "end", "doorTime", "saleOpen", "saleClose" }` | Creates a draft. `organizerId` must be an account with the organizer role. Does not mint |
 | PATCH | `/api/admin/events/[eventId]` | `{ "name", "description", "venue", "artwork", "start", "end", "doorTime", "saleOpen", "saleClose" }` | Saves the event modal, including scheduled times after publish. Status and organizer do not change. Does not mint |
-| DELETE | `/api/admin/events/[eventId]` | - | Deletes from the event modal after confirmation. Refused when a ticket is sold, listed, held, or redeemed, or a hold is open, confirming, or paid |
+| DELETE | `/api/admin/events/[eventId]` | - | Deletes after confirmation from the row. Refused when a ticket is sold, listed, held, or redeemed, or a hold is open, confirming, or paid |
 | GET | `/api/admin/categories` | `q`, `event`, `page`, `pageSize` | `{ "categories", "page", "pageSize", "total" }`. `q` matches the category name. `event` is empty or one event id. An unknown id is 400. Order is event name, then category name |
 | POST | `/api/admin/categories` | `{ "eventId", "name", "quantity", "facePrice", "perPersonLimit", "resaleAllowed", "capPercent" }` | Adds a category to a draft event. Refused when the event is published or already has 8 categories |
 | PATCH | `/api/admin/categories/[categoryId]` | the same fields except `eventId` | Saves the category modal. After tickets are issued, quantity, face price, and the per-person limit are refused when they differ. A higher cap is refused. Turning resale back on is refused |
-| DELETE | `/api/admin/categories/[categoryId]` | - | Deletes from the category modal after confirmation. Refused unless the event is a draft and the category has no tickets and no holds |
+| DELETE | `/api/admin/categories/[categoryId]` | - | Deletes after confirmation from the row. Refused unless the event is a draft and the category has no tickets and no holds |
 | GET | `/api/admin/tickets` | `q`, `event`, `category`, `state`, `page`, `pageSize` | `{ "tickets", "page", "pageSize", "total" }`. `q` matches the ticket number. `event` and `category` are empty or one id. `state` is empty or `issued`, `held`, `owned`, `listed`, `redeemed`. An unknown value is 400. Order is ticket number. No write route |
 
 Known permissions, and the `surface` stored on every row of that key:

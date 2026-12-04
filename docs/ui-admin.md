@@ -103,7 +103,7 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 | Show | 10, 50, or 100. Changing it returns to page 1 |
 | Pages | Previous, next, and the `page / pages` label. Past the end is an empty page with the real total |
 
-Create, edit, and delete open a modal. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. Save, cancel, and, when editing, a confirmed delete. The last admin cannot be removed and cannot lose the admin role. Delete is also refused when a ticket, hold, or event still points at the account.
+Create and edit open a modal. Delete sits beside edit on the row and confirms in its own dialog. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is also refused when a ticket, hold, or event still points at the account.
 
 Impersonate is an action on the row. It opens the client site as that account. Return is "Stop impersonating" in this shell and "Back to admin" in the client header. See [routes](routes.md) for the cookie.
 
@@ -121,9 +121,9 @@ Impersonate is an action on the row. It opens the client site as that account. R
 | Permission | One known permission, or all |
 | Show | 10, 50, or 100 |
 
-Columns are role, permissions, users, and the edit action. Each permission shows its key and its surface, Client or Admin. That surface is the `surface` column (`client` or `admin`). It is a property of the permission, not of the role, so the same key always has the same surface.
+Columns are role, permissions, users, and the edit and delete actions. Each permission shows its key and its surface, Client or Admin. That surface is the `surface` column (`client` or `admin`). It is a property of the permission, not of the role, so the same key always has the same surface.
 
-Create, edit, and delete open a modal. The key is entered only on create. Permissions are checkboxes. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. A role that is still assigned cannot be deleted. A role must keep at least one permission.
+Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. The key is entered only on create. Permissions are checkboxes. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. A role that is still assigned cannot be deleted. A role must keep at least one permission.
 
 Seeded surfaces:
 
@@ -147,7 +147,7 @@ Seeded surfaces:
 | Status | All, draft, or published |
 | Show | 10, 50, or 100 |
 
-Columns are name, venue, organizer, status, categories, tickets, and the edit action. Create and edit open a modal. Delete asks for confirmation in that modal. Name (120), description (2000), venue (160), artwork (200), start, end, door, sale open, and sale close can change at any status. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
+Columns are name, venue, organizer, status, categories, tickets, and the edit and delete actions. Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. Name (120), description (2000), venue (160), artwork (200), start, end, door, sale open, and sale close can change at any status. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
 
 ## Categories
 
@@ -159,9 +159,9 @@ Columns are name, venue, organizer, status, categories, tickets, and the edit ac
 | Event | One event, or all |
 | Show | 10, 50, or 100 |
 
-Columns are event, category, quantity, face price, per-person limit, resale, cap, issued, and the edit action. Prices are integer rupiah.
+Columns are event, category, quantity, face price, per-person limit, resale, cap, issued, and the edit and delete actions. Prices are integer rupiah.
 
-Create, edit, and delete open a modal. Create and delete are only for a draft event, and a category that already has tickets cannot be deleted. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
+Create and edit open a modal. Delete sits beside edit when the event is a draft and the category has no tickets, and it confirms in its own dialog. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
 
 ## Tickets
 

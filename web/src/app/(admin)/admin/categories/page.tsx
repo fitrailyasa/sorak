@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
-import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,7 +53,7 @@ export default function CategoriesPage() {
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<Category | "new" | null>(null);
   const [form, setForm] = useState(blank);
-  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState<Category | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -99,7 +99,6 @@ export default function CategoriesPage() {
   function openCreate() {
     const draftEvent = events.find((item) => item.status === "draft");
     setForm({ ...blank, eventId: draftEvent?.id ?? "" });
-    setConfirming(false);
     setEditing("new");
     setError("");
   }
@@ -114,7 +113,6 @@ export default function CategoriesPage() {
       resaleAllowed: row.resaleAllowed,
       capPercent: row.capPercent ?? 110,
     });
-    setConfirming(false);
     setEditing(row);
     setError("");
   }
@@ -150,12 +148,12 @@ export default function CategoriesPage() {
   }
 
   async function remove() {
-    if (!editing || editing === "new") return;
+    if (!deleting) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/categories/${editing.id}`, { method: "DELETE" });
-      setEditing(null);
+      await api(`/api/admin/categories/${deleting.id}`, { method: "DELETE" });
+      setDeleting(null);
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -172,7 +170,7 @@ export default function CategoriesPage() {
         <h1 className="text-2xl font-semibold">Categories</h1>
         <IconButton label="Create category" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
       </div>
-      {error && !editing ? <Notice>{error}</Notice> : null}
+      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -226,7 +224,12 @@ export default function CategoriesPage() {
                 <TableCell><ToneBadge tone={row.resaleAllowed ? "on" : "off"}>{row.resaleAllowed ? "On" : "Off"}</ToneBadge></TableCell>
                 <TableCell>{row.capPercent ?? "—"}</TableCell>
                 <TableCell>{row.issuedCount}</TableCell>
-                <TableCell><IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton></TableCell>
+                <TableCell>
+                  <span className="flex justify-end gap-1">
+                    <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
+                    {row.eventStatus === "draft" && row.issuedCount === 0 ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
+                  </span>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -239,10 +242,7 @@ export default function CategoriesPage() {
             <DialogTitle>{editing === "new" ? "Create category" : "Edit category"}</DialogTitle>
             <DialogDescription>{issued ? "Issued tickets keep their quantity, price, and limit. The cap can only go down." : "A new category can be added only to a draft event."}</DialogDescription>
           </DialogHeader>
-          {confirming ? (
-            <p>Delete this category? This cannot be undone.</p>
-          ) : (
-            <div className="grid gap-3">
+          <div className="grid gap-3">
               {editing === "new" ? (
                 <Label className="grid gap-1.5">
                   Event
@@ -279,21 +279,23 @@ export default function CategoriesPage() {
                 </Label>
               ) : null}
             </div>
-          )}
           {error && editing ? <Notice>{error}</Notice> : null}
           <DialogFooter>
-            {confirming ? (
-              <>
-                <IconButton label="Back" variant="outline" onClick={() => setConfirming(false)}><ArrowLeftIcon /></IconButton>
-                <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
-              </>
-            ) : (
-              <>
-                {editing !== "new" && editing && editing.eventStatus === "draft" && editing.issuedCount === 0 ? <IconButton label="Delete" variant="destructive" onClick={() => setConfirming(true)}><Trash2Icon /></IconButton> : null}
-                <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
-                <IconButton label="Save" size="icon" disabled={busy || (editing === "new" && !form.eventId) || !textLen(form.name, 1, 80) || !inRange(Number(form.quantity), 1, 5000) || !inRange(Number(form.facePrice), 1, 100_000_000) || !inRange(Number(form.perPersonLimit), 1, 20) || (form.resaleAllowed && !inRange(Number(form.capPercent), 100, 1000))} onClick={() => void save()}><CheckIcon /></IconButton>
-              </>
-            )}
+            <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
+            <IconButton label="Save" size="icon" disabled={busy || (editing === "new" && !form.eventId) || !textLen(form.name, 1, 80) || !inRange(Number(form.quantity), 1, 5000) || !inRange(Number(form.facePrice), 1, 100_000_000) || !inRange(Number(form.perPersonLimit), 1, 20) || (form.resaleAllowed && !inRange(Number(form.capPercent), 100, 1000))} onClick={() => void save()}><CheckIcon /></IconButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
+        <DialogContent className={dialogClass}>
+          <DialogHeader>
+            <DialogTitle>Delete category</DialogTitle>
+            <DialogDescription>Delete this category? This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          {error && deleting ? <Notice>{error}</Notice> : null}
+          <DialogFooter>
+            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
+            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

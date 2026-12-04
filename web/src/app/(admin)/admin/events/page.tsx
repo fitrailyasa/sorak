@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
-import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -74,7 +74,7 @@ export default function EventsPage() {
   const [form, setForm] = useState<AdminEvent | null>(null);
   const [organizers, setOrganizers] = useState<OrganizerOption[]>([]);
   const [organizerId, setOrganizerId] = useState("");
-  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState<AdminEvent | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -112,7 +112,6 @@ export default function EventsPage() {
   function openCreate() {
     setForm(blankEvent());
     setOrganizerId(organizers[0]?.id ?? "");
-    setConfirming(false);
     setEditing("new");
     setError("");
   }
@@ -126,7 +125,6 @@ export default function EventsPage() {
       saleOpen: toLocalInput(row.saleOpen),
       saleClose: toLocalInput(row.saleClose),
     });
-    setConfirming(false);
     setEditing(row);
     setError("");
   }
@@ -162,12 +160,12 @@ export default function EventsPage() {
   }
 
   async function remove() {
-    if (!form || editing === "new") return;
+    if (!deleting) return;
     setBusy(true);
     setError("");
     try {
-      await api(`/api/admin/events/${form.id}`, { method: "DELETE" });
-      setEditing(null);
+      await api(`/api/admin/events/${deleting.id}`, { method: "DELETE" });
+      setDeleting(null);
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -200,7 +198,7 @@ export default function EventsPage() {
         <h1 className="text-2xl font-semibold">Events</h1>
         <IconButton label="Create event" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
       </div>
-      {error && !editing ? <Notice>{error}</Notice> : null}
+      {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
           Search
@@ -251,26 +249,29 @@ export default function EventsPage() {
                 <TableCell><ToneBadge tone={row.status}>{row.status}</ToneBadge></TableCell>
                 <TableCell>{row.categoryCount}</TableCell>
                 <TableCell>{row.ticketCount}</TableCell>
-                <TableCell><IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton></TableCell>
+                <TableCell>
+                  <span className="flex justify-end gap-1">
+                    <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
+                    <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
+                  </span>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
       <Pager page={page} pages={pages} onPage={setPage} />
-      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { setEditing(null); setConfirming(false); } }}>
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
         <DialogContent className={dialogClass}>
           <DialogHeader>
             <DialogTitle>{editing === "new" ? "Create event" : "Edit event"}</DialogTitle>
             <DialogDescription>
               {editing === "new"
                 ? "A new event starts as a draft. Add categories after it is saved."
-                : "Name, venue, artwork, and the scheduled times can all be changed. An event with a sold or held ticket cannot be deleted."}
+                : "Name, venue, artwork, and the scheduled times can all be changed."}
             </DialogDescription>
           </DialogHeader>
-          {confirming ? (
-            <p>Delete this event? Issued tickets that nobody has bought are removed with it. This cannot be undone.</p>
-          ) : form ? (
+          {form ? (
             <div className="grid gap-3">
               {editing === "new" ? (
                 <Label className="grid gap-1.5">
@@ -295,25 +296,28 @@ export default function EventsPage() {
               ))}
             </div>
           ) : null}
-          {!confirming && form && editing !== "new" && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
+          {form && editing !== "new" && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
             <Button type="button" variant="outline" disabled={busy} onClick={() => void openDoors()}>
               Open doors now
             </Button>
           ) : null}
           {error && editing ? <Notice>{error}</Notice> : null}
           <DialogFooter>
-            {confirming ? (
-              <>
-                <IconButton label="Back" variant="outline" onClick={() => setConfirming(false)}><ArrowLeftIcon /></IconButton>
-                <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
-              </>
-            ) : (
-              <>
-                {editing !== "new" ? <IconButton label="Delete" variant="destructive" onClick={() => { setConfirming(true); setError(""); }}><Trash2Icon /></IconButton> : null}
-                <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
-                <IconButton label="Save" size="icon" disabled={busy || !form || !textLen(form.name, 1, 120) || !textLen(form.venue, 1, 160) || form.description.trim().length > 2000 || form.artwork.trim().length > 200 || (editing === "new" && !organizerId)} onClick={() => void save()}><CheckIcon /></IconButton>
-              </>
-            )}
+            <IconButton label="Cancel" variant="outline" onClick={() => setEditing(null)}><XIcon /></IconButton>
+            <IconButton label="Save" size="icon" disabled={busy || !form || !textLen(form.name, 1, 120) || !textLen(form.venue, 1, 160) || form.description.trim().length > 2000 || form.artwork.trim().length > 200 || (editing === "new" && !organizerId)} onClick={() => void save()}><CheckIcon /></IconButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
+        <DialogContent className={dialogClass}>
+          <DialogHeader>
+            <DialogTitle>Delete event</DialogTitle>
+            <DialogDescription>Issued tickets that nobody has bought are removed with it. An event with a sold or held ticket cannot be deleted. This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          {error && deleting ? <Notice>{error}</Notice> : null}
+          <DialogFooter>
+            <IconButton label="Cancel" variant="outline" onClick={() => setDeleting(null)}><XIcon /></IconButton>
+            <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove()}><Trash2Icon /></IconButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

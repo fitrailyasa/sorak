@@ -3393,7 +3393,8 @@ mod tests {
 
     fn store_named(name: &str, inbox: Arc<Inbox>) -> Store {
         let url = db::database_url(name);
-        Store::new(url, db::open(&url).expect("database"), Vec::new(), Vec::new(), inbox)
+        let conn = db::open(&url).expect("database");
+        Store::new(url, conn, Vec::new(), Vec::new(), inbox)
     }
 
     fn store_at() -> (Store, Arc<Inbox>, DbGuard) {
