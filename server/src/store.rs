@@ -237,6 +237,9 @@ impl Store {
             if !otp::password_matches(stored.as_deref().unwrap_or(""), &password) {
                 return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Email or password is wrong."));
             }
+            if !row_on(conn, "people", &person.id)? {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This account is disabled."));
+            }
             let session = issue_session(conn, &person.id)?;
             Ok(AuthFinish::Session(json!({ "person": person_view(&person), "needPhone": false }), session))
         })
@@ -467,7 +470,13 @@ impl Store {
                 "SELECT {PERSON_COLUMNS} FROM people WHERE {where_sql} ORDER BY display_name, id LIMIT {limit} OFFSET {offset}"
             )).map_err(db_err)?;
             let people = stmt.query_map(people_params(&pattern, &roles), read_person).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
-            Ok(json!({ "users": people.iter().map(person_view).collect::<Vec<_>>(), "page": page, "pageSize": page_size, "total": total }))
+            let mut users = Vec::new();
+            for person in &people {
+                let mut view = person_view(person);
+                view["enabled"] = json!(row_on(conn, "people", &person.id)?);
+                users.push(view);
+            }
+            Ok(json!({ "users": users, "page": page, "pageSize": page_size, "total": total }))
         })
     }
 
@@ -581,17 +590,7 @@ impl Store {
         admin_id(person_id)?;
         self.with(|conn| {
             require_any(conn, session, &["delete-user"])?;
-            let current = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
-            if current.roles.iter().any(|role| role == "admin") && admin_count(conn)? <= 1 {
-                return Err(ApiError::new(StatusCode::CONFLICT, "Keep at least one admin."));
-            }
-            if account_in_use(conn, person_id)? {
-                return Err(ApiError::new(StatusCode::CONFLICT, "This account still has a ticket, hold, or event."));
-            }
-            conn.execute("DELETE FROM sessions WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
-            conn.execute("DELETE FROM pending WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
-            conn.execute("DELETE FROM attempts WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
-            conn.execute("DELETE FROM people WHERE id = ?1", params![person_id]).map_err(db_err)?;
+            remove_user(conn, person_id)?;
             Ok(json!({ "deleted": true }))
         })
     }
@@ -666,16 +665,7 @@ impl Store {
         let role = role_key(role)?;
         self.with(|conn| {
             require_any(conn, session, &["delete-role"])?;
-            if !role_exists(conn, &role)? {
-                return Err(ApiError::new(StatusCode::NOT_FOUND, "Role not found."));
-            }
-            if role == "admin" {
-                return Err(ApiError::new(StatusCode::CONFLICT, "The admin role cannot be deleted."));
-            }
-            if user_count(conn, &role)? > 0 {
-                return Err(ApiError::new(StatusCode::CONFLICT, "This role is still assigned."));
-            }
-            conn.execute("DELETE FROM permissions WHERE role_name = ?1", params![role]).map_err(db_err)?;
+            delete_role_row(conn, &role)?;
             Ok(json!({ "deleted": true }))
         })
     }
@@ -750,10 +740,10 @@ impl Store {
         let chain = self.ledger.clone();
         self.with(|conn| {
             expire_holds(conn, chain.as_deref())?;
-            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' ORDER BY start_at")?;
+            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' AND enabled = 1 ORDER BY start_at")?;
             let mut cards = Vec::new();
             for event in events {
-                let classes = load_classes(conn, &event.id)?;
+                let classes = enabled_classes(conn, &event.id)?;
                 let remaining: i64 = classes.iter().map(|item| count_state(conn, &item.id, "issued").unwrap_or(0)).sum();
                 let lowest = classes.iter().map(|item| item.face_price).min().unwrap_or(0);
                 let phase = phase(now_ms(), &event, remaining);
@@ -1317,7 +1307,7 @@ impl Store {
     pub fn door_events(&self, session: &str) -> ApiResult<Value> {
         self.with(|conn| {
             require_door(conn, session)?;
-            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' ORDER BY door_time")?;
+            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' AND enabled = 1 ORDER BY door_time")?;
             let cards: Vec<_> = events.into_iter().map(|event| json!({
                 "id": event.id, "name": event.name, "venue": event.venue, "doorTime": event.door_time, "end": event.end
             })).collect();
@@ -1375,6 +1365,9 @@ impl Store {
             if ticket.event_id != event.id {
                 return Ok(scan_json("wrong_event", None, None, Some(&ticket.ticket_number)));
             }
+            if !row_on(conn, "tickets", &ticket.id)? || !row_on(conn, "classes", &ticket.class_id)? {
+                return Ok(scan_json("not_valid", None, None, Some(&ticket.ticket_number)));
+            }
             if slice != current {
                 return Ok(scan_json("expired", None, None, Some(&ticket.ticket_number)));
             }
@@ -1414,7 +1407,7 @@ impl Store {
                 |row| row.get(0),
             ).map_err(db_err)?;
             let stmt = conn.prepare(&format!(
-                "SELECT e.id, e.name, e.venue, e.status, e.start_at, e.end_at, e.door_time, e.sale_open, e.sale_close, e.description, e.artwork, IFNULL(p.display_name, ''), (SELECT COUNT(*) FROM classes c WHERE c.event_id = e.id), (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id) FROM events e LEFT JOIN people p ON p.id = e.organizer_id WHERE (LOWER(e.name) LIKE ?1 OR LOWER(e.venue) LIKE ?1) AND (?2 = '' OR e.status = ?2) ORDER BY e.name, e.id LIMIT {limit} OFFSET {offset}"
+                "SELECT e.id, e.name, e.venue, e.status, e.start_at, e.end_at, e.door_time, e.sale_open, e.sale_close, e.description, e.artwork, IFNULL(p.display_name, ''), (SELECT COUNT(*) FROM classes c WHERE c.event_id = e.id), (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id), e.enabled FROM events e LEFT JOIN people p ON p.id = e.organizer_id WHERE (LOWER(e.name) LIKE ?1 OR LOWER(e.venue) LIKE ?1) AND (?2 = '' OR e.status = ?2) ORDER BY e.name, e.id LIMIT {limit} OFFSET {offset}"
             )).map_err(db_err)?;
             let events = stmt.query_map(params![pattern, status], read_admin_event).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
             Ok(json!({ "events": events, "organizers": organizer_options(conn)?, "page": page, "pageSize": page_size, "total": total }))
@@ -1481,29 +1474,7 @@ impl Store {
         admin_id(event_id)?;
         self.with(|conn| {
             require_any(conn, session, &["delete-event"])?;
-            let event = admin_event(conn, event_id)?;
-            let busy: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM tickets WHERE event_id = ?1 AND state <> 'issued'",
-                params![event.id],
-                |row| row.get(0),
-            ).map_err(db_err)?;
-            let live: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM holds INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1 AND holds.status IN ('open', 'confirming', 'paid')",
-                params![event.id],
-                |row| row.get(0),
-            ).map_err(db_err)?;
-            if busy > 0 || live > 0 {
-                return Err(ApiError::new(StatusCode::CONFLICT, "This event still has a sold or held ticket."));
-            }
-            let tx = conn.unchecked_transaction().map_err(db_err)?;
-            tx.execute("DELETE payments FROM payments INNER JOIN holds ON holds.id = payments.hold_id INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
-            tx.execute("DELETE holds FROM holds INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
-            tx.execute("DELETE attempts FROM attempts INNER JOIN classes ON classes.id = attempts.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
-            tx.execute("DELETE history FROM history INNER JOIN tickets ON tickets.id = history.ticket_id WHERE tickets.event_id = ?1", params![event.id]).map_err(db_err)?;
-            tx.execute("DELETE FROM tickets WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
-            tx.execute("DELETE FROM classes WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
-            tx.execute("DELETE FROM events WHERE id = ?1", params![event.id]).map_err(db_err)?;
-            tx.commit().map_err(db_err)?;
+            delete_event_row(conn, event_id)?;
             Ok(json!({ "deleted": true }))
         })
     }
@@ -1524,7 +1495,7 @@ impl Store {
                 |row| row.get(0),
             ).map_err(db_err)?;
             let stmt = conn.prepare(&format!(
-                "SELECT c.id, c.event_id, e.name, c.name, c.quantity, c.face_price, c.per_person_limit, c.resale_allowed, c.cap_percent, c.issued_count, e.status FROM classes c JOIN events e ON e.id = c.event_id WHERE LOWER(c.name) LIKE ?1 AND (?2 = '' OR c.event_id = ?2) ORDER BY e.name, c.name, c.id LIMIT {limit} OFFSET {offset}"
+                "SELECT c.id, c.event_id, e.name, c.name, c.quantity, c.face_price, c.per_person_limit, c.resale_allowed, c.cap_percent, c.issued_count, e.status, c.enabled FROM classes c JOIN events e ON e.id = c.event_id WHERE LOWER(c.name) LIKE ?1 AND (?2 = '' OR c.event_id = ?2) ORDER BY e.name, c.name, c.id LIMIT {limit} OFFSET {offset}"
             )).map_err(db_err)?;
             let categories = stmt.query_map(params![pattern, event_id], read_admin_category).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
             Ok(json!({ "categories": categories, "page": page, "pageSize": page_size, "total": total }))
@@ -1611,17 +1582,7 @@ impl Store {
         admin_id(category_id)?;
         self.with(|conn| {
             require_any(conn, session, &["delete-category"])?;
-            let class = admin_class(conn, category_id)?;
-            let event = admin_event(conn, &class.event_id)?;
-            if event.status != "draft" || class.issued_count > 0 {
-                return Err(ApiError::new(StatusCode::CONFLICT, "Delete a category only while the event is a draft and it has no tickets."));
-            }
-            let tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1", params![category_id], |row| row.get(0)).map_err(db_err)?;
-            let holds: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE class_id = ?1", params![category_id], |row| row.get(0)).map_err(db_err)?;
-            if tickets > 0 || holds > 0 {
-                return Err(ApiError::new(StatusCode::CONFLICT, "Delete a category only while the event is a draft and it has no tickets."));
-            }
-            conn.execute("DELETE FROM classes WHERE id = ?1", params![category_id]).map_err(db_err)?;
+            delete_category_row(conn, category_id)?;
             Ok(json!({ "deleted": true }))
         })
     }
@@ -1648,7 +1609,7 @@ impl Store {
                 |row| row.get(0),
             ).map_err(db_err)?;
             let stmt = conn.prepare(&format!(
-                "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, ''), t.id, IFNULL(t.holder_id, '') FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE {where_sql} ORDER BY t.ticket_number LIMIT {limit} OFFSET {offset}"
+                "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, ''), t.id, IFNULL(t.holder_id, ''), t.enabled FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE {where_sql} ORDER BY t.ticket_number LIMIT {limit} OFFSET {offset}"
             )).map_err(db_err)?;
             let tickets = stmt.query_map(params![pattern, event_id, category_id, state], read_admin_ticket).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
             let holders = holder_options(conn)?;
@@ -1714,19 +1675,37 @@ impl Store {
         admin_id(ticket_id)?;
         self.with(|conn| {
             require_any(conn, session, &["delete-ticket"])?;
-            let ticket = load_ticket(conn, ticket_id)?;
-            ticket_in_checkout(conn, &ticket)?;
-            let class = admin_class(conn, &ticket.class_id)?;
-            let tx = conn.unchecked_transaction().map_err(db_err)?;
-            tx.execute("DELETE FROM history WHERE ticket_id = ?1", params![ticket.id]).map_err(db_err)?;
-            tx.execute("DELETE FROM tickets WHERE id = ?1", params![ticket.id]).map_err(db_err)?;
-            let count: i64 = tx.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1", params![class.id], |row| row.get(0)).map_err(db_err)?;
-            let quantity = class.issued_count.max(count);
-            if quantity > 0 {
-                tx.execute("UPDATE classes SET quantity = ?1 WHERE id = ?2", params![quantity, class.id]).map_err(db_err)?;
-            }
-            tx.commit().map_err(db_err)?;
+            delete_ticket_row(conn, ticket_id)?;
             Ok(json!({ "deleted": true }))
+        })
+    }
+
+    pub fn admin_bulk(&self, session: &str, resource: &str, body: &Value) -> ApiResult<Value> {
+        let action = bulk_action(body)?;
+        let ids = bulk_ids(body, resource == "roles")?;
+        self.with(|conn| {
+            let actor = match (resource, action.as_str()) {
+                ("users", "delete") => require_any(conn, session, &["delete-user"])?,
+                ("users", "enable" | "disable") => require_any(conn, session, &["edit-user"])?,
+                ("roles", "delete") => require_any(conn, session, &["delete-role"])?,
+                ("roles", "enable" | "disable") => require_any(conn, session, &["edit-role"])?,
+                ("events", "delete") => require_any(conn, session, &["delete-event"])?,
+                ("events", "enable" | "disable") => require_any(conn, session, &["edit-event"])?,
+                ("categories", "delete") => require_any(conn, session, &["delete-category"])?,
+                ("categories", "enable" | "disable") => require_any(conn, session, &["edit-category"])?,
+                ("tickets", "delete") => require_any(conn, session, &["delete-ticket"])?,
+                ("tickets", "enable" | "disable") => require_any(conn, session, &["edit-ticket"])?,
+                _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a bulk action.")),
+            };
+            let mut done = 0_i64;
+            let mut skipped = Vec::new();
+            for id in &ids {
+                match apply_bulk(conn, resource, &action, id, &actor.id) {
+                    Ok(()) => done += 1,
+                    Err(error) => skipped.push(json!({ "id": id, "error": error.message })),
+                }
+            }
+            Ok(json!({ "done": done, "skipped": skipped }))
         })
     }
 }
@@ -1840,6 +1819,9 @@ fn screen(conn: &Connection, person: &Person, body: &Value) -> ApiResult<Value> 
     if let Some(ticket_id) = body.get("ticketId").and_then(Value::as_str) {
         valid_id(ticket_id)?;
         let ticket = load_ticket(conn, ticket_id)?;
+        if !row_on(conn, "tickets", ticket_id)? || !row_on(conn, "classes", &ticket.class_id)? || !row_on(conn, "events", &ticket.event_id)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This listing is not available."));
+        }
         if ticket.holder_id.as_deref() == Some(person.id.as_str()) && ticket.state == "listed" {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "You cannot buy your own listing."));
         }
@@ -1863,6 +1845,9 @@ fn screen(conn: &Connection, person: &Person, body: &Value) -> ApiResult<Value> 
     let class_id = body.get("classId").and_then(Value::as_str).unwrap_or("");
     valid_id(class_id)?;
     let class = load_class(conn, class_id)?;
+    if !row_on(conn, "classes", &class.id)? {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This category is disabled."));
+    }
     let event = published_event(conn, &class.event_id)?;
     let quantity = require_i64(body.get("quantity"), "Quantity must be 1 to 20.", 1, 20)?;
     let now = now_ms();
@@ -1914,6 +1899,9 @@ fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&so
     if let Some(ticket_id) = body.get("ticketId").and_then(Value::as_str) {
         valid_id(ticket_id)?;
         let ticket = lock_ticket(conn, ticket_id)?;
+        if !row_on(conn, "tickets", ticket_id)? || !row_on(conn, "classes", &ticket.class_id)? || !row_on(conn, "events", &ticket.event_id)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This listing is not available."));
+        }
         let event = load_event(conn, &ticket.event_id)?;
         let class = load_class(conn, &ticket.class_id)?;
         if ticket.holder_id.as_deref() == Some(person.id.as_str()) && ticket.state == "listed" {
@@ -1937,7 +1925,13 @@ fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&so
         let id = body.get("classId").and_then(Value::as_str).unwrap_or("");
         valid_id(id)?;
         let class = load_class(conn, id)?;
+        if !row_on(conn, "classes", &class.id)? {
+            return Err(ApiError::new(StatusCode::CONFLICT, "This category is disabled."));
+        }
         let event = load_event(conn, &class.event_id)?;
+        if !row_on(conn, "events", &event.id)? {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "Event not found."));
+        }
         let quantity = require_i64(body.get("quantity"), "Quantity must be 1 to 20.", 1, 20)?;
         let now = now_ms();
         if now < parse_time(&event.sale_open)? {
@@ -2269,7 +2263,12 @@ fn cap_count(conn: &Connection, person_id: &str, class_id: &str) -> ApiResult<i6
 }
 
 fn count_state(conn: &Connection, class_id: &str, state: &str) -> ApiResult<i64> {
-    conn.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1 AND state = ?2", params![class_id, state], |row| row.get(0)).map_err(db_err)
+    let sql = if state == "issued" {
+        "SELECT COUNT(*) FROM tickets WHERE class_id = ?1 AND state = ?2 AND enabled = 1"
+    } else {
+        "SELECT COUNT(*) FROM tickets WHERE class_id = ?1 AND state = ?2"
+    };
+    conn.query_row(sql, params![class_id, state], |row| row.get(0)).map_err(db_err)
 }
 
 fn in_wallet(conn: &Connection, ticket: &TicketRow, person_id: &str) -> ApiResult<bool> {
@@ -2349,13 +2348,16 @@ fn class_view(conn: &Connection, class: &ClassRow, event: &EventRow, viewer: Opt
 }
 
 fn public_event(conn: &Connection, event: &EventRow, viewer: Option<&Person>) -> ApiResult<Value> {
-    let classes = load_classes(conn, &event.id)?;
+    let classes = enabled_classes(conn, &event.id)?;
     let mut class_views = Vec::new();
     for class in &classes {
         class_views.push(class_view(conn, class, event, viewer.map(|person| person.id.as_str()))?);
     }
     let mut listings = Vec::new();
     for ticket in tickets_for_event(conn, &event.id)? {
+        if !row_on(conn, "tickets", &ticket.id)? || !row_on(conn, "classes", &ticket.class_id)? {
+            continue;
+        }
         let class = load_class(conn, &ticket.class_id)?;
         if listing_open(&ticket, &class)? {
             let seller = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_default();
@@ -2469,7 +2471,12 @@ fn person_by_session(conn: &Connection, session: &str) -> ApiResult<Option<Perso
         conn.execute("DELETE FROM sessions WHERE id = ?1", params![session]).map_err(db_err)?;
         return Ok(None);
     }
-    load_person(conn, &person_id)
+    let person = load_person(conn, &person_id)?;
+    if person.is_some() && !row_on(conn, "people", &person_id)? {
+        conn.execute("DELETE FROM sessions WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+        return Ok(None);
+    }
+    Ok(person)
 }
 
 fn require_buyer(conn: &Connection, session: &str) -> ApiResult<Person> {
@@ -2794,7 +2801,8 @@ fn admin_event_one(conn: &Connection, event: &EventRow) -> ApiResult<Value> {
         "start": event.start, "end": event.end, "doorTime": event.door_time,
         "saleOpen": event.sale_open, "saleClose": event.sale_close,
         "description": event.description, "artwork": event.artwork,
-        "organizerName": organizer, "categoryCount": categories, "ticketCount": tickets
+        "organizerName": organizer, "categoryCount": categories, "ticketCount": tickets,
+        "enabled": row_on(conn, "events", &event.id)?
     }))
 }
 
@@ -2804,7 +2812,8 @@ fn read_admin_event(row: &Row) -> db::Result<Value> {
         "start": row.get::<String>(4)?, "end": row.get::<String>(5)?, "doorTime": row.get::<String>(6)?,
         "saleOpen": row.get::<String>(7)?, "saleClose": row.get::<String>(8)?,
         "description": row.get::<String>(9)?, "artwork": row.get::<String>(10)?,
-        "organizerName": row.get::<String>(11)?, "categoryCount": row.get::<i64>(12)?, "ticketCount": row.get::<i64>(13)?
+        "organizerName": row.get::<String>(11)?, "categoryCount": row.get::<i64>(12)?, "ticketCount": row.get::<i64>(13)?,
+        "enabled": row.get::<i64>(14)? == 1
     }))
 }
 
@@ -2813,7 +2822,7 @@ fn read_admin_category(row: &Row) -> db::Result<Value> {
         "id": row.get::<String>(0)?, "eventId": row.get::<String>(1)?, "eventName": row.get::<String>(2)?, "name": row.get::<String>(3)?,
         "quantity": row.get::<i64>(4)?, "facePrice": row.get::<i64>(5)?, "perPersonLimit": row.get::<i64>(6)?,
         "resaleAllowed": row.get::<i64>(7)? == 1, "capPercent": row.get::<Option<i64>>(8)?, "issuedCount": row.get::<i64>(9)?,
-        "eventStatus": row.get::<String>(10)?
+        "eventStatus": row.get::<String>(10)?, "enabled": row.get::<i64>(11)? == 1
     }))
 }
 
@@ -2826,7 +2835,8 @@ fn read_admin_ticket(row: &Row) -> db::Result<Value> {
         "listingPrice": row.get::<Option<i64>>(3)?, "eventId": row.get::<String>(4)?, "eventName": row.get::<String>(5)?,
         "categoryId": row.get::<String>(6)?, "categoryName": row.get::<String>(7)?,
         "holderName": if holder.is_empty() { Value::Null } else { Value::String(holder) },
-        "holderId": if holder_id.is_empty() { Value::Null } else { Value::String(holder_id) }
+        "holderId": if holder_id.is_empty() { Value::Null } else { Value::String(holder_id) },
+        "enabled": row.get::<i64>(11)? == 1
     }))
 }
 
@@ -2845,7 +2855,7 @@ fn holder_options(conn: &Connection) -> ApiResult<Vec<Value>> {
 
 fn admin_ticket_one(conn: &Connection, id: &str) -> ApiResult<Value> {
     conn.query_row(
-        "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, ''), t.id, IFNULL(t.holder_id, '') FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE t.id = ?1",
+        "SELECT t.ticket_number, t.seat, t.state, t.listing_price, e.id, e.name, c.id, c.name, IFNULL(p.display_name, ''), t.id, IFNULL(t.holder_id, ''), t.enabled FROM tickets t JOIN events e ON e.id = t.event_id JOIN classes c ON c.id = t.class_id LEFT JOIN people p ON p.id = t.holder_id WHERE t.id = ?1",
         params![id],
         read_admin_ticket,
     ).map_err(db_err)
@@ -2928,12 +2938,245 @@ fn category_view(conn: &Connection, id: &str) -> ApiResult<Value> {
         "id": class.id, "eventId": class.event_id, "eventName": event.name, "eventStatus": event.status,
         "name": class.name, "quantity": class.quantity, "facePrice": class.face_price,
         "perPersonLimit": class.per_person_limit, "resaleAllowed": class.resale_allowed,
-        "capPercent": class.cap_percent, "issuedCount": class.issued_count
+        "capPercent": class.cap_percent, "issuedCount": class.issued_count,
+        "enabled": row_on(conn, "classes", &class.id)?
     }))
+}
+
+fn enabled_classes(conn: &Connection, event_id: &str) -> ApiResult<Vec<ClassRow>> {
+    let mut classes = Vec::new();
+    for class in load_classes(conn, event_id)? {
+        if row_on(conn, "classes", &class.id)? {
+            classes.push(class);
+        }
+    }
+    Ok(classes)
+}
+
+fn row_on(conn: &Connection, table: &str, id: &str) -> ApiResult<bool> {
+    let sql = match table {
+        "people" => "SELECT enabled FROM people WHERE id = ?1",
+        "events" => "SELECT enabled FROM events WHERE id = ?1",
+        "classes" => "SELECT enabled FROM classes WHERE id = ?1",
+        "tickets" => "SELECT enabled FROM tickets WHERE id = ?1",
+        _ => return Ok(true),
+    };
+    let flag: Option<i64> = conn.query_row(sql, params![id], |row| row.get(0)).optional().map_err(db_err)?;
+    Ok(flag.unwrap_or(1) == 1)
+}
+
+fn role_on(conn: &Connection, role: &str) -> ApiResult<bool> {
+    let flag: Option<i64> = conn.query_row("SELECT enabled FROM role_flags WHERE role_name = ?1", params![role], |row| row.get(0)).optional().map_err(db_err)?;
+    Ok(flag.unwrap_or(1) == 1)
+}
+
+fn set_row_enabled(conn: &Connection, table: &str, id: &str, on: bool) -> ApiResult<()> {
+    let sql = match table {
+        "events" => "UPDATE events SET enabled = ?1 WHERE id = ?2",
+        "classes" => "UPDATE classes SET enabled = ?1 WHERE id = ?2",
+        "tickets" => "UPDATE tickets SET enabled = ?1 WHERE id = ?2",
+        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a bulk action.")),
+    };
+    conn.execute(sql, params![i64::from(on), id]).map_err(db_err)?;
+    Ok(())
+}
+
+fn bulk_action(body: &Value) -> ApiResult<String> {
+    match body.get("action").and_then(Value::as_str).unwrap_or("") {
+        "delete" => Ok("delete".into()),
+        "enable" => Ok("enable".into()),
+        "disable" => Ok("disable".into()),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a bulk action.")),
+    }
+}
+
+fn bulk_ids(body: &Value, roles: bool) -> ApiResult<Vec<String>> {
+    let Some(items) = body.get("ids").and_then(Value::as_array) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a row."));
+    };
+    if items.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a row."));
+    }
+    if items.len() > 100 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose at most 100 rows."));
+    }
+    let mut ids = Vec::new();
+    for item in items {
+        let raw = item.as_str().unwrap_or("").trim();
+        let id = if roles {
+            role_key(raw)?
+        } else {
+            admin_id(raw)?;
+            raw.to_string()
+        };
+        if !ids.iter().any(|seen| seen == &id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+fn apply_bulk(conn: &Connection, resource: &str, action: &str, id: &str, actor: &str) -> ApiResult<()> {
+    let on = action == "enable";
+    match (resource, action) {
+        ("users", "delete") => remove_user(conn, id),
+        ("users", "enable" | "disable") => set_person_enabled(conn, id, on, actor),
+        ("roles", "delete") => delete_role_row(conn, id),
+        ("roles", "enable" | "disable") => set_role_enabled(conn, id, on),
+        ("events", "delete") => delete_event_row(conn, id),
+        ("events", "enable" | "disable") => {
+            admin_event(conn, id)?;
+            set_row_enabled(conn, "events", id, on)
+        }
+        ("categories", "delete") => delete_category_row(conn, id),
+        ("categories", "enable" | "disable") => {
+            admin_class(conn, id)?;
+            set_row_enabled(conn, "classes", id, on)
+        }
+        ("tickets", "delete") => delete_ticket_row(conn, id),
+        ("tickets", "enable" | "disable") => set_ticket_enabled(conn, id, on),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a bulk action.")),
+    }
+}
+
+fn set_person_enabled(conn: &Connection, id: &str, on: bool, actor: &str) -> ApiResult<()> {
+    let person = load_person(conn, id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
+    if !on && person.id == actor {
+        return Err(ApiError::new(StatusCode::CONFLICT, "You cannot disable your own account."));
+    }
+    let currently = row_on(conn, "people", id)?;
+    if !on && currently && person.roles.iter().any(|role| role == "admin") {
+        let left: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM people WHERE enabled = 1 AND id <> ?1 AND (roles = 'admin' OR roles LIKE 'admin,%' OR roles LIKE '%,admin' OR roles LIKE '%,admin,%')",
+            params![id],
+            |row| row.get(0),
+        ).map_err(db_err)?;
+        if left < 1 {
+            return Err(ApiError::new(StatusCode::CONFLICT, "Keep at least one admin."));
+        }
+    }
+    conn.execute("UPDATE people SET enabled = ?1 WHERE id = ?2", params![i64::from(on), id]).map_err(db_err)?;
+    if !on {
+        conn.execute("DELETE FROM sessions WHERE person_id = ?1", params![id]).map_err(db_err)?;
+    }
+    Ok(())
+}
+
+fn set_role_enabled(conn: &Connection, role: &str, on: bool) -> ApiResult<()> {
+    if !role_exists(conn, role)? {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Role not found."));
+    }
+    if role == "admin" && !on {
+        return Err(ApiError::new(StatusCode::CONFLICT, "The admin role stays enabled."));
+    }
+    conn.execute(
+        "INSERT INTO role_flags (role_name, enabled) VALUES (?1, ?2) ON DUPLICATE KEY UPDATE enabled = ?2",
+        params![role, i64::from(on)],
+    ).map_err(db_err)?;
+    Ok(())
+}
+
+fn set_ticket_enabled(conn: &Connection, id: &str, on: bool) -> ApiResult<()> {
+    let ticket = load_ticket(conn, id)?;
+    if !on {
+        ticket_in_checkout(conn, &ticket)?;
+    }
+    set_row_enabled(conn, "tickets", id, on)
+}
+
+fn remove_user(conn: &Connection, person_id: &str) -> ApiResult<()> {
+    let current = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
+    if current.roles.iter().any(|role| role == "admin") && admin_count(conn)? <= 1 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "Keep at least one admin."));
+    }
+    if account_in_use(conn, person_id)? {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This account still has a ticket, hold, or event."));
+    }
+    conn.execute("DELETE FROM sessions WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    conn.execute("DELETE FROM pending WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    conn.execute("DELETE FROM attempts WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    conn.execute("DELETE FROM people WHERE id = ?1", params![person_id]).map_err(db_err)?;
+    Ok(())
+}
+
+fn delete_role_row(conn: &Connection, role: &str) -> ApiResult<()> {
+    if !role_exists(conn, role)? {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Role not found."));
+    }
+    if role == "admin" {
+        return Err(ApiError::new(StatusCode::CONFLICT, "The admin role cannot be deleted."));
+    }
+    if user_count(conn, role)? > 0 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This role is still assigned."));
+    }
+    conn.execute("DELETE FROM permissions WHERE role_name = ?1", params![role]).map_err(db_err)?;
+    conn.execute("DELETE FROM role_flags WHERE role_name = ?1", params![role]).map_err(db_err)?;
+    Ok(())
+}
+
+fn delete_event_row(conn: &Connection, event_id: &str) -> ApiResult<()> {
+    let event = admin_event(conn, event_id)?;
+    let busy: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tickets WHERE event_id = ?1 AND state <> 'issued'",
+        params![event.id],
+        |row| row.get(0),
+    ).map_err(db_err)?;
+    let live: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM holds INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1 AND holds.status IN ('open', 'confirming', 'paid')",
+        params![event.id],
+        |row| row.get(0),
+    ).map_err(db_err)?;
+    if busy > 0 || live > 0 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "This event still has a sold or held ticket."));
+    }
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    tx.execute("DELETE payments FROM payments INNER JOIN holds ON holds.id = payments.hold_id INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
+    tx.execute("DELETE holds FROM holds INNER JOIN classes ON classes.id = holds.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
+    tx.execute("DELETE attempts FROM attempts INNER JOIN classes ON classes.id = attempts.class_id WHERE classes.event_id = ?1", params![event.id]).map_err(db_err)?;
+    tx.execute("DELETE history FROM history INNER JOIN tickets ON tickets.id = history.ticket_id WHERE tickets.event_id = ?1", params![event.id]).map_err(db_err)?;
+    tx.execute("DELETE FROM tickets WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
+    tx.execute("DELETE FROM classes WHERE event_id = ?1", params![event.id]).map_err(db_err)?;
+    tx.execute("DELETE FROM events WHERE id = ?1", params![event.id]).map_err(db_err)?;
+    tx.commit().map_err(db_err)?;
+    Ok(())
+}
+
+fn delete_category_row(conn: &Connection, category_id: &str) -> ApiResult<()> {
+    let class = admin_class(conn, category_id)?;
+    let event = admin_event(conn, &class.event_id)?;
+    if event.status != "draft" || class.issued_count > 0 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "Delete a category only while the event is a draft and it has no tickets."));
+    }
+    let tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1", params![category_id], |row| row.get(0)).map_err(db_err)?;
+    let holds: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE class_id = ?1", params![category_id], |row| row.get(0)).map_err(db_err)?;
+    if tickets > 0 || holds > 0 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "Delete a category only while the event is a draft and it has no tickets."));
+    }
+    conn.execute("DELETE FROM classes WHERE id = ?1", params![category_id]).map_err(db_err)?;
+    Ok(())
+}
+
+fn delete_ticket_row(conn: &Connection, ticket_id: &str) -> ApiResult<()> {
+    let ticket = load_ticket(conn, ticket_id)?;
+    ticket_in_checkout(conn, &ticket)?;
+    let class = admin_class(conn, &ticket.class_id)?;
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    tx.execute("DELETE FROM history WHERE ticket_id = ?1", params![ticket.id]).map_err(db_err)?;
+    tx.execute("DELETE FROM tickets WHERE id = ?1", params![ticket.id]).map_err(db_err)?;
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM tickets WHERE class_id = ?1", params![class.id], |row| row.get(0)).map_err(db_err)?;
+    let quantity = class.issued_count.max(count);
+    if quantity > 0 {
+        tx.execute("UPDATE classes SET quantity = ?1 WHERE id = ?2", params![quantity, class.id]).map_err(db_err)?;
+    }
+    tx.commit().map_err(db_err)?;
+    Ok(())
 }
 
 fn allows(conn: &Connection, roles: &[String], permission: &str) -> ApiResult<bool> {
     for role in roles {
+        if !role_on(conn, role)? {
+            continue;
+        }
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM permissions WHERE role_name = ?1 AND permission = ?2", params![role, permission], |row| row.get(0)).map_err(db_err)?;
         if count > 0 {
             return Ok(true);
@@ -3154,6 +3397,7 @@ fn role_view(conn: &Connection, role: &str) -> ApiResult<Value> {
         "role": role,
         "permissions": role_permissions(conn, role)?,
         "userCount": user_count(conn, role)?,
+        "enabled": role_on(conn, role)?,
     }))
 }
 
@@ -3324,6 +3568,9 @@ fn finish_auth(conn: &Connection, person: &Person) -> ApiResult<AuthFinish> {
 }
 
 fn issue_session(conn: &Connection, person_id: &str) -> ApiResult<String> {
+    if !row_on(conn, "people", person_id)? {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "This account is disabled."));
+    }
     let session = Uuid::new_v4().to_string();
     let expires = (Utc::now() + chrono::Duration::days(14)).to_rfc3339();
     conn.execute("INSERT INTO sessions (id, person_id, expires_at) VALUES (?1, ?2, ?3)", params![session, person_id, expires]).map_err(db_err)?;
@@ -3364,7 +3611,7 @@ fn load_event(conn: &Connection, id: &str) -> ApiResult<EventRow> {
 
 fn published_event(conn: &Connection, id: &str) -> ApiResult<EventRow> {
     let event = load_event(conn, id)?;
-    if event.status != "published" {
+    if event.status != "published" || !row_on(conn, "events", &event.id)? {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Event not found."));
     }
     Ok(event)
@@ -3416,7 +3663,7 @@ fn tickets_for_event(conn: &Connection, event_id: &str) -> ApiResult<Vec<TicketR
 }
 
 fn issued_tickets(conn: &Connection, class_id: &str, limit: i64) -> ApiResult<Vec<TicketRow>> {
-    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE class_id = ?1 AND state = 'issued' ORDER BY seat LIMIT ?2 FOR UPDATE").map_err(db_err)?;
+    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE class_id = ?1 AND state = 'issued' AND enabled = 1 ORDER BY seat LIMIT ?2 FOR UPDATE").map_err(db_err)?;
     let rows = stmt.query_map(params![class_id, limit], read_ticket).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
@@ -4433,5 +4680,44 @@ mod tests {
             "saleOpen": "2026-12-01T00:00:00.000Z",
             "saleClose": "2026-12-19T00:00:00.000Z"
         })).unwrap_err().status, StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn bulk_select_enables_disables_and_deletes() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        let me = store.me(Some(&admin), None).unwrap();
+        let self_id = me["person"]["id"].as_str().unwrap();
+        let own = store.admin_bulk(&admin, "users", &json!({ "action": "disable", "ids": [self_id] })).unwrap();
+        assert_eq!(own["done"], 0);
+        assert!(own["skipped"][0]["error"].as_str().unwrap().contains("own account"));
+        let kept = store.admin_bulk(&admin, "roles", &json!({ "action": "disable", "ids": ["admin"] })).unwrap();
+        assert_eq!(kept["done"], 0);
+        assert!(kept["skipped"][0]["error"].as_str().unwrap().contains("admin role"));
+        let created = store.create_user(&admin, &json!({
+            "displayName": "Bulk", "email": "bulk@example.com", "phone": "081200000077", "password": "password", "roles": ["buyer"]
+        })).unwrap();
+        let id = created["person"]["id"].as_str().unwrap();
+        assert_eq!(store.admin_bulk(&admin, "users", &json!({ "action": "disable", "ids": [id] })).unwrap()["done"], 1);
+        match store.login("bulk@example.com", "password") {
+            Err(error) => assert!(error.message.contains("disabled"), "{}", error.message),
+            Ok(_) => panic!("disabled account signed in"),
+        }
+        assert_eq!(store.admin_bulk(&admin, "users", &json!({ "action": "enable", "ids": [id] })).unwrap()["done"], 1);
+        assert!(store.login("bulk@example.com", "password").is_ok());
+        assert_eq!(store.admin_bulk(&admin, "users", &json!({ "action": "delete", "ids": [id] })).unwrap()["done"], 1);
+        assert!(store.events().unwrap()["events"].as_array().unwrap().iter().any(|item| item["id"] == "konser-utara"));
+        assert_eq!(store.admin_bulk(&admin, "events", &json!({ "action": "disable", "ids": ["konser-utara"] })).unwrap()["done"], 1);
+        assert!(store.events().unwrap()["events"].as_array().unwrap().iter().all(|item| item["id"] != "konser-utara"));
+        assert_eq!(store.admin_bulk(&admin, "events", &json!({ "action": "enable", "ids": ["konser-utara"] })).unwrap()["done"], 1);
+        assert_eq!(store.admin_bulk(&admin, "categories", &json!({ "action": "disable", "ids": ["cls-konser-reguler"] })).unwrap()["done"], 1);
+        let hidden = store.event("konser-utara", None).unwrap();
+        assert!(hidden["classes"].as_array().unwrap().iter().all(|item| item["id"] != "cls-konser-reguler"));
+        assert_eq!(store.admin_bulk(&admin, "categories", &json!({ "action": "enable", "ids": ["cls-konser-reguler"] })).unwrap()["done"], 1);
+        let held = store.admin_bulk(&admin, "tickets", &json!({ "action": "disable", "ids": ["SRK-1007"] })).unwrap();
+        assert_eq!(held["done"], 0);
+        assert!(!held["skipped"][0]["error"].as_str().unwrap().is_empty());
+        assert_eq!(store.admin_bulk(&admin, "users", &json!({ "action": "nope", "ids": ["x"] })).unwrap_err().status, StatusCode::BAD_REQUEST);
     }
 }

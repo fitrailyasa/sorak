@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { BulkSelect, HeadCheck, RowCheck, bulkChoices, bulkMessage, usePageSelection } from "@/app/(admin)/admin/bulk";
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ type AdminEvent = {
   organizerName: string;
   categoryCount: number;
   ticketCount: number;
+  enabled?: boolean;
 };
 
 type OrganizerOption = { id: string; name: string };
@@ -70,6 +72,7 @@ export default function EventsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<AdminEvent | "new" | null>(null);
   const [form, setForm] = useState<AdminEvent | null>(null);
@@ -78,6 +81,8 @@ export default function EventsPage() {
   const [deleting, setDeleting] = useState<AdminEvent | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
+  const pick = usePageSelection(rows.map((row) => row.id));
+  const bulkActions = bulkChoices(grants.can("edit-event"), grants.can("delete-event"));
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("q") ?? "";
@@ -193,6 +198,18 @@ export default function EventsPage() {
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const draftEvent = form?.status === "draft";
+  function finishBulk(result: { done: number; skipped: { id: string; error: string }[] }) {
+    const message = bulkMessage(result.done, result.skipped);
+    if (result.done > 0) {
+      setNote(message);
+      setError("");
+      pick.setSelected([]);
+    } else {
+      setError(message);
+      setNote("");
+    }
+    setReload((value) => value + 1);
+  }
 
   return (
     <div className="grid gap-4">
@@ -200,6 +217,7 @@ export default function EventsPage() {
         <h1 className="text-2xl font-semibold">Events</h1>
         {grants.can("create-event") ? <IconButton label="Create event" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
+      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
@@ -229,28 +247,33 @@ export default function EventsPage() {
           </Select>
         </Label>
       </div>
+      <BulkSelect path="/api/admin/events/bulk" noun="events" ids={pick.selected} actions={bulkActions} onFinished={finishBulk} />
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
+              {bulkActions.length > 0 ? <HeadCheck checked={pick.all} onChange={pick.toggleAll} /> : null}
               <TableHead>Name</TableHead>
               <TableHead>Venue</TableHead>
               <TableHead>Organizer</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Categories</TableHead>
               <TableHead>Tickets</TableHead>
+              <TableHead>Enabled</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id}>
+                {bulkActions.length > 0 ? <RowCheck checked={pick.selected.includes(row.id)} label={`Select ${row.name}`} onToggle={() => pick.toggle(row.id)} /> : null}
                 <TableCell>{row.name}</TableCell>
                 <TableCell>{row.venue}</TableCell>
                 <TableCell>{row.organizerName || "—"}</TableCell>
                 <TableCell><ToneBadge tone={row.status}>{row.status}</ToneBadge></TableCell>
                 <TableCell>{row.categoryCount}</TableCell>
                 <TableCell>{row.ticketCount}</TableCell>
+                <TableCell><ToneBadge tone={row.enabled === false ? "off" : "on"}>{row.enabled === false ? "Off" : "On"}</ToneBadge></TableCell>
                 <TableCell>
                   <span className="flex justify-end gap-1">
                     {grants.can("edit-event") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}

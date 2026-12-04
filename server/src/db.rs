@@ -336,6 +336,10 @@ pub fn open(url: &str) -> Result<Connection> {
     ignore_duplicate(conn.query_drop("ALTER TABLE permissions ADD COLUMN surface VARCHAR(16) NOT NULL DEFAULT 'client'"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN payment_json TEXT NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN provider_ref VARCHAR(120) NULL"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE people ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE events ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE classes ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
     conn.query_drop("UPDATE permissions SET surface = 'admin' WHERE permission LIKE 'admin.%'").map_err(mysql_err)?;
     conn.query_drop("ALTER TABLE events MODIFY venue VARCHAR(160) NOT NULL").map_err(mysql_err)?;
     Ok(Connection { conn: RefCell::new(conn) })
@@ -434,6 +438,7 @@ CREATE TABLE IF NOT EXISTS people (
     phone_verified TINYINT NOT NULL DEFAULT 0,
     google_sub VARCHAR(255) NULL,
     password_hash VARCHAR(128) NULL,
+    enabled TINYINT NOT NULL DEFAULT 1,
     UNIQUE KEY people_phone (phone),
     UNIQUE KEY people_email (email),
     UNIQUE KEY people_google (google_sub)
@@ -468,7 +473,8 @@ CREATE TABLE IF NOT EXISTS events (
     artwork TEXT NOT NULL,
     sale_open VARCHAR(40) NOT NULL,
     sale_close VARCHAR(40) NOT NULL,
-    status VARCHAR(20) NOT NULL
+    status VARCHAR(20) NOT NULL,
+    enabled TINYINT NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS classes (
     id VARCHAR(80) PRIMARY KEY,
@@ -479,7 +485,8 @@ CREATE TABLE IF NOT EXISTS classes (
     per_person_limit BIGINT NOT NULL,
     resale_allowed TINYINT NOT NULL,
     cap_percent BIGINT NULL,
-    issued_count BIGINT NOT NULL DEFAULT 0
+    issued_count BIGINT NOT NULL DEFAULT 0,
+    enabled TINYINT NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS tickets (
     id VARCHAR(80) PRIMARY KEY,
@@ -497,7 +504,8 @@ CREATE TABLE IF NOT EXISTS tickets (
     hold_id VARCHAR(80) NULL,
     settled_hold VARCHAR(80) NULL,
     hold_origin BIGINT NOT NULL DEFAULT 0,
-    primary_done TINYINT NOT NULL DEFAULT 0
+    primary_done TINYINT NOT NULL DEFAULT 0,
+    enabled TINYINT NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS holds (
     id VARCHAR(80) PRIMARY KEY,
@@ -550,5 +558,9 @@ CREATE TABLE IF NOT EXISTS permissions (
     permission VARCHAR(64) NOT NULL,
     surface VARCHAR(16) NOT NULL DEFAULT 'client',
     PRIMARY KEY (role_name, permission)
+);
+CREATE TABLE IF NOT EXISTS role_flags (
+    role_name VARCHAR(40) PRIMARY KEY,
+    enabled TINYINT NOT NULL DEFAULT 1
 );
 ";

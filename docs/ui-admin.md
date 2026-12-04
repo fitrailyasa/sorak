@@ -31,9 +31,9 @@ Installed shadcn pieces the admin screens actually mount:
 | Badge | Status (Required, Off, Set, Empty) and each role name |
 | Table | Users, roles, events, categories, and tickets. Column titles are text |
 | Input, Label, Textarea | Search boxes and form fields. The label is the visible name of the field |
-| Select | Page size, the permission filter on roles, event status, the event filter, the category filter, and ticket state. An item value cannot be empty, so "all" is the value that means every row |
+| Select | Page size, the permission filter on roles, event status, the event filter, the category filter, ticket state, and the bulk action on each table. An item value cannot be empty, so "all" means every row and "none" means no bulk action yet |
 | DropdownMenu, DropdownMenuCheckboxItem | The user role filter. Several roles can stay checked. `closeOnClick` is false so the menu stays open |
-| Checkbox | One box per role in the user modal, and one box per permission in the role modal |
+| Checkbox | One box per role in the user modal, one box per permission in the role modal, and one box per row for bulk actions |
 | Switch | The one-time-code setting, and resale on a category |
 | Dialog | Create, edit, and delete for users, roles, events, categories, and tickets. Settings does not use one |
 | Alert | `Notice`. Destructive for an error, default for a success line |
@@ -91,6 +91,10 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 | Tickets | `total` from `GET /api/admin/tickets` |
 | One-time codes | Required or Off, as a badge |
 | Google | Set or Empty, as a badge |
+
+## Bulk actions
+
+Users, roles, events, categories, and tickets each have a checkbox on the row and a Bulk action select. Delete is listed when the matching delete permission is on. Enable and Disable are listed when the matching edit permission is on. Apply confirms in a dialog, then sends the selected ids. A row that cannot change is skipped and the reason is shown. Enable and disable are stored on the row. A disabled account cannot sign in. A disabled event, category, or ticket stays out of the public sale and the door scan. The admin role stays enabled. You cannot disable your own account, and one enabled admin must remain. Delete still follows the single-row rules.
 
 ## Users
 

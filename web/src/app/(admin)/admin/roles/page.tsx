@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { BulkSelect, HeadCheck, RowCheck, bulkChoices, bulkMessage, usePageSelection } from "@/app/(admin)/admin/bulk";
 import { IconButton, Notice, Pager, RoleBadge, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,6 +21,7 @@ type AdminRole = {
   role: string;
   permissions: Grant[];
   userCount: number;
+  enabled?: boolean;
 };
 
 const permissions = allPermissions;
@@ -35,6 +37,7 @@ export default function RolesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<AdminRole | "new" | null>(null);
   const [key, setKey] = useState("");
@@ -42,6 +45,8 @@ export default function RolesPage() {
   const [deleting, setDeleting] = useState<AdminRole | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
+  const pick = usePageSelection(rows.map((row) => row.role));
+  const bulkActions = bulkChoices(grants.can("edit-role"), grants.can("delete-role"));
 
   useEffect(() => {
     const next = draft.trim();
@@ -118,6 +123,18 @@ export default function RolesPage() {
   }
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  function finishBulk(result: { done: number; skipped: { id: string; error: string }[] }) {
+    const message = bulkMessage(result.done, result.skipped);
+    if (result.done > 0) {
+      setNote(message);
+      setError("");
+      pick.setSelected([]);
+    } else {
+      setError(message);
+      setNote("");
+    }
+    setReload((value) => value + 1);
+  }
   const adminRole = editing !== "new" && editing?.role === "admin";
 
   return (
@@ -127,6 +144,7 @@ export default function RolesPage() {
         {grants.can("create-role") ? <IconButton label="Create role" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       <p className="text-sm text-muted-foreground">Search, filter, and page come from the server. Create, edit, and delete open here.</p>
+      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
@@ -155,21 +173,25 @@ export default function RolesPage() {
           </Select>
         </Label>
       </div>
+      <BulkSelect path="/api/admin/roles/bulk" noun="roles" ids={pick.selected} actions={bulkActions} onFinished={finishBulk} />
       <div className="overflow-x-auto rounded-lg border">
       <Table>
         <TableHeader>
           <TableRow>
+            {bulkActions.length > 0 ? <HeadCheck checked={pick.all} onChange={pick.toggleAll} /> : null}
             <TableHead>Role</TableHead>
             <TableHead>Permissions</TableHead>
             <TableHead>Users</TableHead>
+            <TableHead>Enabled</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 ? (
-            <TableRow><TableCell colSpan={4}>No roles.</TableCell></TableRow>
+            <TableRow><TableCell colSpan={bulkActions.length > 0 ? 6 : 5}>No roles.</TableCell></TableRow>
           ) : rows.map((row) => (
             <TableRow key={row.role}>
+              {bulkActions.length > 0 ? <RowCheck checked={pick.selected.includes(row.role)} label={`Select ${row.role}`} onToggle={() => pick.toggle(row.role)} /> : null}
               <TableCell><RoleBadge role={row.role} /></TableCell>
               <TableCell className="whitespace-normal">
                 <span className="flex flex-wrap gap-1">
@@ -179,6 +201,7 @@ export default function RolesPage() {
                 </span>
               </TableCell>
               <TableCell><ToneBadge tone="count">{row.userCount}</ToneBadge></TableCell>
+              <TableCell><ToneBadge tone={row.enabled === false ? "off" : "on"}>{row.enabled === false ? "Off" : "On"}</ToneBadge></TableCell>
               <TableCell>
                 <span className="flex justify-end gap-1">
                   {grants.can("edit-role") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}

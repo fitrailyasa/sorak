@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { BulkSelect, HeadCheck, RowCheck, bulkChoices, bulkMessage, usePageSelection } from "@/app/(admin)/admin/bulk";
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,6 +26,7 @@ type Ticket = {
   categoryName: string;
   holderName: string | null;
   holderId: string | null;
+  enabled?: boolean;
 };
 
 type EventOption = { id: string; name: string; status?: string };
@@ -63,12 +65,15 @@ export default function TicketsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<Ticket | "new" | null>(null);
   const [form, setForm] = useState<TicketForm | null>(null);
   const [deleting, setDeleting] = useState<Ticket | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
+  const pick = usePageSelection(rows.map((row) => row.id));
+  const bulkActions = bulkChoices(grants.can("edit-ticket"), grants.can("delete-ticket"));
 
   useEffect(() => {
     const next = draft.trim();
@@ -160,6 +165,18 @@ export default function TicketsPage() {
   }
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  function finishBulk(result: { done: number; skipped: { id: string; error: string }[] }) {
+    const message = bulkMessage(result.done, result.skipped);
+    if (result.done > 0) {
+      setNote(message);
+      setError("");
+      pick.setSelected([]);
+    } else {
+      setError(message);
+      setNote("");
+    }
+    setReload((value) => value + 1);
+  }
   const categoryChoices = categories.filter((item) => eventId === "all" || item.eventId === eventId);
   const createCategories = categories.filter((item) => item.eventStatus === "published");
   const needsHolder = form != null && form.state !== "issued";
@@ -176,6 +193,7 @@ export default function TicketsPage() {
         </div>
         {grants.can("create-ticket") ? <IconButton label="Create ticket" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
+      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Label className="grid min-w-0 gap-1.5">
@@ -224,10 +242,12 @@ export default function TicketsPage() {
           </SelectContent>
         </Select>
       </Label>
+      <BulkSelect path="/api/admin/tickets/bulk" noun="tickets" ids={pick.selected} actions={bulkActions} onFinished={finishBulk} />
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
+              {bulkActions.length > 0 ? <HeadCheck checked={pick.all} onChange={pick.toggleAll} /> : null}
               <TableHead>Number</TableHead>
               <TableHead>Event</TableHead>
               <TableHead>Category</TableHead>
@@ -235,12 +255,14 @@ export default function TicketsPage() {
               <TableHead>State</TableHead>
               <TableHead>Holder</TableHead>
               <TableHead>Listing price</TableHead>
+              <TableHead>Enabled</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id || row.ticketNumber}>
+                {bulkActions.length > 0 ? <RowCheck checked={pick.selected.includes(row.id)} label={`Select ${row.ticketNumber}`} onToggle={() => pick.toggle(row.id)} /> : null}
                 <TableCell>{row.ticketNumber}</TableCell>
                 <TableCell>
                   <Link className="underline underline-offset-4" href={`/admin/events?q=${encodeURIComponent(row.eventName)}`}>{row.eventName}</Link>
@@ -254,6 +276,7 @@ export default function TicketsPage() {
                   {row.holderName ? <Link className="underline underline-offset-4" href={`/admin/users?q=${encodeURIComponent(row.holderName)}`}>{row.holderName}</Link> : "—"}
                 </TableCell>
                 <TableCell>{row.listingPrice ?? "—"}</TableCell>
+                <TableCell><ToneBadge tone={row.enabled === false ? "off" : "on"}>{row.enabled === false ? "Off" : "On"}</ToneBadge></TableCell>
                 <TableCell>
                   <span className="flex justify-end gap-1">
                     {grants.can("edit-ticket") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-import { IconButton, Notice, Pager, RoleBadge, dialogClass } from "@/app/(admin)/admin/chrome";
+import { BulkSelect, HeadCheck, RowCheck, bulkChoices, bulkMessage, usePageSelection } from "@/app/(admin)/admin/bulk";
+import { IconButton, Notice, Pager, RoleBadge, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, LogInIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,6 +23,7 @@ type AdminUser = {
   email: string;
   phone: string;
   roles: string[];
+  enabled?: boolean;
 };
 
 type RoleRow = { role: string };
@@ -39,12 +41,15 @@ export default function UsersPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<AdminUser | null | "new">(null);
   const [form, setForm] = useState(empty);
   const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
+  const pick = usePageSelection(users.map((user) => user.id));
+  const bulkActions = bulkChoices(grants.can("edit-user"), grants.can("delete-user"));
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("q") ?? "";
@@ -170,6 +175,18 @@ export default function UsersPage() {
   }
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  function finishBulk(result: { done: number; skipped: { id: string; error: string }[] }) {
+    const message = bulkMessage(result.done, result.skipped);
+    if (result.done > 0) {
+      setNote(message);
+      setError("");
+      pick.setSelected([]);
+    } else {
+      setError(message);
+      setNote("");
+    }
+    setReload((value) => value + 1);
+  }
 
   return (
     <div className="grid gap-4">
@@ -177,6 +194,7 @@ export default function UsersPage() {
         <h1 className="text-2xl font-semibold">Users</h1>
         {grants.can("create-user") ? <IconButton label="Create user" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
+      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
@@ -214,24 +232,28 @@ export default function UsersPage() {
           </Select>
         </Label>
       </div>
+      <BulkSelect path="/api/admin/users/bulk" noun="users" ids={pick.selected} actions={bulkActions} onFinished={finishBulk} />
       <div className="overflow-x-auto rounded-lg border">
       <Table>
         <TableHeader>
           <TableRow>
+            {bulkActions.length > 0 ? <HeadCheck checked={pick.all} onChange={pick.toggleAll} /> : null}
             <TableHead>Name</TableHead>
             <TableHead>Email</TableHead>
             <TableHead>Phone</TableHead>
             <TableHead>Roles</TableHead>
+            <TableHead>Enabled</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
           {users.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={5}>No users.</TableCell>
+              <TableCell colSpan={bulkActions.length > 0 ? 7 : 6}>No users.</TableCell>
             </TableRow>
           ) : users.map((user) => (
             <TableRow key={user.id}>
+              {bulkActions.length > 0 ? <RowCheck checked={pick.selected.includes(user.id)} label={`Select ${user.displayName || user.email || user.id}`} onToggle={() => pick.toggle(user.id)} /> : null}
               <TableCell className="font-medium">{user.displayName || "—"}</TableCell>
               <TableCell>{user.email || "—"}</TableCell>
               <TableCell>{user.phone || "—"}</TableCell>
@@ -240,6 +262,7 @@ export default function UsersPage() {
                   {user.roles.length === 0 ? "—" : user.roles.map((name) => <RoleBadge key={name} role={name} />)}
                 </span>
               </TableCell>
+              <TableCell><ToneBadge tone={user.enabled === false ? "off" : "on"}>{user.enabled === false ? "Off" : "On"}</ToneBadge></TableCell>
               <TableCell>
                 <span className="flex justify-end gap-1">
                   {grants.can("impersonate-user") ? <IconButton label="Impersonate" variant="outline" onClick={() => void impersonate(user)}><LogInIcon /></IconButton> : null}

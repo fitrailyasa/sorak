@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { BulkSelect, HeadCheck, RowCheck, bulkChoices, bulkMessage, usePageSelection } from "@/app/(admin)/admin/bulk";
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,6 +27,7 @@ type Category = {
   resaleAllowed: boolean;
   capPercent: number | null;
   issuedCount: number;
+  enabled?: boolean;
 };
 
 type EventOption = { id: string; name: string; status: string };
@@ -51,12 +53,15 @@ export default function CategoriesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<Category | "new" | null>(null);
   const [form, setForm] = useState(blank);
   const [deleting, setDeleting] = useState<Category | null>(null);
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
+  const pick = usePageSelection(rows.map((row) => row.id));
+  const bulkActions = bulkChoices(grants.can("edit-category"), grants.can("delete-category"));
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -165,6 +170,18 @@ export default function CategoriesPage() {
   }
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  function finishBulk(result: { done: number; skipped: { id: string; error: string }[] }) {
+    const message = bulkMessage(result.done, result.skipped);
+    if (result.done > 0) {
+      setNote(message);
+      setError("");
+      pick.setSelected([]);
+    } else {
+      setError(message);
+      setNote("");
+    }
+    setReload((value) => value + 1);
+  }
 
   return (
     <div className="grid gap-4">
@@ -172,6 +189,7 @@ export default function CategoriesPage() {
         <h1 className="text-2xl font-semibold">Categories</h1>
         {grants.can("create-category") ? <IconButton label="Create category" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
+      {note && !editing && !deleting ? <Notice tone="ok">{note}</Notice> : null}
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
         <Label className="grid min-w-0 gap-1.5">
@@ -200,10 +218,12 @@ export default function CategoriesPage() {
           </Select>
         </Label>
       </div>
+      <BulkSelect path="/api/admin/categories/bulk" noun="categories" ids={pick.selected} actions={bulkActions} onFinished={finishBulk} />
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
+              {bulkActions.length > 0 ? <HeadCheck checked={pick.all} onChange={pick.toggleAll} /> : null}
               <TableHead>Event</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Quantity</TableHead>
@@ -212,12 +232,14 @@ export default function CategoriesPage() {
               <TableHead>Resale</TableHead>
               <TableHead>Cap</TableHead>
               <TableHead>Issued</TableHead>
+              <TableHead>Enabled</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id}>
+                {bulkActions.length > 0 ? <RowCheck checked={pick.selected.includes(row.id)} label={`Select ${row.name}`} onToggle={() => pick.toggle(row.id)} /> : null}
                 <TableCell>{row.eventName}</TableCell>
                 <TableCell>{row.name}</TableCell>
                 <TableCell>{row.quantity}</TableCell>
@@ -226,6 +248,7 @@ export default function CategoriesPage() {
                 <TableCell><ToneBadge tone={row.resaleAllowed ? "on" : "off"}>{row.resaleAllowed ? "On" : "Off"}</ToneBadge></TableCell>
                 <TableCell>{row.capPercent ?? "—"}</TableCell>
                 <TableCell>{row.issuedCount}</TableCell>
+                <TableCell><ToneBadge tone={row.enabled === false ? "off" : "on"}>{row.enabled === false ? "Off" : "On"}</ToneBadge></TableCell>
                 <TableCell>
                   <span className="flex justify-end gap-1">
                     {grants.can("edit-category") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}

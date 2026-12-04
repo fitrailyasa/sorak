@@ -98,16 +98,21 @@ async fn main() {
         .route("/api/me", get(me).patch(save_me))
         .route("/api/settings/public", get(public_settings))
         .route("/api/admin/settings", get(admin_settings).put(save_settings))
+        .route("/api/admin/users/bulk", post(bulk_users))
         .route("/api/admin/users", get(admin_users).post(create_user))
         .route("/api/admin/users/{personId}", axum::routing::patch(save_user).delete(delete_user))
         .route("/api/admin/users/{personId}/impersonate", post(impersonate_user))
         .route("/api/admin/impersonate/stop", post(stop_impersonation))
+        .route("/api/admin/roles/bulk", post(bulk_roles))
         .route("/api/admin/roles", get(admin_roles).post(create_role))
         .route("/api/admin/roles/{role}", axum::routing::patch(save_role).delete(delete_role))
+        .route("/api/admin/events/bulk", post(bulk_events))
         .route("/api/admin/events", get(admin_events).post(create_admin_event))
         .route("/api/admin/events/{eventId}", axum::routing::patch(save_admin_event).delete(delete_admin_event))
+        .route("/api/admin/categories/bulk", post(bulk_categories))
         .route("/api/admin/categories", get(admin_categories).post(create_admin_category))
         .route("/api/admin/categories/{categoryId}", axum::routing::patch(save_admin_category).delete(delete_admin_category))
+        .route("/api/admin/tickets/bulk", post(bulk_tickets))
         .route("/api/admin/tickets", get(admin_tickets).post(create_admin_ticket))
         .route("/api/admin/tickets/{ticketId}", axum::routing::patch(save_admin_ticket).delete(delete_admin_ticket))
         .route("/api/identity", post(identity))
@@ -316,6 +321,31 @@ async fn save_settings(State(app): State<std::sync::Arc<App>>, headers: HeaderMa
 async fn admin_users(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<UserListQuery>) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-list", 600)?;
     Ok(Json(app.store.admin_users(&require_session(&app, &headers)?, &query.q, &query.role, &query.page, &query.page_size)?))
+}
+
+async fn bulk_users(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    run_bulk(app, headers, "users", body).await
+}
+
+async fn bulk_roles(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    run_bulk(app, headers, "roles", body).await
+}
+
+async fn bulk_events(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    run_bulk(app, headers, "events", body).await
+}
+
+async fn bulk_categories(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    run_bulk(app, headers, "categories", body).await
+}
+
+async fn bulk_tickets(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    run_bulk(app, headers, "tickets", body).await
+}
+
+async fn run_bulk(app: std::sync::Arc<App>, headers: HeaderMap, resource: &str, body: Value) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_bulk(&require_session(&app, &headers)?, resource, &body)?))
 }
 
 async fn create_user(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
