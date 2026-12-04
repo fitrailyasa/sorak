@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { inRange, textLen } from "@/lib/checks";
-import { idr, maxResale } from "@/lib/format";
+import { idr, maxResale, toLocalInput } from "@/lib/format";
 import type { ClassInput, EventInput, TicketClass } from "@/lib/types";
 
 const emptyClass = (): ClassInput => ({
@@ -50,6 +50,12 @@ export function EventForm({
     return { start: local(48), end: local(51), doorTime: local(47), saleOpen: local(-1), saleClose: local(36) };
   }, []);
 
+  function capCeiling(item: ClassInput & { id?: string }) {
+    if (!published) return 1000;
+    const saved = initial?.classes.find((row) => row.id && row.id === item.id);
+    return saved?.capPercent ?? item.capPercent ?? 110;
+  }
+
   function updateClass(index: number, patch: Partial<ClassInput>) {
     setClasses((current) => current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)));
   }
@@ -91,6 +97,7 @@ export function EventForm({
         void submit(false);
       }}
     >
+      <div className="card">
       <label>
         Name
         <input value={name} onChange={(event) => setName(event.target.value)} disabled={published} maxLength={120} />
@@ -127,7 +134,9 @@ export function EventForm({
         Sale closes
         <input type="datetime-local" value={saleClose || defaults.saleClose} onChange={(event) => setSaleClose(event.target.value)} disabled={published} />
       </label>
+      </div>
       {classes.map((ticketClass, index) => {
+        const capMax = capCeiling(ticketClass);
         const ceiling = ticketClass.resaleAllowed && ticketClass.capPercent ? maxResale(ticketClass.facePrice, ticketClass.capPercent) : null;
         return (
           <fieldset key={ticketClass.id ?? index} className="card">
@@ -148,7 +157,7 @@ export function EventForm({
               Per-person limit
               <input type="number" min={1} max={20} value={ticketClass.perPersonLimit} onChange={(event) => updateClass(index, { perPersonLimit: Number(event.target.value) })} disabled={published} />
             </label>
-            <label className="row">
+            <label className="check">
               <input
                 type="checkbox"
                 checked={ticketClass.resaleAllowed}
@@ -160,17 +169,32 @@ export function EventForm({
             {ticketClass.resaleAllowed ? (
               <label>
                 Cap (% of face price)
-                <input type="number" min={100} max={1000} value={ticketClass.capPercent ?? 110} onChange={(event) => updateClass(index, { capPercent: Number(event.target.value) })} />
+                <input
+                  type="number"
+                  min={100}
+                  max={capMax}
+                  value={ticketClass.capPercent ?? 110}
+                  onChange={(event) => {
+                    const typed = Number(event.target.value);
+                    updateClass(index, { capPercent: Number.isFinite(typed) ? Math.min(typed, capMax) : 100 });
+                  }}
+                />
               </label>
             ) : null}
+            {published && ticketClass.resaleAllowed ? <p>The cap can only go down. It is {capMax}% now.</p> : null}
             <p>
               Preview: face price {idr(ticketClass.facePrice)}
               {ceiling !== null ? `, cap ${ticketClass.capPercent}%, maximum resale ${idr(ceiling)}.` : ". Resale is off."}
             </p>
+            {published || classes.length < 2 ? null : (
+              <button type="button" onClick={() => setClasses((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
+                Remove category
+              </button>
+            )}
           </fieldset>
         );
       })}
-      {published ? null : (
+      {published || classes.length >= 8 ? null : (
         <button type="button" onClick={() => setClasses((current) => [...current, emptyClass()])}>
           Add category
         </button>
@@ -202,21 +226,16 @@ export function formValuesFromEvent(event: {
   saleClose: string;
   classes: TicketClass[];
 }): EventInput & { classes: (ClassInput & { id?: string })[] } {
-  const local = (iso: string) => {
-    const date = new Date(iso);
-    const pad = (value: number) => String(value).padStart(2, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  };
   return {
     name: event.name,
     description: event.description,
     venue: event.venue,
-    start: local(event.start),
-    end: local(event.end),
-    doorTime: local(event.doorTime),
+    start: toLocalInput(event.start),
+    end: toLocalInput(event.end),
+    doorTime: toLocalInput(event.doorTime),
     artwork: event.artwork,
-    saleOpen: local(event.saleOpen),
-    saleClose: local(event.saleClose),
+    saleOpen: toLocalInput(event.saleOpen),
+    saleClose: toLocalInput(event.saleClose),
     classes: event.classes.map((item) => ({
       id: item.id,
       name: item.name,

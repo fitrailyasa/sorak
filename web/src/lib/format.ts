@@ -33,8 +33,20 @@ export function phaseLabel(phase: SalePhase): string {
   return "On sale";
 }
 
+export function toLocalInput(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function fromLocalInput(value: string): string {
-  return new Date(value).toISOString();
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6] ?? 0))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error("The date is not valid.");
+  return date.toISOString();
 }
 
 const SLICE_MS = 30_000;

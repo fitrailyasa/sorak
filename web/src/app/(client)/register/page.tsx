@@ -83,32 +83,39 @@ export default function RegisterPage() {
           <a href={`/api/auth/google?role=${role}`}>Continue with Google</a>
         </p>
       ) : null}
+      <form
+        className="card"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!emailSent) void sendEmail();
+        }}
+      >
       <label>
         Name
-        <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={80} />
+        <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={80} disabled={emailSent} />
       </label>
       <label>
         Email
-        <input value={email} onChange={(event) => setEmail(event.target.value)} inputMode="email" autoComplete="email" maxLength={120} />
+        <input value={email} onChange={(event) => setEmail(event.target.value)} inputMode="email" autoComplete="email" maxLength={120} disabled={emailSent} />
       </label>
       <label>
         Phone number
-        <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" autoComplete="tel" maxLength={15} />
+        <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" autoComplete="tel" maxLength={15} disabled={emailSent} />
       </label>
       <label>
         Password
-        <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="new-password" maxLength={80} />
+        <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="new-password" maxLength={80} disabled={emailSent} />
       </label>
       <label>
         Role
-        <select value={role} onChange={(event) => setRole(event.target.value === "organizer" ? "organizer" : "buyer")}>
+        <select value={role} onChange={(event) => setRole(event.target.value === "organizer" ? "organizer" : "buyer")} disabled={emailSent}>
           <option value="buyer">Buyer</option>
           <option value="organizer">Organizer</option>
         </select>
       </label>
       <p>{role === "organizer" ? "An organizer creates events." : "A buyer purchases tickets."}</p>
       {emailSent ? null : (
-        <button type="button" onClick={() => void sendEmail()} disabled={busy || !ready}>
+        <button type="submit" disabled={busy || !ready}>
           {otp ? "Send email code" : "Register"}
         </button>
       )}
@@ -137,6 +144,7 @@ export default function RegisterPage() {
         </>
       ) : null}
       {error ? <p className="banner">{error}</p> : null}
+      </form>
       <p>
         Already have an account? <Link href="/login">Login</Link>
       </p>

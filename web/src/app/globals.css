@@ -26,10 +26,12 @@ header.site .bar .row { margin-left: auto; }
 .card:hover { border-color: #d0d0d4; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08); }
 .site label { display: grid; gap: 0.35rem; font-weight: 700; }
 .site input, .site select, .site textarea, .site button { font: inherit; color: #161616; background: #fff; border: 1px solid #d8d8dc; border-radius: 12px; padding: 0.6rem 0.75rem; }
+.site input[type="checkbox"] { width: 1.15rem; height: 1.15rem; padding: 0; margin: 0; accent-color: #161616; border-radius: 4px; }
 .site textarea { min-height: 6rem; }
 .site button { cursor: pointer; background: #161616; color: #fff; border-color: #161616; font-weight: 700; }
 .site button:hover { background: #2a2a2a; }
 .site button:disabled { background: #d9d9dd; color: #6d6d72; border-color: #d9d9dd; cursor: default; }
+.site input:disabled, .site select:disabled, .site textarea:disabled { background: #f4f4f5; color: #6d6d72; }
 header.site button { background: #fff; color: #161616; border-color: #d8d8dc; font-weight: 600; }
 header.site button:hover { background: #f4f4f5; }
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }

@@ -263,7 +263,20 @@ export default function CategoriesPage() {
                 <Switch checked={form.resaleAllowed} disabled={issued && !form.resaleAllowed} onCheckedChange={(checked) => setForm({ ...form, resaleAllowed: checked })} />
               </Label>
               {form.resaleAllowed ? (
-                <Label className="grid gap-1.5">Cap percent<Input type="number" value={form.capPercent} onChange={(event) => setForm({ ...form, capPercent: Number(event.target.value) })} /></Label>
+                <Label className="grid gap-1.5">
+                  Cap percent
+                  <Input
+                    type="number"
+                    min={100}
+                    max={editing !== "new" && editing.issuedCount > 0 && editing.capPercent ? editing.capPercent : 1000}
+                    value={form.capPercent}
+                    onChange={(event) => {
+                      const typed = Number(event.target.value);
+                      const cap = editing !== "new" && editing.issuedCount > 0 && editing.capPercent ? editing.capPercent : 1000;
+                      setForm({ ...form, capPercent: Number.isFinite(typed) ? Math.min(typed, cap) : 100 });
+                    }}
+                  />
+                </Label>
               ) : null}
             </div>
           )}

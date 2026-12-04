@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -48,7 +49,10 @@ export default function EditEventPage() {
   return (
     <div className="stack">
       <h1>{event.status === "published" ? "Edit event" : "Edit draft"}</h1>
-      {event.status === "published" ? <p>Quantity, face price, and a cap that is already loose cannot be changed.</p> : null}
+      <p>
+        <Link href={event.status === "published" ? `/organizer/events/${event.id}` : "/organizer"}>Back</Link>
+      </p>
+      {event.status === "published" ? <p>Name, schedule, quantity, and face price stay fixed. Description, artwork, turning resale off, and a lower cap can still change.</p> : <p>A draft can still change its categories. At least one category stays.</p>}
       <EventForm initial={formValuesFromEvent(event)} published={event.status === "published"} onSubmit={onSubmit} />
     </div>
   );

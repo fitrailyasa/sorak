@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, PencilIcon, XIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api-client";
 import { textLen } from "@/lib/checks";
+import { fromLocalInput, toLocalInput } from "@/lib/format";
 
 type AdminEvent = {
   id: string;
@@ -77,7 +79,14 @@ export default function EventsPage() {
   }, [ready, search, status, page, pageSize, reload]);
 
   function openEdit(row: AdminEvent) {
-    setForm({ ...row });
+    setForm({
+      ...row,
+      start: toLocalInput(row.start),
+      end: toLocalInput(row.end),
+      doorTime: toLocalInput(row.doorTime),
+      saleOpen: toLocalInput(row.saleOpen),
+      saleClose: toLocalInput(row.saleClose),
+    });
     setEditing(row);
     setError("");
   }
@@ -94,11 +103,11 @@ export default function EventsPage() {
           description: form.description,
           venue: form.venue,
           artwork: form.artwork,
-          start: form.start,
-          end: form.end,
-          doorTime: form.doorTime,
-          saleOpen: form.saleOpen,
-          saleClose: form.saleClose,
+          start: fromLocalInput(form.start),
+          end: fromLocalInput(form.end),
+          doorTime: fromLocalInput(form.doorTime),
+          saleOpen: fromLocalInput(form.saleOpen),
+          saleClose: fromLocalInput(form.saleClose),
         }),
       });
       setEditing(null);
@@ -116,7 +125,7 @@ export default function EventsPage() {
     setError("");
     try {
       const body = await api<{ doorTime: string }>(`/api/door/events/${form.id}/open`, { method: "POST" });
-      setForm({ ...form, doorTime: body.doorTime });
+      setForm({ ...form, doorTime: toLocalInput(body.doorTime) });
       setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -204,15 +213,15 @@ export default function EventsPage() {
               {(["start", "end", "doorTime", "saleOpen", "saleClose"] as const).map((field) => (
                 <Label key={field} className="grid gap-1.5">
                   {field === "doorTime" ? "Door" : field === "saleOpen" ? "Sale open" : field === "saleClose" ? "Sale close" : field === "start" ? "Start" : "End"}
-                  <Input value={form[field]} disabled={!draftEvent} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
+                  <Input type="datetime-local" value={form[field]} disabled={!draftEvent} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
                 </Label>
               ))}
             </div>
           ) : null}
           {form && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
-            <button type="button" disabled={busy} onClick={() => void openDoors()}>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void openDoors()}>
               Open doors now
-            </button>
+            </Button>
           ) : null}
           {error && editing ? <Notice>{error}</Notice> : null}
           <DialogFooter>
