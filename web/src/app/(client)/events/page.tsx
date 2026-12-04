@@ -25,16 +25,20 @@ export default function EventsPage() {
       {error ? <p className="banner">{error}</p> : null}
       {events === null ? <p>Loading…</p> : null}
       {events?.length === 0 ? <p>No events yet.</p> : null}
-      {events?.map((event) => (
-        <Link key={event.id} href={`/events/${event.id}`} className="card">
-          <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage))} alt="" />
-          <h2>{event.name}</h2>
-          <p>{when(event.start)}</p>
-          <p>{event.venue}</p>
-          <p>From {idr(event.lowestFacePrice)}</p>
-          <p>{event.phase === "closed" ? "Sale closed" : event.soldOut ? "Sold out" : phaseLabel(event.phase)}</p>
-        </Link>
-      ))}
+      {events && events.length > 0 ? (
+        <div className="catalog">
+          {events.map((event) => (
+            <Link key={event.id} href={`/events/${event.id}`} className="card">
+              <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage))} alt="" />
+              <h2>{event.name}</h2>
+              <p>{when(event.start)}</p>
+              <p>{event.venue}</p>
+              <p>From {idr(event.lowestFacePrice)}</p>
+              <p>{event.phase === "closed" ? "Sale closed" : event.soldOut ? "Sold out" : phaseLabel(event.phase)}</p>
+            </Link>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
