@@ -1394,9 +1394,19 @@ impl Store {
         self.with(|conn| {
             require_door(conn, session)?;
             let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' AND enabled = 1 ORDER BY door_time")?;
-            let cards: Vec<_> = events.into_iter().map(|event| json!({
-                "id": event.id, "name": event.name, "venue": event.venue, "doorTime": event.door_time, "end": event.end
-            })).collect();
+            let mut cards = Vec::new();
+            for event in events {
+                let classes = enabled_classes(conn, &event.id)?;
+                let remaining: i64 = classes.iter().map(|item| count_state(conn, &item.id, "issued").unwrap_or(0)).sum();
+                let phase = phase(now_ms(), &event, remaining);
+                cards.push(json!({
+                    "id": event.id, "name": event.name, "venue": event.venue,
+                    "start": event.start, "end": event.end, "doorTime": event.door_time,
+                    "soldOut": remaining == 0,
+                    "hasImage": is_event_image(&event.artwork),
+                    "phase": if remaining == 0 && phase == "open" { "soldout" } else { phase }
+                }));
+            }
             Ok(json!({ "events": cards }))
         })
     }

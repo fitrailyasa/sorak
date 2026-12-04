@@ -1,19 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { EventCatalog, type CatalogEvent } from "@/components/event-catalog";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { when } from "@/lib/format";
 
-type Row = { id: string; name: string; venue: string; doorTime: string; end: string };
+type DoorEvent = CatalogEvent & { doorTime: string };
 
 export default function DoorHomePage() {
-  const [events, setEvents] = useState<Row[] | null>(null);
+  const [events, setEvents] = useState<DoorEvent[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api<{ events: Row[] }>("/api/door/events")
+    api<{ events: DoorEvent[] }>("/api/door/events")
       .then((body) => setEvents(body.events))
       .catch((caught) => {
         if (recoverAuth(caught, "/door") || denyRole(caught)) return;
@@ -28,13 +28,14 @@ export default function DoorHomePage() {
       <p>Pick one event. The scanner reads the ticket QR.</p>
       {error ? <p className="banner">{error}</p> : null}
       {events === null ? <p>Loading…</p> : null}
-      {events?.map((event) => (
-        <Link key={event.id} href={`/door/${event.id}`} className="card">
-          <h2>{event.name}</h2>
-          <p>{event.venue}</p>
-          <p>Doors {when(event.doorTime)}</p>
-        </Link>
-      ))}
+      {events?.length === 0 && !error ? <p>No events yet.</p> : null}
+      {events && events.length > 0 ? (
+        <EventCatalog
+          events={events}
+          hrefFor={(event) => `/door/${event.id}`}
+          foot={(event) => ({ label: "Doors", value: when(event.doorTime) })}
+        />
+      ) : null}
     </div>
   );
 }

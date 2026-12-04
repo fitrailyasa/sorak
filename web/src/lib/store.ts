@@ -1087,7 +1087,22 @@ export function doorEvents(personId: string) {
     return {
       events: db.events
         .filter((event) => event.status === "published")
-        .map((event) => ({ id: event.id, name: event.name, venue: event.venue, doorTime: event.doorTime, end: event.end })),
+        .map((event) => {
+          const classes = db.classes.filter((item) => item.eventId === event.id);
+          const remaining = classes.reduce((sum, item) => sum + classCounts(db, item).remaining, 0);
+          const phase = salePhase(Date.now(), event.saleOpen, event.saleClose, remaining);
+          return {
+            id: event.id,
+            name: event.name,
+            venue: event.venue,
+            start: event.start,
+            end: event.end,
+            doorTime: event.doorTime,
+            soldOut: remaining === 0,
+            hasImage: event.artwork.startsWith("image/"),
+            phase: remaining === 0 && phase === "open" ? "soldout" : phase,
+          };
+        }),
     };
   });
 }

@@ -316,7 +316,7 @@ Publish is refused when quantity is below 1, price is below 1, the resale cap is
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| GET | `/api/door/events` | - | Published events |
+| GET | `/api/door/events` | - | Published events, ordered by door time. Each card has `id`, `name`, `venue`, `start`, `end`, `doorTime`, `hasImage`, `soldOut`, and `phase`. No price |
 | POST | `/api/door/events/[eventId]/open` | - | Sets the door time to now when the event has not ended. Door staff or an admin with the catalog may call it |
 | POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, `wrong_event`, or `not_valid`. The code is the current QR payload. A bare number is not valid |
 
