@@ -87,8 +87,13 @@ export default function EventDetailPage() {
           <EventPoster src={eventImageSrc(event.id, event.artwork.startsWith("image/"))} alt="" />
           <SaleBadge phase={phase} />
         </span>
-        {event.description ? <p className="blurb">{event.description}</p> : null}
         <dl>
+          {event.description ? (
+            <div>
+              <dt>About</dt>
+              <dd>{event.description}</dd>
+            </div>
+          ) : null}
           <div>
             <dt><MapPinIcon aria-hidden="true" />Venue</dt>
             <dd>{event.venue}</dd>
