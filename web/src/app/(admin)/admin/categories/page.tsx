@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
+import { useGrants } from "@/lib/grants";
 import { inRange, textLen } from "@/lib/checks";
 
 type Category = {
@@ -55,6 +56,7 @@ export default function CategoriesPage() {
   const [form, setForm] = useState(blank);
   const [deleting, setDeleting] = useState<Category | null>(null);
   const [busy, setBusy] = useState(false);
+  const grants = useGrants();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -168,7 +170,7 @@ export default function CategoriesPage() {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Categories</h1>
-        <IconButton label="Create category" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
+        {grants.can("create-category") ? <IconButton label="Create category" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
@@ -226,8 +228,8 @@ export default function CategoriesPage() {
                 <TableCell>{row.issuedCount}</TableCell>
                 <TableCell>
                   <span className="flex justify-end gap-1">
-                    <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
-                    <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
+                    {grants.can("edit-category") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
+                    {grants.can("delete-category") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
                   </span>
                 </TableCell>
               </TableRow>

@@ -52,7 +52,7 @@ The browser calls the API with `credentials: "include"` and `cache: "no-store"`.
 | `require_permission(..., "tickets.buy")` | Buyer routes: identity, step-up, checkout, wallet, listing | 401 `Sign in first.` or 403 `You do not have permission.` |
 | `require_permission(..., "events.manage")` | Organizer routes | The same pair |
 | `require_permission(..., "door.scan")` | Door routes | The same pair |
-| `require_admin(..., permission)` | Admin routes. The permission is `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog` | 401 `Sign in first.` or 403 `You do not have permission.` |
+| `require_any(..., permissions)` | Admin routes. A list allows any action for that record. A write requires the matching action, such as `create-event` or `edit-ticket` | 401 `Sign in first.` or 403 `You do not have permission.` |
 
 A role key is not the check. `allows` looks up `(role_name, permission)` for each role on the account. The client header shows a link only for a permission whose `surface` is `client`. The admin shell opens only when some permission has `surface` `admin`. Opening the other shell redirects home or to login. The layout folders stay `(client)` and `(admin)`.
 

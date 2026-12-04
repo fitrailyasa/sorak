@@ -420,7 +420,7 @@ impl Store {
 
     pub fn admin_settings(&self, session: &str) -> ApiResult<Value> {
         self.with(|conn| {
-            require_permission(conn, session, "admin.settings")?;
+            require_any(conn, session, SETTINGS_ACTIONS)?;
             let site = ensure_site(conn)?;
             Ok(settings_view(&site))
         })
@@ -438,7 +438,7 @@ impl Store {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "Redirect URL is not valid."));
         }
         self.with(|conn| {
-            require_permission(conn, session, "admin.settings")?;
+            require_any(conn, session, &["edit-settings"])?;
             ensure_site(conn)?;
             conn.execute(
                 "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, updated_at = ?7 WHERE id = 'site'",
@@ -452,7 +452,7 @@ impl Store {
     pub fn admin_users(&self, session: &str, q: &str, role: &str, page: &str, page_size: &str) -> ApiResult<Value> {
         let (q, page, page_size) = list_page(q, page, page_size)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.users")?;
+            require_any(conn, session, USER_ACTIONS)?;
             let roles = selected_roles(conn, role)?;
             let (limit, offset) = page_window(page, page_size)?;
             let pattern = like_contains(&q);
@@ -474,7 +474,7 @@ impl Store {
     pub fn impersonate(&self, actor: &str, person_id: &str) -> ApiResult<Value> {
         admin_id(person_id)?;
         self.with(|conn| {
-            require_admin(conn, actor, "admin.users")?;
+            require_any(conn, actor, &["impersonate-user"])?;
             let person = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
             let token = issue_session(conn, &person.id)?;
             Ok(json!({ "person": person_view(&person), "impersonating": true, "token": token }))
@@ -483,7 +483,7 @@ impl Store {
 
     pub fn stop_impersonation(&self, actor: &str, current: &str) -> ApiResult<Value> {
         self.with(|conn| {
-            let admin = require_admin(conn, actor, "admin.users")?;
+            let admin = require_any(conn, actor, &["impersonate-user", "admin.users"])?;
             if !current.is_empty() && current != actor {
                 conn.execute("DELETE FROM sessions WHERE id = ?1", params![current]).map_err(db_err)?;
             }
@@ -497,7 +497,7 @@ impl Store {
         let phone = admin_phone(body.get("phone").and_then(Value::as_str).unwrap_or(""))?;
         let password = admin_password(body.get("password").and_then(Value::as_str).unwrap_or(""))?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.users")?;
+            require_any(conn, session, &["create-user"])?;
             let roles = user_roles(conn, body.get("roles"))?;
             if load_person_email(conn, &email)?.is_some() {
                 return Err(ApiError::new(StatusCode::CONFLICT, "Email is already in use."));
@@ -526,7 +526,7 @@ impl Store {
             admin_password(&password)?;
         }
         self.with(|conn| {
-            require_admin(conn, session, "admin.users")?;
+            require_any(conn, session, &["edit-user"])?;
             let current = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
             let roles = user_roles(conn, body.get("roles"))?;
             if current.roles.iter().any(|role| role == "admin") && !roles.iter().any(|role| role == "admin") && admin_count(conn)? <= 1 {
@@ -580,7 +580,7 @@ impl Store {
     pub fn delete_user(&self, session: &str, person_id: &str) -> ApiResult<Value> {
         admin_id(person_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.users")?;
+            require_any(conn, session, &["delete-user"])?;
             let current = load_person(conn, person_id)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "User not found."))?;
             if current.roles.iter().any(|role| role == "admin") && admin_count(conn)? <= 1 {
                 return Err(ApiError::new(StatusCode::CONFLICT, "Keep at least one admin."));
@@ -603,7 +603,7 @@ impl Store {
             known_permission(&permission)?;
         }
         self.with(|conn| {
-            require_admin(conn, session, "admin.roles")?;
+            require_any(conn, session, &["view-role", "create-role", "edit-role", "delete-role", "create-user", "edit-user"])?;
             let (limit, offset) = page_window(page, page_size)?;
             let pattern = like_contains(&q);
             let total: i64 = conn.query_row(
@@ -628,7 +628,7 @@ impl Store {
         let permissions = permission_set(body.get("permissions"))?;
         guard_admin_permissions(&role, &permissions)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.roles")?;
+            require_any(conn, session, &["create-role"])?;
             if role_exists(conn, &role)? {
                 return Err(ApiError::new(StatusCode::CONFLICT, "Role already exists."));
             }
@@ -636,6 +636,7 @@ impl Store {
             for permission in &permissions {
                 tx.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, ?2, ?3)", params![role, permission, permission_surface(permission)]).map_err(db_err)?;
             }
+            tx.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, 'seeded-actions', 'admin')", params![role]).map_err(db_err)?;
             tx.commit().map_err(db_err)?;
             Ok(json!({ "role": role_view(conn, &role)? }))
         })
@@ -646,7 +647,7 @@ impl Store {
         let permissions = permission_set(body.get("permissions"))?;
         guard_admin_permissions(&role, &permissions)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.roles")?;
+            require_any(conn, session, &["edit-role"])?;
             if !role_exists(conn, &role)? {
                 return Err(ApiError::new(StatusCode::NOT_FOUND, "Role not found."));
             }
@@ -655,6 +656,7 @@ impl Store {
             for permission in &permissions {
                 tx.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, ?2, ?3)", params![role, permission, permission_surface(permission)]).map_err(db_err)?;
             }
+            tx.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, 'seeded-actions', 'admin')", params![role]).map_err(db_err)?;
             tx.commit().map_err(db_err)?;
             Ok(json!({ "role": role_view(conn, &role)? }))
         })
@@ -663,7 +665,7 @@ impl Store {
     pub fn delete_role(&self, session: &str, role: &str) -> ApiResult<Value> {
         let role = role_key(role)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.roles")?;
+            require_any(conn, session, &["delete-role"])?;
             if !role_exists(conn, &role)? {
                 return Err(ApiError::new(StatusCode::NOT_FOUND, "Role not found."));
             }
@@ -700,9 +702,13 @@ impl Store {
 
     pub fn me(&self, session: Option<&str>, actor: Option<&str>) -> ApiResult<Value> {
         self.with(|conn| {
+            seed_permissions(conn)?;
             let person = session.and_then(|token| person_by_session(conn, token).ok()).flatten();
             let impersonating = match actor {
-                Some(token) => person_by_session(conn, token)?.map(|admin| allows(conn, &admin.roles, "admin.users")).transpose()?.unwrap_or(false),
+                Some(token) => match person_by_session(conn, token)? {
+                    Some(admin) => allows(conn, &admin.roles, "impersonate-user")? || allows(conn, &admin.roles, "admin.users")?,
+                    None => false,
+                },
                 None => false,
             };
             let permissions = match &person {
@@ -1399,7 +1405,7 @@ impl Store {
         let (q, page, page_size) = list_page(q, page, page_size)?;
         let status = catalog_status(status)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, CATALOG_ACTIONS)?;
             let (limit, offset) = page_window(page, page_size)?;
             let pattern = like_contains(&q);
             let total: i64 = conn.query_row(
@@ -1422,7 +1428,7 @@ impl Store {
         let venue = admin_text(body.get("venue"), "Venue is required.", 160)?;
         let artwork = admin_optional(body.get("artwork"), 200)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["edit-event"])?;
             admin_event(conn, event_id)?;
             let start = require_date(body.get("start"), "Start time is not valid.")?;
             let end = require_date(body.get("end"), "End time is not valid.")?;
@@ -1456,7 +1462,7 @@ impl Store {
         }
         admin_id(&organizer_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["create-event"])?;
             let organizer = load_person(conn, &organizer_id)?.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Choose an organizer."))?;
             if !organizer.roles.iter().any(|role| role == "organizer") {
                 return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose an organizer."));
@@ -1474,7 +1480,7 @@ impl Store {
     pub fn admin_delete_event(&self, session: &str, event_id: &str) -> ApiResult<Value> {
         admin_id(event_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["delete-event"])?;
             let event = admin_event(conn, event_id)?;
             let busy: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM tickets WHERE event_id = ?1 AND state <> 'issued'",
@@ -1506,7 +1512,7 @@ impl Store {
         let (q, page, page_size) = list_page(q, page, page_size)?;
         let event_id = filter_id(event_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, CATALOG_ACTIONS)?;
             if !event_id.is_empty() {
                 admin_event(conn, &event_id)?;
             }
@@ -1532,7 +1538,7 @@ impl Store {
         }
         let input = admin_class_input(body)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["create-category"])?;
             let event = admin_event(conn, &event_id)?;
             if event.status != "draft" {
                 return Err(ApiError::new(StatusCode::CONFLICT, "Add a category only while the event is a draft."));
@@ -1553,7 +1559,7 @@ impl Store {
     pub fn admin_save_category(&self, session: &str, category_id: &str, body: &Value) -> ApiResult<Value> {
         admin_id(category_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["edit-category"])?;
             let class = admin_class(conn, category_id)?;
             if class.issued_count == 0 {
                 let input = admin_class_input(body)?;
@@ -1604,7 +1610,7 @@ impl Store {
     pub fn admin_delete_category(&self, session: &str, category_id: &str) -> ApiResult<Value> {
         admin_id(category_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["delete-category"])?;
             let class = admin_class(conn, category_id)?;
             let event = admin_event(conn, &class.event_id)?;
             if event.status != "draft" || class.issued_count > 0 {
@@ -1626,7 +1632,7 @@ impl Store {
         let category_id = filter_id(category_id)?;
         let state = ticket_state_filter(state)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, CATALOG_ACTIONS)?;
             if !event_id.is_empty() {
                 admin_event(conn, &event_id)?;
             }
@@ -1657,7 +1663,7 @@ impl Store {
         }
         admin_id(&category_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["create-ticket"])?;
             let class = admin_class(conn, &category_id)?;
             let event = admin_event(conn, &class.event_id)?;
             if event.status != "published" {
@@ -1690,7 +1696,7 @@ impl Store {
     pub fn admin_save_ticket(&self, session: &str, ticket_id: &str, body: &Value) -> ApiResult<Value> {
         admin_id(ticket_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["edit-ticket"])?;
             let ticket = load_ticket(conn, ticket_id)?;
             ticket_in_checkout(conn, &ticket)?;
             let class = admin_class(conn, &ticket.class_id)?;
@@ -1707,7 +1713,7 @@ impl Store {
     pub fn admin_delete_ticket(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
         admin_id(ticket_id)?;
         self.with(|conn| {
-            require_admin(conn, session, "admin.catalog")?;
+            require_any(conn, session, &["delete-ticket"])?;
             let ticket = load_ticket(conn, ticket_id)?;
             ticket_in_checkout(conn, &ticket)?;
             let class = admin_class(conn, &ticket.class_id)?;
@@ -2481,7 +2487,7 @@ fn require_door(conn: &Connection, session: &str) -> ApiResult<Person> {
 fn require_door_staff(conn: &Connection, session: &str) -> ApiResult<Person> {
     let person = person_by_session(conn, session)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
     ensure_site(conn)?;
-    if allows(conn, &person.roles, "door.scan")? || allows(conn, &person.roles, "admin.catalog")? {
+    if allows(conn, &person.roles, "door.scan")? || allows(conn, &person.roles, "open-event")? || allows(conn, &person.roles, "admin.catalog")? {
         return Ok(person);
     }
     Err(ApiError::new(StatusCode::FORBIDDEN, "You do not have permission."))
@@ -2497,12 +2503,18 @@ fn require_permission(conn: &Connection, session: &str, permission: &str) -> Api
 }
 
 fn require_admin(conn: &Connection, session: &str, permission: &str) -> ApiResult<Person> {
+    require_any(conn, session, &[permission])
+}
+
+fn require_any(conn: &Connection, session: &str, permissions: &[&str]) -> ApiResult<Person> {
     let person = person_by_session(conn, session)?.ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Sign in first."))?;
     ensure_site(conn)?;
-    if !allows(conn, &person.roles, permission)? {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "You do not have permission."));
+    for permission in permissions {
+        if allows(conn, &person.roles, permission)? {
+            return Ok(person);
+        }
     }
-    Ok(person)
+    Err(ApiError::new(StatusCode::FORBIDDEN, "You do not have permission."))
 }
 
 const PERSON_COLUMNS: &str = "id, phone, display_name, identity_verified, step_up, roles, email, email_verified, phone_verified, google_sub";
@@ -2616,7 +2628,58 @@ fn seed_permissions(conn: &Connection) -> ApiResult<()> {
             conn.execute("INSERT INTO permissions (role_name, permission, surface) VALUES (?1, ?2, ?3)", params![role, permission, permission_surface(permission)]).map_err(db_err)?;
         }
     }
-    grant_permission(conn, "admin", "admin.catalog")
+    grant_permission(conn, "admin", "admin.catalog")?;
+    backfill_actions(conn)
+}
+
+const CATALOG_ACTIONS: &[&str] = &[
+    "view-event", "create-event", "edit-event", "delete-event", "open-event",
+    "view-category", "create-category", "edit-category", "delete-category",
+    "view-ticket", "create-ticket", "edit-ticket", "delete-ticket",
+];
+const USER_ACTIONS: &[&str] = &["view-user", "create-user", "edit-user", "delete-user", "impersonate-user"];
+const ROLE_ACTIONS: &[&str] = &["view-role", "create-role", "edit-role", "delete-role"];
+const SETTINGS_ACTIONS: &[&str] = &["view-settings", "edit-settings"];
+
+fn backfill_actions(conn: &Connection) -> ApiResult<()> {
+    let roles = role_keys(conn)?;
+    for role in roles {
+        let have = permission_keys(conn, &role)?;
+        if have.iter().any(|item| item == "seeded-actions") {
+            continue;
+        }
+        let has = |key: &str| have.iter().any(|item| item == key);
+        if has("admin.catalog") {
+            for key in CATALOG_ACTIONS {
+                grant_permission(conn, &role, key)?;
+            }
+        }
+        if has("admin.users") {
+            for key in USER_ACTIONS {
+                grant_permission(conn, &role, key)?;
+            }
+        }
+        if has("admin.roles") {
+            for key in ROLE_ACTIONS {
+                grant_permission(conn, &role, key)?;
+            }
+        }
+        if has("admin.settings") {
+            for key in SETTINGS_ACTIONS {
+                grant_permission(conn, &role, key)?;
+            }
+        }
+        if has("admin.users") || has("admin.settings") || has("admin.roles") || has("admin.catalog") {
+            grant_permission(conn, &role, "view-dashboard")?;
+        }
+        grant_permission(conn, &role, "seeded-actions")?;
+    }
+    Ok(())
+}
+
+fn permission_keys(conn: &Connection, role: &str) -> ApiResult<Vec<String>> {
+    let stmt = conn.prepare("SELECT permission FROM permissions WHERE role_name = ?1").map_err(db_err)?;
+    stmt.query_map(params![role], |row| row.get(0)).map_err(db_err)?.collect::<Result<Vec<String>, _>>().map_err(db_err)
 }
 
 fn grant_permission(conn: &Connection, role: &str, permission: &str) -> ApiResult<()> {
@@ -3062,11 +3125,14 @@ fn user_count(conn: &Connection, role: &str) -> ApiResult<i64> {
 }
 
 fn permission_surface(permission: &str) -> &'static str {
-    if permission.starts_with("admin.") { "admin" } else { "client" }
+    match permission {
+        "events.manage" | "door.scan" | "tickets.buy" => "client",
+        _ => "admin",
+    }
 }
 
 fn role_permissions(conn: &Connection, role: &str) -> ApiResult<Vec<Value>> {
-    let stmt = conn.prepare("SELECT permission, surface FROM permissions WHERE role_name = ?1 ORDER BY permission").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT permission, surface FROM permissions WHERE role_name = ?1 AND permission <> 'seeded-actions' ORDER BY permission").map_err(db_err)?;
     stmt.query_map(params![role], |row| Ok(json!({ "key": row.get::<String>(0)?, "surface": row.get::<String>(1)? }))).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
@@ -3190,10 +3256,18 @@ fn object_text(value: Option<&Value>, keys: &[&str]) -> ApiResult<Value> {
 }
 
 fn known_permission(value: &str) -> ApiResult<&str> {
-    match value {
-        "admin.users" | "admin.settings" | "admin.roles" | "admin.catalog" | "events.manage" | "door.scan" | "tickets.buy" => Ok(value),
-        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown permission.")),
-    }
+    const KNOWN: &[&str] = &[
+        "admin.users", "admin.settings", "admin.roles", "admin.catalog",
+        "events.manage", "door.scan", "tickets.buy",
+        "view-dashboard",
+        "view-event", "create-event", "edit-event", "delete-event", "open-event",
+        "view-category", "create-category", "edit-category", "delete-category",
+        "view-ticket", "create-ticket", "edit-ticket", "delete-ticket",
+        "view-user", "create-user", "edit-user", "delete-user", "impersonate-user",
+        "view-role", "create-role", "edit-role", "delete-role",
+        "view-settings", "edit-settings",
+    ];
+    KNOWN.iter().copied().find(|item| *item == value).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Unknown permission."))
 }
 
 fn deliver(sender: &dyn OtpSender, channel: &str, target: &str, code: &str) -> std::result::Result<(), String> {
@@ -4297,5 +4371,67 @@ mod tests {
         assert!(store.admin_save_ticket(&admin, id, &json!({ "state": "issued" })).is_err());
         assert!(store.admin_delete_ticket(&admin, id).unwrap()["deleted"].as_bool().unwrap());
         assert!(store.admin_tickets(&admin, created["ticketNumber"].as_str().unwrap(), "", "", "", "1", "10").unwrap()["tickets"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn action_permissions_gate_each_write() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        let me = store.me(Some(&admin), None).unwrap();
+        let keys: Vec<&str> = me["permissions"].as_array().unwrap().iter().filter_map(|item| item["key"].as_str()).collect();
+        for key in ["create-event", "edit-event", "delete-event", "create-ticket", "edit-ticket", "delete-ticket", "create-user", "impersonate-user", "edit-settings"] {
+            assert!(keys.contains(&key), "{key}");
+        }
+        store.create_role(&admin, &json!({ "role": "clerk", "permissions": ["view-event", "create-event"] })).unwrap();
+        store.create_user(&admin, &json!({
+            "displayName": "Clerk", "email": "clerk@example.com", "phone": "081200000088", "password": "password", "roles": ["clerk"]
+        })).unwrap();
+        let clerk = session_of(store.login("clerk@example.com", "password").unwrap());
+        assert!(store.admin_events(&clerk, "", "", "1", "10").is_ok());
+        assert_eq!(store.admin_delete_event(&clerk, "konser-utara").unwrap_err().status, StatusCode::FORBIDDEN);
+        assert_eq!(store.admin_create_ticket(&clerk, &json!({ "categoryId": "cls-konser-reguler", "state": "owned", "holderId": "p-login-user" })).unwrap_err().status, StatusCode::FORBIDDEN);
+        let created = store.admin_create_event(&clerk, &json!({
+            "name": "Clerk Night",
+            "description": "A draft.",
+            "venue": "Hall",
+            "artwork": "",
+            "organizerId": "p-studio",
+            "start": "2026-12-20T10:00:00.000Z",
+            "end": "2026-12-20T13:00:00.000Z",
+            "doorTime": "2026-12-20T09:00:00.000Z",
+            "saleOpen": "2026-12-01T00:00:00.000Z",
+            "saleClose": "2026-12-19T00:00:00.000Z"
+        })).unwrap();
+        assert_eq!(created["status"], "draft");
+        assert_eq!(store.admin_save_event(&clerk, created["id"].as_str().unwrap(), &json!({
+            "name": "Clerk Night",
+            "description": "A draft.",
+            "venue": "Hall",
+            "artwork": "",
+            "start": "2026-12-20T11:00:00.000Z",
+            "end": "2026-12-20T13:00:00.000Z",
+            "doorTime": "2026-12-20T09:00:00.000Z",
+            "saleOpen": "2026-12-01T00:00:00.000Z",
+            "saleClose": "2026-12-19T00:00:00.000Z"
+        })).unwrap_err().status, StatusCode::FORBIDDEN);
+        let trimmed = store.save_role(&admin, "admin", &json!({
+            "permissions": ["admin.users", "admin.settings", "admin.roles", "admin.catalog", "view-dashboard", "view-event"]
+        })).unwrap();
+        let left: Vec<&str> = trimmed["role"]["permissions"].as_array().unwrap().iter().filter_map(|item| item["key"].as_str()).collect();
+        assert!(!left.contains(&"create-event"));
+        assert!(left.contains(&"view-event"));
+        assert_eq!(store.admin_create_event(&admin, &json!({
+            "name": "No Create",
+            "description": "",
+            "venue": "Hall",
+            "artwork": "",
+            "organizerId": "p-studio",
+            "start": "2026-12-20T10:00:00.000Z",
+            "end": "2026-12-20T13:00:00.000Z",
+            "doorTime": "2026-12-20T09:00:00.000Z",
+            "saleOpen": "2026-12-01T00:00:00.000Z",
+            "saleClose": "2026-12-19T00:00:00.000Z"
+        })).unwrap_err().status, StatusCode::FORBIDDEN);
     }
 }

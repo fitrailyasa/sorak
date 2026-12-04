@@ -123,7 +123,7 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 Columns are role, permissions, users, and the edit and delete actions. Each permission shows its key and its surface, Client or Admin. That surface is the `surface` column (`client` or `admin`). It is a property of the permission, not of the role, so the same key always has the same surface.
 
-Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. The key is entered only on create. Permissions are checkboxes. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. A role that is still assigned cannot be deleted. A role must keep at least one permission.
+Create and edit open a modal. Delete sits beside edit and confirms in its own dialog. The key is entered only on create. Permissions are checkboxes, grouped by dashboard, events, categories, tickets, users, roles, settings, and the older area keys. Each action is its own key, such as `create-event`, `edit-event`, `delete-event`, `create-ticket`, and `impersonate-user`. The page shows a button only when that action is checked. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. Those four stay locked. The action checkboxes can be cleared. A role that is still assigned cannot be deleted. A role must keep at least one permission.
 
 Seeded surfaces:
 

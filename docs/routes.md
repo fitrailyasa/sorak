@@ -224,8 +224,15 @@ Known permissions, and the `surface` stored on every row of that key:
 | `events.manage` | `client` |
 | `door.scan` | `client` |
 | `tickets.buy` | `client` |
+| `view-dashboard` | `admin` |
+| `view-event`, `create-event`, `edit-event`, `delete-event`, `open-event` | `admin` |
+| `view-category`, `create-category`, `edit-category`, `delete-category` | `admin` |
+| `view-ticket`, `create-ticket`, `edit-ticket`, `delete-ticket` | `admin` |
+| `view-user`, `create-user`, `edit-user`, `delete-user`, `impersonate-user` | `admin` |
+| `view-role`, `create-role`, `edit-role`, `delete-role` | `admin` |
+| `view-settings`, `edit-settings` | `admin` |
 
-A permission outside that set is 400. The same key always has the same surface. Seeded roles: `admin`, `organizer`, `door`, `buyer`. Defaults: admin holds the three admin permissions, organizer holds `events.manage`, door holds `door.scan`, buyer holds `tickets.buy`. The `admin` role cannot lose those three permissions. A new role may be granted any known permission, and the user modal lists every role that exists, not only the seeded four. The `permissions` table columns are `role_name`, `permission`, and `surface`.
+A permission outside that set is 400. The same key always has the same surface. Seeded roles: `admin`, `organizer`, `door`, `buyer`. Defaults: admin holds the four area permissions and, on the next request, every action permission above. Organizer holds `events.manage`, door holds `door.scan`, buyer holds `tickets.buy`. The `admin` role cannot lose `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`. The action checkboxes can be cleared. A list is allowed when the account has any action for that record, and a write requires the matching action (`create-event` for a new event, `edit-ticket` for a ticket change, and the same pattern for the rest). `open-event` opens the doors. A new role may be granted any known permission. The `permissions` table columns are `role_name`, `permission`, and `surface`.
 
 The user modal fields are name, email, phone, password, and roles. The role modal fields are the role key (create only) and the permission checks. Both modals have save, cancel, and, when editing, a confirmed delete. The settings form stays on the page.
 

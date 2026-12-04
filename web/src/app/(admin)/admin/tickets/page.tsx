@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
+import { useGrants } from "@/lib/grants";
 
 type Ticket = {
   id: string;
@@ -67,6 +68,7 @@ export default function TicketsPage() {
   const [form, setForm] = useState<TicketForm | null>(null);
   const [deleting, setDeleting] = useState<Ticket | null>(null);
   const [busy, setBusy] = useState(false);
+  const grants = useGrants();
 
   useEffect(() => {
     const next = draft.trim();
@@ -172,7 +174,7 @@ export default function TicketsPage() {
           <h1 className="text-2xl font-semibold">Tickets</h1>
           <p className="text-sm text-muted-foreground">Add a ticket to a published category, or change the holder and state. A ticket in checkout stays locked.</p>
         </div>
-        <IconButton label="Create ticket" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
+        {grants.can("create-ticket") ? <IconButton label="Create ticket" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -254,8 +256,8 @@ export default function TicketsPage() {
                 <TableCell>{row.listingPrice ?? "—"}</TableCell>
                 <TableCell>
                   <span className="flex justify-end gap-1">
-                    <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
-                    <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
+                    {grants.can("edit-ticket") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
+                    {grants.can("delete-ticket") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
                   </span>
                 </TableCell>
               </TableRow>

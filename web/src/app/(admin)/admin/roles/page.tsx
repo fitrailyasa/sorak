@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
 import { roleKeyOk } from "@/lib/checks";
+import { allPermissions, permissionGroups, useGrants } from "@/lib/grants";
 
 type Grant = { key: string; surface: "client" | "admin" };
 
@@ -21,15 +22,7 @@ type AdminRole = {
   userCount: number;
 };
 
-const permissions = [
-  { key: "admin.users", surface: "admin" },
-  { key: "admin.settings", surface: "admin" },
-  { key: "admin.roles", surface: "admin" },
-  { key: "admin.catalog", surface: "admin" },
-  { key: "events.manage", surface: "client" },
-  { key: "door.scan", surface: "client" },
-  { key: "tickets.buy", surface: "client" },
-];
+const permissions = allPermissions;
 
 const locked = new Set(["admin.users", "admin.settings", "admin.roles", "admin.catalog"]);
 
@@ -48,6 +41,7 @@ export default function RolesPage() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [deleting, setDeleting] = useState<AdminRole | null>(null);
   const [busy, setBusy] = useState(false);
+  const grants = useGrants();
 
   useEffect(() => {
     const next = draft.trim();
@@ -130,7 +124,7 @@ export default function RolesPage() {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Roles</h1>
-        <IconButton label="Create role" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
+        {grants.can("create-role") ? <IconButton label="Create role" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       <p className="text-sm text-muted-foreground">Search, filter, and page come from the server. Create, edit, and delete open here.</p>
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
@@ -187,8 +181,8 @@ export default function RolesPage() {
               <TableCell><ToneBadge tone="count">{row.userCount}</ToneBadge></TableCell>
               <TableCell>
                 <span className="flex justify-end gap-1">
-                  <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
-                  <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
+                  {grants.can("edit-role") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
+                  {grants.can("delete-role") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
                 </span>
               </TableCell>
             </TableRow>
@@ -201,7 +195,7 @@ export default function RolesPage() {
         <DialogContent className={dialogClass}>
           <DialogHeader>
             <DialogTitle>{editing === "new" ? "Create role" : "Edit role"}</DialogTitle>
-            <DialogDescription>A role needs at least one permission.</DialogDescription>
+            <DialogDescription>Each action has its own checkbox. A role needs at least one permission.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
               {editing === "new" ? (
@@ -212,17 +206,21 @@ export default function RolesPage() {
               ) : (
                 <div className="flex items-center gap-2 text-sm">Role <RoleBadge role={key} /></div>
               )}
-              <div className="grid gap-2 sm:grid-cols-2">
-                <span className="text-sm font-medium sm:col-span-2">Permissions</span>
-                {permissions.map((item) => (
-                  <Label key={item.key} className="font-normal">
-                    <Checkbox
-                      checked={chosen.includes(item.key)}
-                      disabled={Boolean(adminRole && locked.has(item.key))}
-                      onCheckedChange={() => toggle(item.key)}
-                    />
-                    <ToneBadge tone={item.surface}>{item.key} · {item.surface === "admin" ? "Admin" : "Client"}</ToneBadge>
-                  </Label>
+              <div className="grid gap-3">
+                {permissionGroups.map((group) => (
+                  <div key={group.label} className="grid gap-2 sm:grid-cols-2">
+                    <span className="text-sm font-medium sm:col-span-2">{group.label}</span>
+                    {group.items.map((item) => (
+                      <Label key={item.key} className="font-normal">
+                        <Checkbox
+                          checked={chosen.includes(item.key)}
+                          disabled={Boolean(adminRole && locked.has(item.key))}
+                          onCheckedChange={() => toggle(item.key)}
+                        />
+                        <ToneBadge tone={item.surface}>{item.key}</ToneBadge>
+                      </Label>
+                    ))}
+                  </div>
                 ))}
               </div>
             </div>

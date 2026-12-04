@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api-client";
+import { useGrants } from "@/lib/grants";
 import { textLen } from "@/lib/checks";
 import { fromLocalInput, toLocalInput } from "@/lib/format";
 
@@ -76,6 +77,7 @@ export default function EventsPage() {
   const [organizerId, setOrganizerId] = useState("");
   const [deleting, setDeleting] = useState<AdminEvent | null>(null);
   const [busy, setBusy] = useState(false);
+  const grants = useGrants();
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("q") ?? "";
@@ -196,7 +198,7 @@ export default function EventsPage() {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Events</h1>
-        <IconButton label="Create event" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
+        {grants.can("create-event") ? <IconButton label="Create event" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
@@ -251,8 +253,8 @@ export default function EventsPage() {
                 <TableCell>{row.ticketCount}</TableCell>
                 <TableCell>
                   <span className="flex justify-end gap-1">
-                    <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton>
-                    <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton>
+                    {grants.can("edit-event") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(row)}><PencilIcon /></IconButton> : null}
+                    {grants.can("delete-event") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(row); setError(""); }}><Trash2Icon /></IconButton> : null}
                   </span>
                 </TableCell>
               </TableRow>
@@ -296,7 +298,7 @@ export default function EventsPage() {
               ))}
             </div>
           ) : null}
-          {form && editing !== "new" && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
+          {form && editing !== "new" && grants.can("open-event") && !draftEvent && Date.parse(form.doorTime) > Date.now() && Date.parse(form.end) > Date.now() ? (
             <Button type="button" variant="outline" disabled={busy} onClick={() => void openDoors()}>
               Open doors now
             </Button>

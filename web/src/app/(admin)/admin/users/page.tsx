@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
 import { emailOk, passwordOk, phoneOk, textLen } from "@/lib/checks";
+import { useGrants } from "@/lib/grants";
 
 type AdminUser = {
   id: string;
@@ -43,6 +44,7 @@ export default function UsersPage() {
   const [form, setForm] = useState(empty);
   const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const [busy, setBusy] = useState(false);
+  const grants = useGrants();
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("q") ?? "";
@@ -173,7 +175,7 @@ export default function UsersPage() {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Users</h1>
-        <IconButton label="Create user" size="icon" onClick={openCreate}><PlusIcon /></IconButton>
+        {grants.can("create-user") ? <IconButton label="Create user" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       {error && !editing && !deleting ? <Notice>{error}</Notice> : null}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
@@ -240,9 +242,9 @@ export default function UsersPage() {
               </TableCell>
               <TableCell>
                 <span className="flex justify-end gap-1">
-                  <IconButton label="Impersonate" variant="outline" onClick={() => void impersonate(user)}><LogInIcon /></IconButton>
-                  <IconButton label="Edit" variant="outline" onClick={() => openEdit(user)}><PencilIcon /></IconButton>
-                  <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(user); setError(""); }}><Trash2Icon /></IconButton>
+                  {grants.can("impersonate-user") ? <IconButton label="Impersonate" variant="outline" onClick={() => void impersonate(user)}><LogInIcon /></IconButton> : null}
+                  {grants.can("edit-user") ? <IconButton label="Edit" variant="outline" onClick={() => openEdit(user)}><PencilIcon /></IconButton> : null}
+                  {grants.can("delete-user") ? <IconButton label="Delete" variant="destructive" onClick={() => { setDeleting(user); setError(""); }}><Trash2Icon /></IconButton> : null}
                 </span>
               </TableCell>
             </TableRow>

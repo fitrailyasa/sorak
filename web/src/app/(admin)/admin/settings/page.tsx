@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api-client";
+import { useGrants } from "@/lib/grants";
 import { redirectOk, textLen } from "@/lib/checks";
 
 type Gateway = {
@@ -48,6 +49,7 @@ const empty: Settings = {
 
 export default function SettingsPage() {
   const [form, setForm] = useState<Settings>(empty);
+  const grants = useGrants();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const paymentSecrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
@@ -219,7 +221,7 @@ export default function SettingsPage() {
           </Label>
         </div>
         <div>
-          <IconButton label="Save" size="icon" disabled={!settingsReady} onClick={() => void save()}><CheckIcon /></IconButton>
+          {grants.can("edit-settings") ? <IconButton label="Save" size="icon" disabled={!settingsReady} onClick={() => void save()}><CheckIcon /></IconButton> : null}
         </div>
         {saved ? <Notice tone="ok">Settings saved.</Notice> : null}
         {error ? <Notice>{error}</Notice> : null}

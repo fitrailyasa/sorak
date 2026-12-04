@@ -59,7 +59,7 @@ Seeded logins, password `password`, inserted only when the email is missing:
 
 | Email | Permission to exercise |
 | --- | --- |
-| `admin@admin.com` | `admin.users`, `admin.settings`, `admin.roles`, `admin.catalog` |
+| `admin@admin.com` | `admin.users`, `admin.settings`, `admin.roles`, `admin.catalog`, and every action permission (`create-event`, `edit-ticket`, and the rest) |
 | `organizer@admin.com` | `events.manage`. Catalog events belong to this account |
 | `door@admin.com` | `door.scan` |
 | `user@user.com` | `tickets.buy` |

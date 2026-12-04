@@ -33,13 +33,13 @@ import { cn } from "@/lib/utils";
 const THEME_KEY = "admin-theme";
 
 const links = [
-  { href: "/admin", label: "Dashboard", icon: LayoutDashboardIcon, exact: true },
-  { href: "/admin/events", label: "Events", icon: CalendarDaysIcon },
-  { href: "/admin/categories", label: "Categories", icon: TagsIcon },
-  { href: "/admin/tickets", label: "Tickets", icon: TicketIcon },
-  { href: "/admin/users", label: "Users", icon: UsersIcon },
-  { href: "/admin/settings", label: "Settings", icon: SettingsIcon },
-  { href: "/admin/roles", label: "Roles", icon: KeyIcon },
+  { href: "/admin", label: "Dashboard", icon: LayoutDashboardIcon, exact: true, any: ["view-dashboard"] },
+  { href: "/admin/events", label: "Events", icon: CalendarDaysIcon, any: ["view-event", "create-event", "edit-event", "delete-event", "open-event", "admin.catalog"] },
+  { href: "/admin/categories", label: "Categories", icon: TagsIcon, any: ["view-category", "create-category", "edit-category", "delete-category", "admin.catalog"] },
+  { href: "/admin/tickets", label: "Tickets", icon: TicketIcon, any: ["view-ticket", "create-ticket", "edit-ticket", "delete-ticket", "admin.catalog"] },
+  { href: "/admin/users", label: "Users", icon: UsersIcon, any: ["view-user", "create-user", "edit-user", "delete-user", "impersonate-user", "admin.users"] },
+  { href: "/admin/settings", label: "Settings", icon: SettingsIcon, any: ["view-settings", "edit-settings", "admin.settings"] },
+  { href: "/admin/roles", label: "Roles", icon: KeyIcon, any: ["view-role", "create-role", "edit-role", "delete-role", "admin.roles"] },
 ];
 
 type Theme = "dark" | "light";
@@ -50,6 +50,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("");
   const [impersonating, setImpersonating] = useState(false);
+  const [grants, setGrants] = useState<string[]>([]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -76,13 +77,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, []);
 
   useEffect(() => {
-    api<{ person: PersonView | null; permissions?: { surface: string }[]; impersonating?: boolean }>("/api/me")
+    api<{ person: PersonView | null; permissions?: { key: string; surface: string }[]; impersonating?: boolean }>("/api/me")
       .then((body) => {
         const admin = body.permissions?.some((item) => item.surface === "admin");
         if (!body.person || !admin) {
           window.location.replace("/");
           return;
         }
+        setGrants((body.permissions ?? []).map((item) => item.key));
         setName(body.person.displayName || body.person.email || "Admin");
         setImpersonating(Boolean(body.impersonating));
         setReady(true);
@@ -135,7 +137,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <SidebarGroupLabel>Menu</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
-                  {links.map((link) => {
+                  {links.filter((link) => link.any.some((key) => grants.includes(key))).map((link) => {
                     const current = link.exact ? path === link.href : path.startsWith(link.href);
                     const Icon = link.icon;
                     return (
