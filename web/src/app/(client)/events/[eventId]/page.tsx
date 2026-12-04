@@ -4,10 +4,11 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { EventPoster } from "@/components/event-poster";
+import { SaleBadge } from "@/components/sale-badge";
 import { ApiError, api, recoverAuth } from "@/lib/api-client";
 import { eventImageSrc } from "@/lib/event-image";
 import { inRange } from "@/lib/checks";
-import { idr, phaseLabel, when } from "@/lib/format";
+import { idr, when } from "@/lib/format";
 import type { ClassView, ListingView, PublicEvent, ScreenResult } from "@/lib/types";
 
 export default function EventDetailPage() {
@@ -133,8 +134,11 @@ function ClassCard({
   const atCap = ticketClass.ownedByViewer !== null && ticketClass.ownedByViewer >= ticketClass.perPersonLimit;
   return (
     <section className="card">
-      <h2>{ticketClass.name}</h2>
-      <p>Face price {idr(ticketClass.facePrice)}</p>
+      <div className="ticket-head">
+        <h2>{ticketClass.name}</h2>
+        <SaleBadge phase={ticketClass.phase} />
+      </div>
+      <p className="face"><span>Face price</span><strong>{idr(ticketClass.facePrice)}</strong></p>
       <p>Left {ticketClass.remaining}</p>
       <p>Limit {ticketClass.perPersonLimit} tickets per person</p>
       <p>
@@ -142,7 +146,6 @@ function ClassCard({
           ? `Resale maximum ${ticketClass.capPercent}% (${idr(ticketClass.maxResalePrice)})`
           : "Resale is off"}
       </p>
-      <p>{phaseLabel(ticketClass.phase)}</p>
       {ticketClass.ownedByViewer !== null ? (
         <p>
           You hold {ticketClass.ownedByViewer} of the limit {ticketClass.perPersonLimit}.
@@ -168,10 +171,11 @@ function ClassCard({
 function ListingCard({ listing, onBuy, busy }: { listing: ListingView; onBuy: () => void; busy: boolean }) {
   return (
     <section className="card">
-      <p>
-        {listing.className} · {listing.ticketNumber}
-      </p>
-      <p>{idr(listing.price)}</p>
+      <div className="ticket-head">
+        <h2>{listing.className}</h2>
+        {listing.mine ? <span className="badge soon">Your listing</span> : null}
+      </div>
+      <p className="face"><span>{listing.ticketNumber}</span><strong>{idr(listing.price)}</strong></p>
       <p>{listing.sellerName}</p>
       {listing.mine ? <p>This is your listing.</p> : <button type="button" onClick={onBuy} disabled={busy}>Buy</button>}
     </section>
