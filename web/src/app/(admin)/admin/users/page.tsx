@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RequiredLabel, RequiredMark } from "@/components/required-mark";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -312,23 +313,23 @@ export default function UsersPage() {
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
               <Label className="grid gap-1.5 sm:col-span-2">
-                Name
+                <RequiredLabel>Name</RequiredLabel>
                 <Input value={form.displayName} maxLength={80} onChange={(event) => setForm({ ...form, displayName: event.target.value })} />
               </Label>
               <Label className="grid gap-1.5">
-                Email
+                <RequiredLabel>Email</RequiredLabel>
                 <Input value={form.email} maxLength={120} onChange={(event) => setForm({ ...form, email: event.target.value })} />
               </Label>
               <Label className="grid gap-1.5">
-                Phone
+                <RequiredLabel>Phone</RequiredLabel>
                 <Input value={form.phone} maxLength={15} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
               </Label>
               <Label className="grid gap-1.5 sm:col-span-2">
-                Password
+                <span className="inline-flex items-center gap-1">Password{editing === "new" ? <RequiredMark /> : null}</span>
                 <Input type="password" value={form.password} maxLength={80} placeholder={editing === "new" ? "" : "Leave blank to keep the current password"} onChange={(event) => setForm({ ...form, password: event.target.value })} />
               </Label>
               <div className="grid gap-2 sm:col-span-2">
-                <span className="text-sm font-medium">Roles</span>
+                <RequiredLabel>Roles</RequiredLabel>
                 {roles.map((name) => (
                   <Label key={name} className="font-normal">
                     <Checkbox checked={form.roles.includes(name)} onCheckedChange={() => toggleRole(name)} />

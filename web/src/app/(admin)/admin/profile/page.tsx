@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { IconButton, Notice } from "@/app/(admin)/admin/chrome";
 import { CheckIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { RequiredLabel } from "@/components/required-mark";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api-client";
@@ -53,15 +54,15 @@ export default function ProfilePage() {
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
         <Label className="grid gap-2">
-          Name
+          <RequiredLabel>Name</RequiredLabel>
           <Input value={form.displayName} maxLength={80} onChange={(event) => setForm({ ...form, displayName: event.target.value })} />
         </Label>
         <Label className="grid gap-2">
-          Email
+          <RequiredLabel>Email</RequiredLabel>
           <Input value={form.email} maxLength={120} onChange={(event) => setForm({ ...form, email: event.target.value })} />
         </Label>
         <Label className="grid gap-2">
-          Phone
+          <RequiredLabel>Phone</RequiredLabel>
           <Input value={form.phone} maxLength={15} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
         </Label>
         <Label className="grid gap-2">

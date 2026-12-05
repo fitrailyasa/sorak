@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { CoverField } from "@/components/event-poster";
+import { RequiredLabel } from "@/components/required-mark";
 import { inRange, textLen } from "@/lib/checks";
 import { idr, maxResale, toLocalInput } from "@/lib/format";
 import type { ClassInput, EventInput, TicketClass } from "@/lib/types";
@@ -107,7 +108,7 @@ export function EventForm({
     >
       <div className="card">
       <label>
-        Name
+        <RequiredLabel>Name</RequiredLabel>
         <input value={name} onChange={(event) => setName(event.target.value)} disabled={published} maxLength={120} />
       </label>
       <label>
@@ -115,28 +116,28 @@ export function EventForm({
         <textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} />
       </label>
       <label>
-        Venue
+        <RequiredLabel>Venue</RequiredLabel>
         <input value={venue} onChange={(event) => setVenue(event.target.value)} disabled={published} maxLength={160} />
       </label>
       <label>
-        Start
+        <RequiredLabel>Start</RequiredLabel>
         <input type="datetime-local" value={start || defaults.start} onChange={(event) => setStart(event.target.value)} />
       </label>
       <label>
-        End
+        <RequiredLabel>End</RequiredLabel>
         <input type="datetime-local" value={end || defaults.end} onChange={(event) => setEnd(event.target.value)} />
       </label>
       <label>
-        Door time
+        <RequiredLabel>Door time</RequiredLabel>
         <input type="datetime-local" value={doorTime || defaults.doorTime} onChange={(event) => setDoorTime(event.target.value)} />
       </label>
       <CoverField eventId={eventId} artwork={artwork} onArtwork={setArtwork} onFile={setImage} />
       <label>
-        Sale opens
+        <RequiredLabel>Sale opens</RequiredLabel>
         <input type="datetime-local" value={saleOpen || defaults.saleOpen} onChange={(event) => setSaleOpen(event.target.value)} />
       </label>
       <label>
-        Sale closes
+        <RequiredLabel>Sale closes</RequiredLabel>
         <input type="datetime-local" value={saleClose || defaults.saleClose} onChange={(event) => setSaleClose(event.target.value)} />
       </label>
       </div>
@@ -147,19 +148,19 @@ export function EventForm({
           <fieldset key={ticketClass.id ?? index} className="card">
             <legend>Category {index + 1}</legend>
             <label>
-              Category name
+              <RequiredLabel>Category name</RequiredLabel>
               <input value={ticketClass.name} onChange={(event) => updateClass(index, { name: event.target.value })} disabled={published} maxLength={80} />
             </label>
             <label>
-              Quantity
+              <RequiredLabel>Quantity</RequiredLabel>
               <input type="number" min={1} max={5000} value={ticketClass.quantity} onChange={(event) => updateClass(index, { quantity: Number(event.target.value) })} disabled={published} />
             </label>
             <label>
-              Face price (Rp)
+              <RequiredLabel>Face price (Rp)</RequiredLabel>
               <input type="number" min={1} max={100000000} value={ticketClass.facePrice} onChange={(event) => updateClass(index, { facePrice: Number(event.target.value) })} disabled={published} />
             </label>
             <label>
-              Per-person limit
+              <RequiredLabel>Per-person limit</RequiredLabel>
               <input type="number" min={1} max={20} value={ticketClass.perPersonLimit} onChange={(event) => updateClass(index, { perPersonLimit: Number(event.target.value) })} disabled={published} />
             </label>
             <label className="check">
@@ -173,7 +174,7 @@ export function EventForm({
             </label>
             {ticketClass.resaleAllowed ? (
               <label>
-                Cap (% of face price)
+                <RequiredLabel>Cap (% of face price)</RequiredLabel>
                 <input
                   type="number"
                   min={100}

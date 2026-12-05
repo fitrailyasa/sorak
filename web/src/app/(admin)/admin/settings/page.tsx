@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { IconButton, Notice } from "@/app/(admin)/admin/chrome";
 import { CheckIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { RequiredLabel } from "@/components/required-mark";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -214,7 +215,7 @@ export default function SettingsPage() {
           <TabsContent value="site">
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
-                Site title
+                <RequiredLabel>Site title</RequiredLabel>
                 <Input value={form.title} maxLength={80} onChange={(event) => setForm({ ...form, title: event.target.value })} />
               </Label>
               <Label className="grid gap-2">
@@ -226,7 +227,7 @@ export default function SettingsPage() {
               </Label>
             </div>
             <Label className="grid gap-2">
-              Description
+              <RequiredLabel>Description</RequiredLabel>
               <Textarea value={form.description} maxLength={400} onChange={(event) => setForm({ ...form, description: event.target.value })} />
             </Label>
             <Label className="grid gap-2">

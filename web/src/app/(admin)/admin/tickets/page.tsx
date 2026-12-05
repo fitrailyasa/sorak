@@ -7,6 +7,7 @@ import { BulkSelect, HeadCheck, RowCheck, bulkChoices, bulkMessage, usePageSelec
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RequiredLabel } from "@/components/required-mark";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -305,7 +306,7 @@ export default function TicketsPage() {
             <div className="grid gap-3">
               {editing === "new" ? (
                 <Label className="grid gap-1.5">
-                  Category
+                  <RequiredLabel>Category</RequiredLabel>
                   <Select value={form.categoryId || "none"} onValueChange={(value) => setForm({ ...form, categoryId: !value || value === "none" ? "" : value })}>
                     <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -317,7 +318,7 @@ export default function TicketsPage() {
                 </Label>
               ) : null}
               <Label className="grid gap-1.5">
-                State
+                <RequiredLabel>State</RequiredLabel>
                 <Select value={form.state} onValueChange={(value) => setForm({ ...form, state: value || form.state })}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -327,7 +328,7 @@ export default function TicketsPage() {
               </Label>
               {form.state !== "issued" ? (
                 <Label className="grid gap-1.5">
-                  Holder
+                  <RequiredLabel>Holder</RequiredLabel>
                   <Select value={form.holderId || "none"} onValueChange={(value) => setForm({ ...form, holderId: value || "none" })}>
                     <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -339,7 +340,7 @@ export default function TicketsPage() {
               ) : null}
               {form.state === "listed" ? (
                 <Label className="grid gap-1.5">
-                  Listing price
+                  <RequiredLabel>Listing price</RequiredLabel>
                   <Input type="number" value={form.listingPrice} onChange={(event) => setForm({ ...form, listingPrice: event.target.value })} />
                 </Label>
               ) : null}

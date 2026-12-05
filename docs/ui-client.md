@@ -60,8 +60,8 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR stays on the page. Before the doors open it is locked. Inside the window it changes every 30 seconds. After the event, or after a successful scan, it is dead and marked with an X. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
 | `/organizer` | That account's events, each with a 16:9 cover, and create |
-| `/organizer/events/new` | Draft fields and a rupiah cap preview |
-| `/organizer/events/[eventId]/edit` | Draft, or after publish only description, the cover image, turning resale off, and a tighter cap |
+| `/organizer/events/new` | Draft fields and a rupiah cap preview. A required field ends with *: name, venue, the five times, and each category's name, quantity, face price, per-person limit, and the cap when resale is on |
+| `/organizer/events/[eventId]/edit` | Draft, or after publish only description, the cover image, turning resale off, and a tighter cap. The same required * marks as create |
 | `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
 | `/door` | The same cards as `/events`, filled from the door list: cover, sale badge, name, date, and venue. The bar shows the door time, not a price. Each card opens that event's scanner. The same four-card pages, Previous, Next, and `page / pages` |
 | `/door/[eventId]` | The camera fills the width of the page. A scan opens a popup: `Scan succeeded` or `Scan failed`, with the reason, and the camera waits until OK. A valid ticket is admitted for the event named on the ticket, and the popup includes that event. The page also keeps the full-width result: `Admit`, `Already used`, `Code expired`, or `Not valid`. Before the scheduled door time, staff can open the doors now. The ticket QR stays locked until then. There is no field to type a code |

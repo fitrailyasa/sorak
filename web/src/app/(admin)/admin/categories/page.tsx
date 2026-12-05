@@ -6,6 +6,7 @@ import { BulkSelect, HeadCheck, RowCheck, bulkChoices, bulkMessage, usePageSelec
 import { IconButton, Notice, Pager, ToneBadge, dialogClass } from "@/app/(admin)/admin/chrome";
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RequiredLabel } from "@/components/required-mark";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -270,7 +271,7 @@ export default function CategoriesPage() {
           <div className="grid gap-3">
               {editing === "new" ? (
                 <Label className="grid gap-1.5">
-                  Event
+                  <RequiredLabel>Event</RequiredLabel>
                   <Select value={form.eventId || "none"} onValueChange={(value) => setForm({ ...form, eventId: !value || value === "none" ? "" : value })}>
                     <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -279,17 +280,17 @@ export default function CategoriesPage() {
                   </Select>
                 </Label>
               ) : null}
-              <Label className="grid gap-1.5">Name<Input value={form.name} maxLength={80} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Label>
-              <Label className="grid gap-1.5">Quantity<Input type="number" value={form.quantity} disabled={issued} onChange={(event) => setForm({ ...form, quantity: Number(event.target.value) })} /></Label>
-              <Label className="grid gap-1.5">Face price<Input type="number" value={form.facePrice} disabled={issued} onChange={(event) => setForm({ ...form, facePrice: Number(event.target.value) })} /></Label>
-              <Label className="grid gap-1.5">Per person<Input type="number" value={form.perPersonLimit} disabled={issued} onChange={(event) => setForm({ ...form, perPersonLimit: Number(event.target.value) })} /></Label>
+              <Label className="grid gap-1.5"><RequiredLabel>Name</RequiredLabel><Input value={form.name} maxLength={80} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Label>
+              <Label className="grid gap-1.5"><RequiredLabel>Quantity</RequiredLabel><Input type="number" value={form.quantity} disabled={issued} onChange={(event) => setForm({ ...form, quantity: Number(event.target.value) })} /></Label>
+              <Label className="grid gap-1.5"><RequiredLabel>Face price</RequiredLabel><Input type="number" value={form.facePrice} disabled={issued} onChange={(event) => setForm({ ...form, facePrice: Number(event.target.value) })} /></Label>
+              <Label className="grid gap-1.5"><RequiredLabel>Per person</RequiredLabel><Input type="number" value={form.perPersonLimit} disabled={issued} onChange={(event) => setForm({ ...form, perPersonLimit: Number(event.target.value) })} /></Label>
               <Label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
                 Resale
                 <Switch checked={form.resaleAllowed} disabled={issued && !form.resaleAllowed} onCheckedChange={(checked) => setForm({ ...form, resaleAllowed: checked })} />
               </Label>
               {form.resaleAllowed ? (
                 <Label className="grid gap-1.5">
-                  Cap percent
+                  <RequiredLabel>Cap percent</RequiredLabel>
                   <Input
                     type="number"
                     min={100}

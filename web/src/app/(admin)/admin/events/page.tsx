@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { CoverField } from "@/components/event-poster";
+import { RequiredLabel } from "@/components/required-mark";
 import { confirmAlert } from "@/lib/alert";
 import { api } from "@/lib/api-client";
 import { uploadEventImage } from "@/lib/event-image";
@@ -304,7 +305,7 @@ export default function EventsPage() {
             <div className="grid gap-3">
               {editing === "new" ? (
                 <Label className="grid gap-1.5">
-                  Organizer
+                  <RequiredLabel>Organizer</RequiredLabel>
                   <Select value={organizerId || "none"} onValueChange={(value) => setOrganizerId(!value || value === "none" ? "" : value)}>
                     <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -313,13 +314,13 @@ export default function EventsPage() {
                   </Select>
                 </Label>
               ) : null}
-              <Label className="grid gap-1.5">Name<Input value={form.name} maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Label>
-              <Label className="grid gap-1.5">Venue<Input value={form.venue} maxLength={160} onChange={(event) => setForm({ ...form, venue: event.target.value })} /></Label>
+              <Label className="grid gap-1.5"><RequiredLabel>Name</RequiredLabel><Input value={form.name} maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Label>
+              <Label className="grid gap-1.5"><RequiredLabel>Venue</RequiredLabel><Input value={form.venue} maxLength={160} onChange={(event) => setForm({ ...form, venue: event.target.value })} /></Label>
               <Label className="grid gap-1.5">Description<Textarea value={form.description} maxLength={2000} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Label>
               <CoverField key={editing === "new" ? "new" : form.id} eventId={form.id || undefined} artwork={form.artwork} onArtwork={(artwork) => setForm({ ...form, artwork })} onFile={setImageFile} />
               {(["start", "end", "doorTime", "saleOpen", "saleClose"] as const).map((field) => (
                 <Label key={field} className="grid gap-1.5">
-                  {field === "doorTime" ? "Door" : field === "saleOpen" ? "Sale open" : field === "saleClose" ? "Sale close" : field === "start" ? "Start" : "End"}
+                  <RequiredLabel>{field === "doorTime" ? "Door" : field === "saleOpen" ? "Sale open" : field === "saleClose" ? "Sale close" : field === "start" ? "Start" : "End"}</RequiredLabel>
                   <Input type="datetime-local" value={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
                 </Label>
               ))}

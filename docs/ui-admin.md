@@ -61,7 +61,7 @@ Icons, and only these:
 | ChevronLeft, ChevronRight | Previous and next page |
 | Badge | Status and role names. The badge is the component. The role name inside it is text |
 
-Search, the role filter, the permission filter, the page-size filter, table columns, and form labels have no icon. The signed-in name is text at the right of the header and links to `/admin/profile`. The Roles destination uses a key icon. Table badges use a distinct color for each status, role, and permission surface. The mark at the top left of the sidebar is the saved logo, with the site title beside it. When no logo is saved, the mark is the first letter of the site title.
+Search, the role filter, the permission filter, the page-size filter, and table columns have no icon. A required field label ends with *. Optional fields do not. The signed-in name is text at the right of the header and links to `/admin/profile`. The Roles destination uses a key icon. Table badges use a distinct color for each status, role, and permission surface. The mark at the top left of the sidebar is the saved logo, with the site title beside it. When no logo is saved, the mark is the first letter of the site title.
 
 ## Notes
 
@@ -110,7 +110,7 @@ Users, roles, events, categories, and tickets each have a checkbox on the row. T
 | Show | 10, 50, or 100. Changing it returns to page 1 |
 | Pages | Previous, next, and the `page / pages` label. Past the end is an empty page with the real total |
 
-Create and edit open a modal. Delete sits beside edit on the row and confirms in SweetAlert. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is refused when a ticket, an open or confirming checkout, or an event still points at the account. A finished checkout does not block it, and those holds are removed with the account.
+Create and edit open a modal. Delete sits beside edit on the row and confirms in SweetAlert. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Name, email, phone, and roles end with *. Password ends with * on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is refused when a ticket, an open or confirming checkout, or an event still points at the account. A finished checkout does not block it, and those holds are removed with the account.
 
 The Verified column is a switch. It needs `edit-user`. On marks the email verified, and the phone verified, so a manual registration can sign in without the code. Off clears the email verification, signs that account out, and the next login asks for the email code again. You cannot turn off your own row.
 
@@ -120,7 +120,7 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 `/admin/settings` requires `admin.settings`. The form is on the page, split into tabs. There is no modal. Each tab has its own Save. Save writes that tab only. Unsaved edits on the other tabs stay on the screen and are not stored. The tabs are Site, Social, Google, Payment, and Twilio.
 
-Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, Midtrans, and Paymenku. Twilio holds the account SID, token, and sender.
+Site title and description end with *. Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, Midtrans, and Paymenku. Twilio holds the account SID, token, and sender.
 
 A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Each gateway has its own Sandbox or Production switch. A new checkout stores that environment, and the dashboard keeps the two transaction counts apart. Saving Payment turns the other gateway off for checkout. Both key sets stay on the row. The public description is English and is stored on the site row.
 
@@ -136,7 +136,7 @@ A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compress
 
 Columns are role, permissions, users, and the edit and delete actions. Each permission shows its key and its surface, Client or Admin. That surface is the `surface` column (`client` or `admin`). It is a property of the permission, not of the role, so the same key always has the same surface.
 
-Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. The key is entered only on create. Permissions are checkboxes, grouped by dashboard, events, categories, tickets, users, roles, settings, and the older area keys. Each action is its own key, such as `create-event`, `edit-event`, `delete-event`, `create-ticket`, and `impersonate-user`. The page shows a button only when that action is checked. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. Those four stay locked. The action checkboxes can be cleared. A role that is still assigned cannot be deleted. A role must keep at least one permission.
+Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. The key is entered only on create and ends with *, and the permission list ends with *. Permissions are checkboxes, grouped by dashboard, events, categories, tickets, users, roles, settings, and the older area keys. Each action is its own key, such as `create-event`, `edit-event`, `delete-event`, `create-ticket`, and `impersonate-user`. The page shows a button only when that action is checked. The admin role cannot drop `admin.users`, `admin.settings`, `admin.roles`, or `admin.catalog`, and that role cannot be deleted. Those four stay locked. The action checkboxes can be cleared. A role that is still assigned cannot be deleted. A role must keep at least one permission.
 
 Seeded surfaces:
 
@@ -160,7 +160,7 @@ Seeded surfaces:
 | Status | All, draft, or published |
 | Show | 10, 50, or 100 |
 
-Columns are name, venue, organizer, status, categories, tickets, and the edit and delete actions. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Name (120), description (2000), venue (160), the cover image, start, end, door, sale open, and sale close can change at any status. The image is a JPEG, PNG, WEBP, or GIF under 1.5 MB. Create also asks for an organizer and saves a draft. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
+Columns are name, venue, organizer, status, categories, tickets, and the edit and delete actions. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Name (120), description (2000), venue (160), the cover image, start, end, door, sale open, and sale close can change at any status. The image is a JPEG, PNG, WEBP, or GIF under 1.5 MB. Create also asks for an organizer and saves a draft. Organizer, name, venue, start, end, door, sale open, and sale close end with *. Description and the cover do not. Status and the organizer of an existing event stay as they are. Delete is refused when a ticket is sold, listed, held, or redeemed, or a hold is still open, confirming, or paid. This page does not publish and does not mint.
 
 ## Categories
 
@@ -174,7 +174,7 @@ Columns are name, venue, organizer, status, categories, tickets, and the edit an
 
 Columns are event, category, quantity, face price, per-person limit, resale, cap, issued, and the edit and delete actions. Prices are integer rupiah.
 
-Create and edit open a modal. Delete sits beside edit on every row and confirms in SweetAlert. The API still deletes a category only while the event is a draft and the category has no tickets. An event keeps at most 8 categories. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
+Create and edit open a modal. Delete sits beside edit on every row and confirms in SweetAlert. The API still deletes a category only while the event is a draft and the category has no tickets. An event keeps at most 8 categories. Event, name, quantity, face price, and per person end with *. The cap ends with * while resale is on. Before any ticket is issued, the modal can change name (80), quantity (1–5000), face price (1–100000000), per-person limit (1–20), resale, and the cap (100–1000 when resale is on). After tickets are issued, the name can still change. Quantity, face price, and the per-person limit stay fixed. The cap can go down, not up. Resale can turn off and cannot turn back on.
 
 ## Tickets
 
@@ -188,7 +188,7 @@ Create and edit open a modal. Delete sits beside edit on every row and confirms 
 | State | All, or `issued`, `held`, `owned`, `listed`, `redeemed` |
 | Show | 10, 50, or 100 |
 
-Columns are number, event, category, seat, state, holder, listing price, and the edit and delete actions. A `redeemed` row also says Already used. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table. Create asks for a published category, a state of `owned`, `listed`, `held`, or `redeemed`, a holder, and a listing price when the state is `listed`. Edit can also set `issued` when that seat was minted.
+Columns are number, event, category, seat, state, holder, listing price, and the edit and delete actions. A `redeemed` row also says Already used. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table. Create asks for a published category, a state of `owned`, `listed`, `held`, or `redeemed`, a holder, and a listing price when the state is `listed`. Category, state, holder, and that listing price end with *. Edit can also set `issued` when that seat was minted.
 
 ## Transactions
 

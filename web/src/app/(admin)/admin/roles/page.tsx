@@ -7,6 +7,7 @@ import { IconButton, Notice, Pager, RoleBadge, ToneBadge, dialogClass } from "@/
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RequiredLabel } from "@/components/required-mark";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -222,13 +223,14 @@ export default function RolesPage() {
           <div className="grid gap-3">
               {editing === "new" ? (
                 <Label className="grid gap-1.5">
-                  Role
+                  <RequiredLabel>Role</RequiredLabel>
                   <Input value={key} maxLength={40} onChange={(event) => setKey(event.target.value)} />
                 </Label>
               ) : (
                 <div className="flex items-center gap-2 text-sm">Role <RoleBadge role={key} /></div>
               )}
               <div className="grid gap-3">
+                <RequiredLabel>Permissions</RequiredLabel>
                 {permissionGroups.map((group) => (
                   <div key={group.label} className="grid gap-2 sm:grid-cols-2">
                     <span className="text-sm font-medium sm:col-span-2">{group.label}</span>
