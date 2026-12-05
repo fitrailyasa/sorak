@@ -335,6 +335,7 @@ pub fn open(url: &str) -> Result<Connection> {
     ignore_duplicate(conn.query_drop("ALTER TABLE people ADD COLUMN password_hash VARCHAR(128) NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE permissions ADD COLUMN surface VARCHAR(16) NOT NULL DEFAULT 'client'"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN payment_json TEXT NULL"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN download_url VARCHAR(300) NOT NULL DEFAULT ''"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN provider_ref VARCHAR(120) NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE people ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE events ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
@@ -551,6 +552,7 @@ CREATE TABLE IF NOT EXISTS settings (
     twilio_json TEXT NOT NULL,
     otp_enabled TINYINT NOT NULL DEFAULT 0,
     payment_json TEXT NULL,
+    download_url VARCHAR(300) NOT NULL DEFAULT '',
     updated_at VARCHAR(40) NOT NULL
 );
 CREATE TABLE IF NOT EXISTS permissions (

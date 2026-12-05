@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DownloadIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { publishAuth } from "@/components/auth-sync";
@@ -9,7 +10,16 @@ import type { PersonView } from "@/lib/types";
 
 type Grant = { key: string; surface: "client" | "admin" };
 
-export function Header({ siteName, logo = "" }: { siteName: string; logo?: string }) {
+function DownloadLink({ href }: { href: string }) {
+  if (!href.trim()) return null;
+  return (
+    <a className="download" href={href} target="_blank" rel="noopener noreferrer" aria-label="Download">
+      <DownloadIcon aria-hidden="true" size={18} />
+    </a>
+  );
+}
+
+export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: string; logo?: string; downloadUrl?: string }) {
   const [person, setPerson] = useState<PersonView | null | undefined>(undefined);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [impersonating, setImpersonating] = useState(false);
@@ -58,14 +68,19 @@ export function Header({ siteName, logo = "" }: { siteName: string; logo?: strin
             <button type="button" onClick={logOut}>
               Logout
             </button>
+            <DownloadLink href={downloadUrl} />
           </span>
         ) : person === null ? (
           <span className="row">
             <Link href="/login">Login</Link>
-            <Link href="/register">Register</Link>
+            <Link className="register" href="/register">Register</Link>
+            <DownloadLink href={downloadUrl} />
           </span>
         ) : (
-          <span>Loading…</span>
+          <span className="row">
+            <span>Loading…</span>
+            <DownloadLink href={downloadUrl} />
+          </span>
         )}
       </div>
     </header>

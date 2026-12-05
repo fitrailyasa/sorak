@@ -1,6 +1,6 @@
-export type PublicSite = { title: string; description: string; hasLogo: boolean; hasFavicon: boolean; logoVersion: number; faviconVersion: number };
+export type PublicSite = { title: string; description: string; hasLogo: boolean; hasFavicon: boolean; logoVersion: number; faviconVersion: number; downloadUrl: string };
 
-const fallback: PublicSite = { title: "sorak", description: "Tickets for the audience, not for scalpers.", hasLogo: false, hasFavicon: false, logoVersion: 0, faviconVersion: 0 };
+const fallback: PublicSite = { title: "sorak", description: "Tickets for the audience, not for scalpers.", hasLogo: false, hasFavicon: false, logoVersion: 0, faviconVersion: 0, downloadUrl: "" };
 
 export async function loadPublic(): Promise<PublicSite> {
   const api = process.env.API_URL || "http://127.0.0.1:8080";
@@ -15,6 +15,7 @@ export async function loadPublic(): Promise<PublicSite> {
       hasFavicon: Boolean(body.hasFavicon),
       logoVersion: Number(body.logoVersion) || 0,
       faviconVersion: Number(body.faviconVersion) || 0,
+      downloadUrl: typeof body.downloadUrl === "string" ? body.downloadUrl : "",
     };
   } catch {
     return fallback;

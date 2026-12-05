@@ -22,7 +22,8 @@ header.site .brand { display: inline-flex; align-items: center; gap: 0.45rem; }
 header.site .brand img { width: 1.8rem; height: 1.8rem; object-fit: contain; background: #fff; border: 2px solid #111; }
 header.site .bar .row { margin-left: auto; }
 header.site .row a { text-decoration: none; font-weight: 700; background: #fff; border: 3px solid #111; box-shadow: 3px 3px 0 #111; padding: 0.35rem 0.65rem; }
-header.site .row a:last-child { background: #7ecbff; }
+header.site .row a.register, header.site .row a:last-child:not(.download) { background: #7ecbff; }
+header.site a.download { display: inline-flex; align-items: center; justify-content: center; width: 2.35rem; height: 2.35rem; padding: 0; background: #fff; color: #111; }
 header.site .row a:hover, header.site .bar > a:hover { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #111; }
 .site nav { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .site nav a { text-decoration: none; font-weight: 700; padding: 0.35rem 0.6rem; background: #fff; border: 2px solid #111; box-shadow: 2px 2px 0 #111; }

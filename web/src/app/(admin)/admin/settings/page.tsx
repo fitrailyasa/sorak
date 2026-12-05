@@ -25,6 +25,7 @@ type Settings = {
   title: string;
   description: string;
   otpEnabled: boolean;
+  downloadUrl: string;
   hasLogo?: boolean;
   hasFavicon?: boolean;
   logoVersion?: number;
@@ -46,6 +47,7 @@ const empty: Settings = {
   title: "",
   description: "",
   otpEnabled: false,
+  downloadUrl: "",
   google: { clientId: "", clientSecret: "", redirectUri: "" },
   twilio: { accountSid: "", authToken: "", from: "" },
   payment: emptyPayment,
@@ -93,13 +95,14 @@ export default function SettingsPage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const paymentSecrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
-  const settingsReady = textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.google.redirectUri) && redirectOk(form.payment.paymenku.baseUrl) && [form.google.clientId, form.google.clientSecret, form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300) && paymentSecrets.every((item) => item.trim().length <= 500);
+  const settingsReady = textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.downloadUrl) && redirectOk(form.google.redirectUri) && redirectOk(form.payment.paymenku.baseUrl) && [form.google.clientId, form.google.clientSecret, form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300) && paymentSecrets.every((item) => item.trim().length <= 500);
 
   useEffect(() => {
     api<Settings>("/api/admin/settings")
       .then((body) => setForm({
         ...empty,
         ...body,
+        downloadUrl: body.downloadUrl || "",
         google: { ...empty.google, ...body.google },
         twilio: { ...empty.twilio, ...body.twilio },
         payment: {
@@ -148,6 +151,11 @@ export default function SettingsPage() {
         <Label className="grid gap-2">
           Description
           <Textarea value={form.description} maxLength={400} onChange={(event) => setForm({ ...form, description: event.target.value })} />
+        </Label>
+        <Label className="grid gap-2">
+          Download link
+          <Input value={form.downloadUrl} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, downloadUrl: event.target.value })} />
+          <span className="text-sm text-muted-foreground">Shown as a download icon beside Register. Leave it empty to hide the button.</span>
         </Label>
         <div className="grid gap-4 md:grid-cols-2">
           <BrandFile label="Logo" kind="logo" hint="JPEG or PNG, up to 2 MB. Saved as a compressed WebP." ready={Boolean(form.hasLogo)} version={form.logoVersion ?? 0} canEdit={grants.can("edit-settings")} onSaved={() => setForm((current) => ({ ...current, hasLogo: true, logoVersion: Date.now() }))} />
