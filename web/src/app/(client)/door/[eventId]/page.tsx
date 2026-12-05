@@ -74,7 +74,7 @@ export default function ScannerPage() {
       });
       setResult(body);
       if (body.result === "admit") {
-        const who = [body.holderName, body.className].filter(Boolean).join(" · ");
+        const who = [body.eventName, body.holderName, body.className].filter(Boolean).join(" · ");
         await notify(who ? `Scan succeeded. ${who}` : "Scan succeeded.", "ok");
       } else {
         await notify(`Scan failed. ${labels[body.result]}`);
@@ -101,7 +101,7 @@ export default function ScannerPage() {
           <p className="result">{labels[result.result]}</p>
           {result.result === "admit" ? (
             <p>
-              {result.holderName} · {result.className}
+              {[result.eventName, result.holderName, result.className].filter(Boolean).join(" · ")}
             </p>
           ) : null}
         </div>

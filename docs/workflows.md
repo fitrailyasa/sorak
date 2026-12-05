@@ -404,9 +404,7 @@ flowchart TD
 flowchart TD
   scan[Staff scan the QR or enter the fallback code] --> slice{Signature and time slice valid?}
   slice -->|No| expired[Code expired]
-  slice -->|Yes| rightEvent{Ticket belongs to the selected event?}
-  rightEvent -->|No| wrong[Wrong event]
-  rightEvent -->|Yes| which{Ticket state}
+  slice -->|Yes| which{Ticket state for its own event}
   which -->|Owned, first scan| admit[Admit, mark Redeemed, show name and class]
   which -->|Redeemed| used[Already used]
   which -->|Listed, held, or unknown| invalid[Not valid for entry]
@@ -422,26 +420,25 @@ flowchart TD
 
 ### On the scanner
 
-1. Staff log in with a door role and select the event. A scan is always for one selected event.
-2. Staff scan the QR or enter the fallback code.
-3. The ticket record checks the payload:
-   - signature and time slice are valid
-   - ticket belongs to the selected event
+1. Staff log in with a door role and open a scanner.
+2. Staff scan the QR.
+3. The ticket record checks the payload against the event named on the ticket:
+   - time slice is valid
    - state is `Owned`
+   - the ticket's own door window is open
    - ticket is not already redeemed
 4. If all of that is true, state becomes `Redeemed` on the ticket account in the same decision that returns admit. The NFT stays where it is. It is not burned. History appends redeemed at this time. A later list or transfer of this ticket fails.
-5. The scanner shows **Admit**, the holder name, and the class.
+5. The scanner shows **Admit**, the event, the holder name, and the class.
 6. Any later scan of that ticket, including a still-unexpired visual code, returns **Already used** and does not admit.
 
 ### Reject reasons shown to staff
 
 | Result | When |
 | --- | --- |
-| Admit | Live code, right event, `Owned`, first scan |
+| Admit | Live code, `Owned`, first scan, inside that ticket's door window |
 | Already used | Ticket is `Redeemed` |
 | Code expired | Payload is old or forged |
-| Wrong event | Ticket exists but staff have another event selected |
-| Not valid for entry | Listed, held, unpaid, or unknown |
+| Not valid for entry | Listed, held, unpaid, outside the ticket's door window, or unknown |
 
 Staff do not see a risk score at the door.
 

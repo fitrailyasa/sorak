@@ -1454,7 +1454,7 @@ impl Store {
         valid_id(event_id)?;
         self.with(|conn| {
             require_door(conn, session)?;
-            let event = published_event(conn, event_id)?;
+            let mut event = published_event(conn, event_id)?;
             let code = body.get("code").and_then(Value::as_str).unwrap_or("").trim();
             if !(6..=80).contains(&code.len()) {
                 return Err(ApiError::new(StatusCode::BAD_REQUEST, "The code is not valid."));
@@ -1475,7 +1475,10 @@ impl Store {
                 return Ok(scan_json("not_valid", None, None, None));
             };
             if ticket.event_id != event.id {
-                return Ok(scan_json("wrong_event", None, None, Some(&ticket.ticket_number)));
+                event = match published_event(conn, &ticket.event_id) {
+                    Ok(found) => found,
+                    Err(_) => return Ok(scan_json("not_valid", None, None, Some(&ticket.ticket_number))),
+                };
             }
             if !row_on(conn, "tickets", &ticket.id)? || !row_on(conn, "classes", &ticket.class_id)? {
                 return Ok(scan_json("not_valid", None, None, Some(&ticket.ticket_number)));
@@ -1502,7 +1505,9 @@ impl Store {
                 let saved = ticket.clone();
                 std::thread::Builder::new().name("sorak-redeem".into()).spawn(move || record_entry(&ledger, &saved)).ok();
             }
-            Ok(scan_json("admit", name.as_deref(), Some(&class.name), Some(&ticket.ticket_number)))
+            let mut admitted = scan_json("admit", name.as_deref(), Some(&class.name), Some(&ticket.ticket_number));
+            admitted["eventName"] = json!(event.name);
+            Ok(admitted)
         })
     }
 
@@ -4779,9 +4784,10 @@ mod tests {
         assert!(payload.starts_with("SRK."));
         let stale = format!("SRK.{}.{}", owned["ticketNumber"].as_str().unwrap(), now_ms() / 30_000 - 1);
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": stale })).unwrap()["result"], "expired");
-        assert_eq!(store.scan(&door, last_id, &json!({ "code": payload })).unwrap()["result"], "wrong_event");
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": "SRK.NOPE.1" })).unwrap()["result"], "not_valid");
-        assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "admit");
+        let admitted = store.scan(&door, last_id, &json!({ "code": payload })).unwrap();
+        assert_eq!(admitted["result"], "admit");
+        assert_eq!(admitted["eventName"], "Pintu");
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "already_used");
         assert_eq!(store.scan(&buyer, &event_id, &json!({ "code": payload })).unwrap_err().status, StatusCode::FORBIDDEN);
         let overview = store.overview(&organizer, &event_id).unwrap();

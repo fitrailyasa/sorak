@@ -125,7 +125,7 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/organizer/events/[eventId]/edit` | `events.manage` | Edit a draft, or edit the description and tighten the cap after publish |
 | `/organizer/events/[eventId]` | `events.manage` | Stock counts and an attempt summary. No phone numbers |
 | `/door` | `door.scan` | Pick an event. Four cards a page |
-| `/door/[eventId]` | `door.scan` | Camera only. An alert says Scan succeeded or Scan failed. The page also shows Admit, Already used, Code expired, Wrong event, or Not valid |
+| `/door/[eventId]` | `door.scan` | The camera fills the page width. A popup says Scan succeeded or Scan failed. A valid ticket is admitted for its own event. The page also shows Admit, Already used, Code expired, or Not valid |
 
 States that can be seen without changing data:
 
@@ -319,9 +319,9 @@ Publish is refused when quantity is below 1, price is below 1, the resale cap is
 | --- | --- | --- | --- |
 | GET | `/api/door/events` | - | Published events, ordered by door time. Each card has `id`, `name`, `venue`, `start`, `end`, `doorTime`, `hasImage`, `soldOut`, and `phase`. No price. `/door` shows four of these cards at a time |
 | POST | `/api/door/events/[eventId]/open` | - | Sets the door time to now when the event has not ended. Door staff or an admin with the catalog may call it |
-| POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, `wrong_event`, or `not_valid`. The code is the current QR payload. A bare number is not valid |
+| POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, or `not_valid`. The code is the current QR payload. A bare number is not valid. A real ticket is checked against its own event, whichever scanner page is open |
 
-`admit` returns the name and class, then marks the ticket `redeemed`. A second scan of a code that is still showing returns `already_used`. Outside the door window the result is `not_valid`.
+`admit` returns the event, the name, and the class, then marks the ticket `redeemed`. A second scan of a code that is still showing returns `already_used`. Outside that ticket's door window the result is `not_valid`.
 
 ### Simulation
 

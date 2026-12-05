@@ -249,6 +249,7 @@ export type ScanResponse = {
   holderName: string | null;
   className: string | null;
   ticketNumber: string | null;
+  eventName?: string | null;
 };
 
 export type ClassInput = {

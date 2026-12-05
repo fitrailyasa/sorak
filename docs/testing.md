@@ -164,10 +164,9 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Before door time | No payload |
 | Inside the window, state `Owned` | Payload `SRK.[ticket-number].[slice]`, rotating every 30 seconds |
 | Listed or held | No code |
-| First scan of a live code on the selected event | `admit`, holder name, class, state `Redeemed`. The word on the client screen is `Admit` |
+| First scan of a live code | `admit`, event name, holder name, class, state `Redeemed`. The word on the client screen is `Admit`. The scanner page does not have to be that event |
 | Same code again | `already_used` |
 | Previous slice | `expired` |
-| Code for another event | `wrong_event` |
 | Outside the window, or unknown | `not_valid` |
 | Buyer calls scan | 403 |
 | Organizer overview | Counts and the risk sentence. No phone number and no biometric |

@@ -1089,7 +1089,7 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
     touch(db);
     const person = findPerson(db, personId);
     assertDoor(person);
-    const event = findEvent(db, eventId);
+    findEvent(db, eventId);
     const code = String(codeValue ?? "").trim();
     if (code.length < 6 || code.length > 80) throw new StoreError(400, "The code is not valid.");
     const now = Date.now();
@@ -1106,9 +1106,7 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
     if (!ticket || slice === null || Number.isNaN(slice)) {
       return { result: "not_valid", holderName: null, className: null, ticketNumber: null } satisfies ScanResponse;
     }
-    if (ticket.eventId !== event.id) {
-      return { result: "wrong_event", holderName: null, className: null, ticketNumber: ticket.ticketNumber } satisfies ScanResponse;
-    }
+    const ticketEvent = findEvent(db, ticket.eventId);
     if (slice !== current) {
       return { result: "expired", holderName: null, className: null, ticketNumber: ticket.ticketNumber } satisfies ScanResponse;
     }
@@ -1123,7 +1121,7 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
     if (ticket.state !== "owned") {
       return { result: "not_valid", holderName: null, className: null, ticketNumber: ticket.ticketNumber } satisfies ScanResponse;
     }
-    if (now < new Date(event.doorTime).getTime() || now > new Date(event.end).getTime()) {
+    if (now < new Date(ticketEvent.doorTime).getTime() || now > new Date(ticketEvent.end).getTime()) {
       return { result: "not_valid", holderName: null, className: null, ticketNumber: ticket.ticketNumber } satisfies ScanResponse;
     }
     ticket.state = "redeemed";
@@ -1133,6 +1131,7 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
       holderName: displayName(db, ticket.holderId),
       className: findClass(db, ticket.classId).name,
       ticketNumber: ticket.ticketNumber,
+      eventName: ticketEvent.name,
     } satisfies ScanResponse;
   });
 }
