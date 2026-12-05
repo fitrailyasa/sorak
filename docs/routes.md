@@ -101,8 +101,8 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 
 | Route | Who | Contents |
 | --- | --- | --- |
-| `/` | Everyone | Tagline and a link to events |
-| `/events` | Everyone | Name, date, venue, lowest price, quota or sale state |
+| `/` | Everyone | Title, tagline, three points, a link to events, and up to four coming-up cards |
+| `/events` | Everyone | Name, date, venue, lowest price, quota or sale state. Four cards a page |
 | `/events/[eventId]` | Everyone | Schedule, classes, remaining, per-person cap, resale cap in percent and rupiah, sale window, buy, listings |
 | `/login` | Everyone | Email, password with an eye control, Remember me, and Login. Google, when its keys are set, sits below Login as Sign in with Google. No email code on this page. After a refused login, an unverified account links to `/verify-email` |
 | `/register` | Everyone | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Sign up with Google sits below Register. Submit opens `/verify-email` |
@@ -125,7 +125,7 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/organizer/events/new` | `events.manage` | Draft form and publish, with a rupiah cap preview |
 | `/organizer/events/[eventId]/edit` | `events.manage` | Edit a draft, or edit the description and tighten the cap after publish |
 | `/organizer/events/[eventId]` | `events.manage` | Stock counts and an attempt summary. No phone numbers |
-| `/door` | `door.scan` | Pick an event |
+| `/door` | `door.scan` | Pick an event. Four cards a page |
 | `/door/[eventId]` | `door.scan` | Camera only. Full-width result: Admit, Already used, Code expired, Wrong event, Not valid |
 
 States that can be seen without changing data:
@@ -252,7 +252,7 @@ The user modal fields are name, email, phone, password, and roles. The role moda
 
 | Method | Path | Result |
 | --- | --- | --- |
-| GET | `/api/events` | Cards for published events. Each card includes `hasImage` |
+| GET | `/api/events` | Cards for published events. Each card includes `hasImage`. `/events` shows four of these cards at a time |
 | GET | `/api/events/[eventId]` | Detail, classes (remaining, sold, held, listed, admitted, sale phase), and listings under the cap |
 | GET | `/api/events/[eventId]/image` | The cover bytes when `artwork` is `image/jpeg`, `image/png`, `image/webp`, or `image/gif`. Published events are public. A draft image is returned only to its organizer or someone who can edit events |
 
@@ -320,7 +320,7 @@ Publish is refused when quantity is below 1, price is below 1, the resale cap is
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| GET | `/api/door/events` | - | Published events, ordered by door time. Each card has `id`, `name`, `venue`, `start`, `end`, `doorTime`, `hasImage`, `soldOut`, and `phase`. No price |
+| GET | `/api/door/events` | - | Published events, ordered by door time. Each card has `id`, `name`, `venue`, `start`, `end`, `doorTime`, `hasImage`, `soldOut`, and `phase`. No price. `/door` shows four of these cards at a time |
 | POST | `/api/door/events/[eventId]/open` | - | Sets the door time to now when the event has not ended. Door staff or an admin with the catalog may call it |
 | POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, `wrong_event`, or `not_valid`. The code is the current QR payload. A bare number is not valid |
 

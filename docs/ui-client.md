@@ -39,8 +39,8 @@ A page the account cannot use sends them home. A missing session sends them to `
 
 | Route | Must show |
 | --- | --- |
-| `/` | Tagline and a link to events |
-| `/events` | A 16:9 cover with the sale state as a badge, then the name, date, and venue, and the lowest face price on a bar. An event without an uploaded image uses the placeholder. Desktop shows four cards across, and a narrower desktop shows three. A tablet shows two. A phone shows one |
+| `/` | The title, the tagline, three points (numbered tickets, the per-person limit, the resale cap), and a link to events. When published events exist, up to four cards appear under Coming up |
+| `/events` | A 16:9 cover with the sale state as a badge, then the name, date, and venue, and the lowest face price on a bar. An event without an uploaded image uses the placeholder. Desktop shows four cards across, and a narrower desktop shows three. A tablet shows two. A phone shows one. The list shows four cards a page, with Previous, Next, and `page / pages`. The API still returns every published card |
 | `/events/[eventId]` | A cover with the sale badge, then labeled rows for venue, schedule, doors, and the sale window. Each class shows its name, a sale badge, face price, remaining, per-person limit, resale cap in percent and rupiah, and buy. Listings stay at or below the cap |
 | `/login` | Email and password, with an eye control on the password. Remember me is on by default. Google, when configured, is below Login and shows the Google mark: Sign in with Google. No email code on this page. A link to `/verify-email` appears only after a login attempt for an account that is not verified yet |
 | `/register` | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Register is above Sign up with Google. Submit opens `/verify-email` |
@@ -56,7 +56,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/organizer/events/new` | Draft fields and a rupiah cap preview |
 | `/organizer/events/[eventId]/edit` | Draft, or after publish only description, the cover image, turning resale off, and a tighter cap |
 | `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
-| `/door` | The same cards as `/events`, filled from the door list: cover, sale badge, name, date, and venue. The bar shows the door time, not a price. Each card opens that event's scanner |
+| `/door` | The same cards as `/events`, filled from the door list: cover, sale badge, name, date, and venue. The bar shows the door time, not a price. Each card opens that event's scanner. The same four-card pages, Previous, Next, and `page / pages` |
 | `/door/[eventId]` | Camera only. Result is full width: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. Before the scheduled door time, staff can open the doors now. There is no field to type a code |
 
 Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah through Midtrans or Paymenku. The chain records the ticket after that payment. The mint is not placed in a browser wallet.
