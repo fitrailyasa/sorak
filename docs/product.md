@@ -95,7 +95,7 @@ Buyers are the primary user of the public website. Organizers are the primary us
 
 - Let an organizer publish an event, a fixed allotment, a face price, a per-person cap, and a resale cap.
 - Issue each seat in that allotment as a unique ticket with a recorded owner.
-- Require phone verification and an identity check before purchase.
+- Require a registered account before purchase. The registration name is the door name.
 - Score every purchase attempt and route it to checkout, step-up, or a reduced quantity.
 - Take payment in IDR and place the ticket in the buyer’s wallet.
 - Allow resale only on sorak, at or below the cap, with ownership moving to the new buyer.
@@ -124,7 +124,7 @@ These are product decisions for the first release. Change them in this document 
 | D3 | The chain is Solana. Each ticket is one Token-2022 NFT (one mint, supply 1, decimals 0) plus a ticket account owned by the program. Mint authority is revoked once that single token exists. Freeze authority and the permanent delegate stay with the program. The program is written in Rust with Anchor. Fans do not need to know which chain it is, or that the ticket is an NFT. Holding and move rules are in [contracts](contracts.md). |
 | D4 | The NFT changes holder only through two kinds of instruction: primary sale, and a resale at or below the cap. A ticket may be resold more than once before it is redeemed. Every move takes the same mint between program-derived accounts. That instruction thaws the source, transfers, and freezes both accounts before the transaction ends. Gifts, exports, a standalone thaw, and outside wallets are not instructions. The NonTransferable extension is not used, because those sales have to move this mint. |
 | D5 | A risk score can force step-up verification or cut quantity. It cannot, by itself, close the account. |
-| D6 | Failed identity checks stop the purchase. That is a failed check, not an AI ban. |
+| D6 | There is no face check before purchase. A failed step-up stops that attempt. That is a failed check, not an AI ban. |
 | D7 | The human-facing identifier is a ticket number. Raw token identifiers stay in a details disclosure. |
 | D8 | The rotating QR is shown only inside the check-in window, then rotates on a short interval. |
 | D9 | Resale royalty is a later phase. Issuance and resale must leave room for a percentage to be paid to the organizer without redesigning the ticket. |
@@ -152,7 +152,7 @@ Next.js is the buyer and organizer interface because event pages need to be shar
 **First release**
 
 - Event creation and unique ticket issuance
-- Buyer registration, phone verification, and identity check
+- Buyer registration and phone verification. The registration name is the door name
 - Purchase with AI screening
 - IDR checkout and a simple wallet
 - In-platform resale with a price cap
@@ -178,7 +178,7 @@ Priority `Release` is required for the first release. `Next` is specified so the
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | FR-I1 | A person creates an account before any purchase and chooses buyer or organizer. Manual registration always verifies email before a session exists. While the one-time-code switch is on, a non-admin account then verifies phone, and Google registration verifies phone only. An account with the admin role opens a session without that phone code. While the switch is off, the email code opens the session. | Release |
-| FR-I2 | Before the first purchase, the buyer completes one identity check: a face check or an equivalent linked-account check. The first release must ship at least one of these paths and may ship both. | Release |
+| FR-I2 | The name saved at registration is the door name. There is no face check and no linked-account check before purchase. | Release |
 | FR-I3 | Purchase caps are counted against the verified person. A second account tied to the same verified identity does not reset the cap. | Release |
 | FR-I4 | Organizers and door staff have separate roles. A door account can scan and cannot change prices, caps, or allotments. | Release |
 | FR-I5 | Phone numbers and face data are not shown to the organizer. The organizer sees verification status and risk outcomes, not the biometric. | Release |

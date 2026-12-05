@@ -75,13 +75,15 @@ export default function ScannerPage() {
       setResult(body);
       if (body.result === "admit") {
         const who = [body.holderName, body.className].filter(Boolean).join(" · ");
-        void notify(who ? `Scan succeeded. ${who}` : "Scan succeeded.", "ok");
+        await notify(who ? `Scan succeeded. ${who}` : "Scan succeeded.", "ok");
       } else {
-        void notify(`Scan failed. ${labels[body.result]}`);
+        await notify(`Scan failed. ${labels[body.result]}`);
       }
     } catch (caught) {
       if (recoverAuth(caught, `/door/${params.eventId}`) || denyRole(caught)) return;
-      setError(caught instanceof Error ? caught.message : "Failed.");
+      const message = caught instanceof Error ? caught.message : "Failed.";
+      setError(message);
+      await notify(`Scan failed. ${message}`);
     } finally {
       busyRef.current = false;
     }

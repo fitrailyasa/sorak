@@ -220,12 +220,6 @@ function optionalText(value: unknown, max: number): string {
   return text;
 }
 
-function cleanName(value: unknown): string {
-  const text = clip(value);
-  if (text.length < 2 || text.length > 80) throw new StoreError(400, "The door name must be 2–80 characters.");
-  return text;
-}
-
 function requireTime(value: unknown, message: string): string {
   const text = requireText(value, message, 40);
   const time = new Date(text).getTime();
@@ -538,25 +532,10 @@ export function revokeSession(token: string) {
   });
 }
 
-export function saveIdentity(personId: string, body: Record<string, unknown>) {
-  return withDb((db) => {
-    const person = findPerson(db, personId);
-    assertBuyer(person);
-    const name = cleanName(body.displayName);
-    const method = body.method === "face" || body.method === "linked-account" ? body.method : null;
-    if (!method) throw new StoreError(400, "Choose a check.");
-    person.displayName = name;
-    person.identityVerified = true;
-    person.identityMethod = method;
-    return personView(person);
-  });
-}
-
 export function submitStepUp(personId: string, pass: boolean) {
   return withDb((db) => {
     const person = findPerson(db, personId);
     assertBuyer(person);
-    if (!person.identityVerified) throw new StoreError(403, "Finish the identity check first.", "identity");
     if (!pass) return { passed: false };
     person.stepUpSatisfied = true;
     return { passed: true };
@@ -647,7 +626,6 @@ export function screenPurchase(personId: string, body: Record<string, unknown>) 
     touch(db);
     const person = findPerson(db, personId);
     assertBuyer(person);
-    if (!person.identityVerified) throw new StoreError(403, "Finish the identity check first.", "identity");
     const now = Date.now();
 
     if (body.ticketId) {
@@ -685,7 +663,6 @@ export function createHold(personId: string, body: Record<string, unknown>) {
     touch(db);
     const person = findPerson(db, personId);
     assertBuyer(person);
-    if (!person.identityVerified) throw new StoreError(403, "Finish the identity check first.", "identity");
     if (person.phone.endsWith("99") && !person.stepUpSatisfied) {
       throw new StoreError(409, "The extra check is not finished.", "step-up");
     }

@@ -163,7 +163,7 @@ sequenceDiagram
 
 **Starts when.** A visitor chooses Login, or tries to buy while logged out.
 
-**Ends when.** The account has a verified phone and a completed identity check, or the buyer stops.
+**Ends when.** The account has a session, or the buyer stops.
 
 ```mermaid
 flowchart TD
@@ -171,29 +171,22 @@ flowchart TD
   password --> session{Password matches?}
   session -->|No| password
   session -->|Yes| otp{One-time codes required?}
-  otp -->|No| name[Enter the name door staff will see]
+  otp -->|No| ready[May enter a sale and the cap starts at zero]
   otp -->|Yes| code[Verify email, then phone]
-  code --> name
-  name --> identity[Identity check]
-  identity --> passed{Check passed?}
-  passed -->|No| identity
-  passed -->|Yes| ready[May enter a sale and the cap starts at zero]
+  code --> ready
 ```
 
 ### Steps
 
 1. The buyer enters an email and a password. The API compares the password with the stored hash. A match creates a session. Seeded test accounts all use the password `password`.
 2. A new manual registration always verifies email on `/verify-email` before the session is finished. Login stays email and password, with no code on that page, and links to `/verify-email` only after an unverified account tries to sign in. When the site setting requires one-time codes, a phone code follows, except for an account with the admin role. That account opens a session after the email code. Google registration verifies the phone only when the switch is on and the account is not an admin, because Google already verified the email. Codes are 6 digits, stored as a hash, and last 5 minutes. Twilio credentials come from the settings row. If they are empty, the code is printed in the API log and appended to `data/otp-outbox.log`.
-3. When that switch is off, verifying the email opens the session. The form still collects name, email, phone, password, and buyer or organizer.
-4. The buyer enters the name door staff should see.
-5. The buyer completes the identity check (face or linked account, per the shipped path).
-6. On success, the account is allowed to enter a sale. The cap ledger for this person starts at zero tickets.
-7. On failure, the account can retry. It cannot start payment.
+3. When that switch is off, verifying the email opens the session. The form still collects name, email, phone, password, and buyer or organizer. That name is the one door staff read.
+4. The account may enter a sale. The cap ledger for this person starts at zero tickets.
 
 ### Rules
 
-- Buying, listing, and receiving a resale all require the same verified state.
-- If a completed identity matches a person who already has an account, the new account does not get a fresh cap. The product blocks the duplicate or attaches the cap to the existing person. The implementation picks one behavior and uses it consistently; the cap must not reset.
+- Buying, listing, and receiving a resale use the signed-in account. There is no separate identity check.
+- The cap belongs to that account. A second account does not reset it.
 - Organizers never receive the biometric or the phone number.
 
 ---
@@ -534,7 +527,7 @@ Page-level fields and the query contract are in [release](release.md) and [route
 | Flow | Buyer or public | Organizer | Door |
 | --- | --- | --- | --- |
 | WF-1 | Event page | Create event, event preview | - |
-| WF-3 | Login, verify phone, identity, profile name | - | - |
+| WF-3 | Login, verify phone, profile name | - | - |
 | WF-4 | Event page, quantity, step-up | Risk summary counts update | - |
 | WF-5 | Checkout, wallet, ticket detail | Sales counts | - |
 | WF-6 | Sell, resale listings, resale checkout | Resale counts | - |

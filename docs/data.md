@@ -13,7 +13,7 @@ MySQL is the source of truth. Redis holds rate-limit counters only when `REDIS_U
 | `id` | 1–80 letters, digits, and hyphens |
 | `phone` | Digits, unique, nullable |
 | `display_name` | The name door staff read |
-| `identity_verified` | `0` or `1` |
+| `identity_verified` | Stored `0` or `1`. Purchase does not read it |
 | `step_up` | `0` or `1`. Set when the extra check has passed |
 | `roles` | Role keys, comma-separated, no spaces |
 | `email` | Unique, nullable |

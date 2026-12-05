@@ -52,14 +52,6 @@ test("registration offers buyer or organizer and opens My tickets", async ({ pag
   await expect(page.getByRole("link", { name: "Admin" })).toHaveCount(0);
 });
 
-test("the new buyer can finish the identity check", async ({ page }) => {
-  await login(page, buyer().email);
-  await page.goto("/identity");
-  await page.getByLabel("Door name").fill("Play Fan");
-  await page.getByRole("button", { name: "Face check" }).click();
-  await page.waitForURL(/\/events$/);
-});
-
 test("sale states and the seeded buyer header match the catalog", async ({ page }) => {
   await login(page, "user@user.com");
   const header = page.locator("header");

@@ -14,13 +14,13 @@ Uses: the organizer pages in the client layout, `events.manage`, MySQL `events` 
 
 Notes: one Token-2022 mint per ticket, supply 1, decimals 0. Mint authority is revoked in that same transaction. Freeze authority and the permanent delegate stay with the program. A second publish does not mint again. Quantity, face price, and a looser cap cannot be edited after issue. The cap can be tightened, and resale can be turned off. Turning resale off cannot be turned back on. WF-1 and WF-2.
 
-### Identity before a purchase
+### Account name
 
-A purchase cap belongs to a person, not to an extra login.
+A purchase cap belongs to the account. The name saved at registration is the name staff read at the door.
 
-Uses: email and password on `POST /api/auth/login`, the identity page, and `POST /api/identity` with `face` or `linked-account`. The password is stored as a hash and is never returned. Caps count `Owned`, `Listed`, live `Held`, and already `Redeemed` tickets for that person and class.
+Uses: email and password on `POST /api/auth/login`, and `displayName` on register. The password is stored as a hash and is never returned. Caps count `Owned`, `Listed`, live `Held`, and already `Redeemed` tickets for that person and class.
 
-Notes: a missing identity check stops payment. That is a failed check, not an AI ban. Phone numbers and face data are not sent to the organizer or to door staff. Door staff see the display name. WF-3.
+Notes: there is no separate identity page. Phone numbers are not sent to the organizer or to door staff. Door staff see the display name. WF-3.
 
 ### Screening
 
@@ -28,7 +28,7 @@ Every primary and resale attempt is scored before a hold starts.
 
 Uses: `POST /api/checkout/screen`. Outcomes are `allow`, `step-up`, and `limit`. The attempt row stores the outcome, the allowed quantity, and a group id when the attempt joined a cluster. The organizer overview reads those counts.
 
-Notes: there is no banned outcome. A low-risk buyer sees no risk language. The current scorer is a stand-in, in this order: missing identity returns 403 `identity`; over stock or over the personal cap returns `limit`; a phone ending in `99` that has not passed step-up returns `step-up`; otherwise `allow`. A hold is refused when a required step-up was skipped. WF-4 and WF-8.
+Notes: there is no banned outcome. A low-risk buyer sees no risk language. The current scorer is a stand-in, in this order: over stock or over the personal cap returns `limit`; a phone ending in `99` that has not passed step-up returns `step-up`; otherwise `allow`. A hold is refused when a required step-up was skipped. WF-4 and WF-8.
 
 ### Checkout and the ticket wallet
 

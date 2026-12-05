@@ -121,7 +121,6 @@ async fn main() {
         .route("/api/admin/tickets/bulk", post(bulk_tickets))
         .route("/api/admin/tickets", get(admin_tickets).post(create_admin_ticket))
         .route("/api/admin/tickets/{ticketId}", axum::routing::patch(save_admin_ticket).delete(delete_admin_ticket))
-        .route("/api/identity", post(identity))
         .route("/api/step-up", post(step_up))
         .route("/api/events", get(events))
         .route("/api/events/{eventId}/image", get(event_image))
@@ -738,11 +737,6 @@ async fn me(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiRe
 async fn save_me(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
     limited(&app, &headers, "profile", "", 20, Duration::from_secs(600))?;
     Ok(Json(app.store.save_profile(&require_session(&app, &headers)?, &body)?))
-}
-
-async fn identity(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
-    limited(&app, &headers, "identity", "", 30, Duration::from_secs(600))?;
-    Ok(Json(app.store.identity(&require_session(&app, &headers)?, &body)?))
 }
 
 async fn step_up(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {

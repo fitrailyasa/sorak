@@ -42,7 +42,7 @@ web/src/app
   layout.tsx    html and body only
   (client)      client layout: user header, English, black and white
                 home, events, login, register, verify phone,
-                identity, step-up, checkout, my tickets, wallet,
+                step-up, checkout, my tickets, wallet,
                 organizer pages, door pages
   (admin)       admin layout: shadcn sidebar, no client header
     admin       dashboard, users, settings, roles
@@ -115,7 +115,6 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert. The Verified switch activates a manual registration. Impersonate opens the site as that account |
 | `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Midtrans, Paymenku, and the one active gateway. Twilio stays on the same form. No modal |
 | `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert |
-| `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
 | `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed. A paid or confirming hold opens My tickets |
 | `/my-tickets` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button. `/wallet` opens this page |
@@ -145,7 +144,7 @@ States that can be seen without changing data:
 
 ## Endpoints
 
-Every response is JSON. Errors: `{ "error": "...", "code": "..." }`. `code` is present only on some refusals (`identity`, `step-up`, `early`, `hidden`, `redeemed`). A 429 means the attempt limit was hit. `Retry-After` comes with it.
+Every response is JSON. Errors: `{ "error": "...", "code": "..." }`. `code` is present only on some refusals (`step-up`, `early`, `hidden`, `redeemed`). A 429 means the attempt limit was hit. `Retry-After` comes with it.
 
 The `next` parameter on the login page is accepted only when it is a path on this site, for example `/wallet`, not an external address.
 
@@ -169,10 +168,9 @@ The `next` parameter on the login page is accepted only when it is a path on thi
 | GET | `/api/settings/public` | - | Title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `logoVersion`, `faviconVersion`, `downloadUrl`, `social` |
 | GET | `/api/brand/logo` | - | The compressed WebP logo, or 404 |
 | GET | `/api/brand/favicon` | - | The compressed ICO favicon, or 404 |
-| POST | `/api/identity` | `{ "displayName", "method": "face" \| "linked-account" }` | `{ "person" }` |
 | POST | `/api/step-up` | `{ "pass": true \| false }` | `{ "passed" }` |
 
-`person` contains id, email, phone, name, email status, phone status, identity status, and roles. It does not contain the password, the hash, or face data.
+`person` contains id, email, phone, name, email status, phone status, and roles. It does not contain the password or the hash. The name saved at registration is the name staff read at the door.
 
 ### Admin
 
@@ -278,10 +276,9 @@ A primary purchase is refused outside the sale window. A listing can still be bo
 
 Simulated screening, in order:
 
-1. Identity missing: 403, `code: "identity"`.
-2. The request is over remaining stock or over the per-person cap: `limit`.
-3. A phone ending in `99` that has not passed step-up: `step-up`.
-4. Otherwise: `allow`.
+1. The request is over remaining stock or over the per-person cap: `limit`.
+2. A phone ending in `99` that has not passed step-up: `step-up`.
+3. Otherwise: `allow`.
 
 A hold is refused when that account has not passed a required step-up, so the step cannot be skipped.
 
@@ -336,7 +333,7 @@ Publish is refused when quantity is below 1, price is below 1, the resale cap is
 
 | Role | Default permission | May | May not |
 | --- | --- | --- | --- |
-| Buyer | `tickets.buy` | My tickets, buy, resale, identity, step-up | Publish an event, scan, open the admin panel |
+| Buyer | `tickets.buy` | My tickets, buy, resale, step-up | Publish an event, scan, open the admin panel |
 | Organizer | `events.manage` | Draft, publish, overview of their own events | My tickets and buy, someone else's event, the admin panel |
 | Door staff | `door.scan` | Event list and scan | Change a price, my tickets, buy, the admin panel |
 | Admin | `admin.users`, `admin.settings`, `admin.roles`, `admin.catalog` | Dashboard, paged users, in-place settings, paged roles, and the event, category, and ticket lists | Buy and scan, unless that role is also checked |

@@ -10,7 +10,7 @@ The client shell is plain page CSS, not shadcn. The current skin is a temporary 
 
 | Piece | What it is for |
 | --- | --- |
-| Next.js route group `(client)` | Home, events, login, register, verify phone, identity, step-up, checkout, my tickets, wallet ticket, organizer, and door. One layout wraps them in `SiteShell` |
+| Next.js route group `(client)` | Home, events, login, register, verify phone, step-up, checkout, my tickets, wallet ticket, organizer, and door. One layout wraps them in `SiteShell` |
 | `.site` | Unlayered CSS. A temporary neobrutalism skin: blue dotted canvas, white sheet, black 3px borders, hard offset shadows, Space Grotesk. It beats layered Tailwind, so admin utilities do not restyle these pages |
 | `web/src/components/header.tsx` | The top bar. The title comes from public settings |
 | `api()` in `web/src/lib/api-client.ts` | `credentials: "include"`, `cache: "no-store"`. A failure without an `error` field shows `Request failed.` A server or proxy failure shows `The server is unavailable. Try again.` |
@@ -54,7 +54,6 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/register` | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Register is above Sign up with Google. Submit opens `/verify-email` |
 | `/verify-email` | The registration email code. The email is taken from the query. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
 | `/verify-phone` | Phone and phone code, for a registration that is still pending |
-| `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
 | `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes. A paid or confirming hold opens My tickets, and so does a gateway check that reports the payment as paid |
 | `/my-tickets` | Upcoming and past tickets for the signed-in buyer. Each owned ticket keeps a small QR beside the details. The list does not show the rotating code or the note that it changes every 30 seconds. Before the doors open it is locked. Inside the window it changes every 30 seconds, the same code as the detail page. After the event, or after a successful scan, the QR is dead and marked with an X. A confirming ticket has no second pay button. `/wallet` opens this page |
@@ -65,7 +64,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/organizer/events/[eventId]/edit` | Draft, or after publish only description, the cover image, turning resale off, and a tighter cap |
 | `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
 | `/door` | The same cards as `/events`, filled from the door list: cover, sale badge, name, date, and venue. The bar shows the door time, not a price. Each card opens that event's scanner. The same four-card pages, Previous, Next, and `page / pages` |
-| `/door/[eventId]` | Camera only. A scan opens an alert: `Scan succeeded` or `Scan failed`, with the reason. The page also keeps the full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. Before the scheduled door time, staff can open the doors now. The ticket QR stays locked until then. There is no field to type a code |
+| `/door/[eventId]` | The camera fills the width of the page. A scan opens a popup: `Scan succeeded` or `Scan failed`, with the reason, and the camera waits until OK. The page also keeps the full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. Before the scheduled door time, staff can open the doors now. The ticket QR stays locked until then. There is no field to type a code |
 
 Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah through Midtrans or Paymenku. The chain records the ticket after that payment. The mint is not placed in a browser wallet.
 
@@ -89,6 +88,6 @@ The mint address sits in a disclosure on the ticket. Its proof link reads the lo
 
 ## Forms
 
-The API is the validator. The page shows the returned `error` and does not invent a tighter or looser limit. Required fields are the ones in [guards](guards.md). A 401 redirects to login. `code: "identity"` redirects to identity. A 403 that is not that code redirects home.
+The API is the validator. The page shows the returned `error` and does not invent a tighter or looser limit. Required fields are the ones in [guards](guards.md). A 401 redirects to login. A 403 redirects home.
 
 Empty, loading, and failure each have a specific line. The page does not use a spinner in place of the reason.

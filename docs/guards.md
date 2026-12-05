@@ -12,7 +12,7 @@ Every API call passes the same gates, in this order. A later gate does not run w
 6. **Field validation.** Length, shape, and range are checked before a write.
 7. **Filter and page.** A list query is checked, then the database returns one page. The browser does not download the table and slice it.
 
-Client and admin errors are English. A 429 body is `{ "error" }` plus `Retry-After: 60`. Some refusals also send `code`: `identity`, `step-up`, `early`, `hidden`, `redeemed`.
+Client and admin errors are English. A 429 body is `{ "error" }` plus `Retry-After: 60`. Some refusals also send `code`: `step-up`, `early`, `hidden`, `redeemed`.
 
 ## Middleware
 
@@ -49,7 +49,7 @@ The browser calls the API with `credentials: "include"` and `cache: "no-store"`.
 
 | Check | Who passes | Failure |
 | --- | --- | --- |
-| `require_permission(..., "tickets.buy")` | Buyer routes: identity, step-up, checkout, wallet, listing | 401 `Sign in first.` or 403 `You do not have permission.` |
+| `require_permission(..., "tickets.buy")` | Buyer routes: step-up, checkout, wallet, listing | 401 `Sign in first.` or 403 `You do not have permission.` |
 | `require_permission(..., "events.manage")` | Organizer routes | The same pair |
 | `require_permission(..., "door.scan")` | Door routes | The same pair |
 | `require_any(..., permissions)` | Admin routes. A list allows any action for that record. A write requires the matching action, such as `create-event` or `edit-ticket` | 401 `Sign in first.` or 403 `You do not have permission.` |
@@ -138,7 +138,6 @@ The key is `bucket:address` for admin, and `bucket:address:extra` for the other 
 | Admin list (users, roles, settings read) | 600 | 10 minutes |
 | Admin write, including impersonate | 30 | 10 minutes |
 | Profile save | 20 | 10 minutes |
-| Identity check | 30 | 10 minutes |
 | Step-up | 30 | 10 minutes |
 | Google start or callback | 20 | 10 minutes |
 | Pending registration read | 30 | 10 minutes |

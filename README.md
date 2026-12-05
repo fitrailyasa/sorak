@@ -43,7 +43,7 @@ The API calls the program through a Rust client generated from the Anchor IDL (C
 
 1. An organizer publishes an event with ticket quantity, face price, a per-person purchase cap, and a resale price cap (for example, 110% of face value).
 2. Each ticket is minted once as an NFT, with its own number, and cannot be duplicated.
-3. A buyer verifies a phone number and an identity check, then requests tickets.
+3. A buyer registers, then requests tickets. The name from registration is the name staff read at the door.
 4. AI scores the attempt. A clear buyer checks out. A suspicious buyer is asked for a stronger check or is limited in quantity, and is not rejected on a score alone.
 5. Payment in rupiah assigns the ticket to the buyer's wallet.
 6. Resale happens only on sorak, and only at or below the cap.

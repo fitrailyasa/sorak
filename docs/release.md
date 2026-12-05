@@ -28,7 +28,7 @@ The website calls the API. The API signs and sends Solana transactions. Buyer pa
 - Organizer accounts and a door-staff role
 - Draft and publish event, with one or more ticket classes
 - NFT issuance at publish: one Token-2022 mint per ticket
-- Buyer register, phone one-time code, identity check, display name
+- Buyer register, phone one-time code, display name
 - Primary purchase with screening outcomes: allow, step-up, limit quantity
 - IDR payment and custodial wallet
 - In-platform resale at or below the cap, no other transfers
@@ -86,7 +86,6 @@ Acceptance:
 Acceptance:
 
 - Given an unverified phone, when I try to check out, then I am sent to verification and no charge starts.
-- Given I have not passed the identity check, when I try to pay, then payment does not start.
 - Given this person already holds 4 tickets in a class whose limit is 4, when any account tied to that person requests another, then the purchase is refused before payment.
 
 ### Screening and primary sale
@@ -253,7 +252,7 @@ Stand up the three pieces first: an Anchor program, an Axum API that can submit 
 2. **Events and issuance.** Draft, publish, one NFT per ticket, public event page.
 3. **Checkout holds and IDR payment.** Wallet shows owned tickets. Fake the screening outcome as “allow” behind the same interface.
 4. **Screening.** Replace the fake allow with allow / step-up / limit, and write the organizer counts.
-5. **Identity check and personal cap.** Enforce the cap on the person, not the login.
+5. **Personal cap.** Enforce the cap on the account. The registration name is the door name.
 6. **Resale.** List, price check in the app, price check in the contract, ownership move.
 7. **Door codes and scanner.** Rotation, reject reasons, single redeem.
 8. **Pilot a small event.** Tune step-up friction before a large on-sale.

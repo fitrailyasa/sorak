@@ -130,7 +130,6 @@ Each case is one assertion. Error text is English on client routes and on admin 
 
 | Case | Expect |
 | --- | --- |
-| No identity | 403 `code: "identity"`. No hold |
 | Over stock or over the personal cap | `limit`. Checkout does not open for the extra quantity |
 | Phone ending in `99`, step-up not passed | `step-up`. A hold is refused until it passes |
 | Step-up fail | No charge, no ticket |

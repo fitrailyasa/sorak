@@ -3,10 +3,12 @@
 import jsQR from "jsqr";
 import { useEffect, useRef, useState } from "react";
 
-export function CodeCamera({ onCode }: { onCode: (code: string) => void }) {
+export function CodeCamera({ onCode }: { onCode: (code: string) => void | Promise<void> }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onCodeRef = useRef(onCode);
   const [on, setOn] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const holdingRef = useRef(false);
   const [message, setMessage] = useState("");
   onCodeRef.current = onCode;
 
@@ -43,7 +45,7 @@ export function CodeCamera({ onCode }: { onCode: (code: string) => void }) {
       video.srcObject = stream;
       await video.play();
       timer = window.setInterval(() => {
-        if (!context || video.readyState < 2) return;
+        if (holdingRef.current || !context || video.readyState < 2) return;
         const width = video.videoWidth;
         const height = video.videoHeight;
         if (!width || !height) return;
@@ -61,7 +63,15 @@ export function CodeCamera({ onCode }: { onCode: (code: string) => void }) {
         missing = 0;
         if (text === last) return;
         last = text;
-        onCodeRef.current(text);
+        const pending = onCodeRef.current(text);
+        if (pending && typeof pending.then === "function") {
+          holdingRef.current = true;
+          setHolding(true);
+          void pending.finally(() => {
+            holdingRef.current = false;
+            setHolding(false);
+          });
+        }
       }, 300);
     }
 
@@ -78,7 +88,7 @@ export function CodeCamera({ onCode }: { onCode: (code: string) => void }) {
       <button type="button" onClick={() => { setMessage(""); setOn((current) => !current); }}>
         {on ? "Stop camera" : "Start camera"}
       </button>
-      {on ? <video ref={videoRef} className="scanner" muted playsInline autoPlay /> : null}
+      {on ? <video ref={videoRef} className={holding ? "scanner held" : "scanner"} muted playsInline autoPlay /> : null}
       {message ? <p className="banner">{message}</p> : null}
     </div>
   );

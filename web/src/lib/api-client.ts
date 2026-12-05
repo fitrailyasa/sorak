@@ -38,15 +38,11 @@ export function recoverAuth(error: unknown, next: string): boolean {
     window.location.href = `/login?next=${encodeURIComponent(target)}`;
     return true;
   }
-  if (error.code === "identity") {
-    window.location.href = `/identity?next=${encodeURIComponent(target)}`;
-    return true;
-  }
   return false;
 }
 
 export function denyRole(error: unknown): boolean {
-  if (!(error instanceof ApiError) || error.status !== 403 || error.code === "identity") return false;
+  if (!(error instanceof ApiError) || error.status !== 403) return false;
   window.location.replace("/");
   return true;
 }

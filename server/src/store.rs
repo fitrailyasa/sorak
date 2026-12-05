@@ -776,22 +776,6 @@ impl Store {
         })
     }
 
-    pub fn identity(&self, session: &str, body: &Value) -> ApiResult<Value> {
-        self.with(|conn| {
-            let person = require_buyer(conn, session)?;
-            let name = require_name(body.get("displayName"))?;
-            let method = body.get("method").and_then(Value::as_str).unwrap_or("");
-            if method != "face" && method != "linked-account" {
-                return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose a check."));
-            }
-            conn.execute("UPDATE people SET display_name = ?1, identity_verified = 1 WHERE id = ?2", params![name, person.id]).map_err(db_err)?;
-            let mut next = person;
-            next.display_name = name;
-            next.identity_verified = true;
-            Ok(json!({ "person": person_view(&next) }))
-        })
-    }
-
     pub fn step_up(&self, session: &str, body: &Value) -> ApiResult<Value> {
         self.with(|conn| {
             let person = require_buyer(conn, session)?;
@@ -841,9 +825,6 @@ impl Store {
         self.with(|conn| {
             expire_holds(conn, chain.as_deref())?;
             let person = require_buyer(conn, session)?;
-            if !person.identity_verified {
-                return Err(ApiError::code(StatusCode::FORBIDDEN, "Finish the identity check first.", "identity"));
-            }
             screen(conn, &person, body)
         })
     }
@@ -854,9 +835,6 @@ impl Store {
             let tx = conn.unchecked_transaction().map_err(db_err)?;
             expire_holds(&tx, chain.as_deref())?;
             let person = require_buyer(&tx, session)?;
-            if !person.identity_verified {
-                return Err(ApiError::code(StatusCode::FORBIDDEN, "Finish the identity check first.", "identity"));
-            }
             if person.phone.ends_with("99") && !person.step_up {
                 return Err(ApiError::code(StatusCode::CONFLICT, "The extra check is not finished.", "step-up"));
             }
@@ -4305,8 +4283,6 @@ mod tests {
         assert_eq!(again["classes"][0]["issuedCount"], 2);
         assert_eq!(store.events().unwrap()["events"][0]["name"], "Konser Utara");
 
-        store.identity(&buyer, &json!({ "displayName": "Sari", "method": "face" })).unwrap();
-        store.identity(&second, &json!({ "displayName": "Dewi", "method": "face" })).unwrap();
         assert_eq!(store.screen(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap()["outcome"], "allow");
         let hold = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
         let hold_id = hold["hold"]["id"].as_str().unwrap().to_string();
@@ -4358,7 +4334,7 @@ mod tests {
         let wira = login(&store, "081666666699");
         let tamu = login(&store, "081555555555");
         let door = login(&store, "081333333333");
-        assert!(store.screen(&tamu, &json!({ "classId": "cls-konser-reguler", "quantity": 1 })).unwrap_err().code == Some("identity"));
+        assert_eq!(store.screen(&tamu, &json!({ "classId": "cls-konser-reguler", "quantity": 1 })).unwrap()["outcome"], "allow");
         assert_eq!(store.screen(&wira, &json!({ "classId": "cls-konser-vip", "quantity": 1 })).unwrap()["outcome"], "step-up");
         assert_eq!(store.screen(&dewi, &json!({ "classId": "cls-konser-reguler", "quantity": 1 })).unwrap()["allowedQuantity"], 0);
         assert_eq!(store.screen(&sari, &json!({ "classId": "cls-konser-reguler", "quantity": 4 })).unwrap()["allowedQuantity"], 1);
@@ -4412,7 +4388,6 @@ mod tests {
         assert!(nft.frozen);
 
         let buyer = login(&store, "081111111111");
-        store.identity(&buyer, &json!({ "displayName": "Sari", "method": "face" })).unwrap();
         let hold = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
         let hold_id = hold["hold"]["id"].as_str().unwrap();
         assert_eq!(pay_hold(&store, &buyer, hold_id)["hold"]["status"], "paid");
@@ -4427,7 +4402,6 @@ mod tests {
         assert_eq!(ledger.holding(seller_token.parse().unwrap()).unwrap().amount, 1);
 
         let next = login(&store, "081888888888");
-        store.identity(&next, &json!({ "displayName": "Dewi", "method": "face" })).unwrap();
         let resale = store.create_hold(&next, &json!({ "ticketId": ticket_id })).unwrap();
         let resale_id = resale["hold"]["id"].as_str().unwrap();
         pay_hold(&store, &next, resale_id);
@@ -4648,7 +4622,6 @@ mod tests {
         let (store, inbox, _guard) = store_at();
         let organizer = register_as(&store, inbox.as_ref(), "Owner", "drop@example.com", "081200000041", "organizer");
         let buyer = register_as(&store, inbox.as_ref(), "Fan", "dropfan@example.com", "081200000042", "buyer");
-        store.identity(&buyer, &json!({ "displayName": "Fan", "method": "face" })).unwrap();
         let created = store.create_event(&organizer, &event_body("Drop", 2, 2, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
         let event_id = created["id"].as_str().unwrap().to_string();
         let class_id = created["classes"][0]["id"].as_str().unwrap().to_string();
@@ -4697,8 +4670,6 @@ mod tests {
         let organizer = register_as(&store, inbox.as_ref(), "Owner", "race@example.com", "081200000051", "organizer");
         let buyer = register_as(&store, inbox.as_ref(), "Fan", "racefan@example.com", "081200000052", "buyer");
         let second = register_as(&store, inbox.as_ref(), "Other", "raceother@example.com", "081200000053", "buyer");
-        store.identity(&buyer, &json!({ "displayName": "Fan", "method": "face" })).unwrap();
-        store.identity(&second, &json!({ "displayName": "Other", "method": "face" })).unwrap();
         let created = store.create_event(&organizer, &event_body("Race", 1, 1, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-01T00:00:00.000Z", true, Some(110))).unwrap();
         let event_id = created["id"].as_str().unwrap().to_string();
         let class_id = created["classes"][0]["id"].as_str().unwrap().to_string();
@@ -4746,10 +4717,6 @@ mod tests {
         let event_id = created["id"].as_str().unwrap().to_string();
         let class_id = created["classes"][0]["id"].as_str().unwrap().to_string();
         store.publish(&organizer, &event_id).unwrap();
-        assert_eq!(store.screen(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap_err().code.as_deref(), Some("identity"));
-        store.identity(&buyer, &json!({ "displayName": "Buyer", "method": "face" })).unwrap();
-        store.identity(&second, &json!({ "displayName": "Second", "method": "face" })).unwrap();
-        store.identity(&stepped, &json!({ "displayName": "Wira", "method": "face" })).unwrap();
         assert_eq!(store.screen(&stepped, &json!({ "classId": class_id, "quantity": 1 })).unwrap()["outcome"], "step-up");
         assert_eq!(store.create_hold(&stepped, &json!({ "classId": class_id, "quantity": 1 })).unwrap_err().code.as_deref(), Some("step-up"));
         assert_eq!(store.step_up(&stepped, &json!({ "pass": false })).unwrap()["passed"], false);
