@@ -18,6 +18,8 @@ The client shell is plain page CSS, not shadcn. The current skin is a temporary 
 
 There is no dark mode, no sidebar, and no icon set for filters or columns. Visible copy, including alerts, is English. The impersonation return is the text button `Back to admin`. The door admit word is `Admit`.
 
+The site can be installed. A manifest and a network-only service worker make the browser offer installation. On the first visit, a modal asks to install. Not now is stored in `sorak-pwa-ask` and the modal stays away for 3 days. Install, the browser `appinstalled` event, or an already installed standalone window stores `installed` and the modal does not return. The door list and the public event list are unchanged by this.
+
 ## Header
 
 Always: the site title and `Events`.
