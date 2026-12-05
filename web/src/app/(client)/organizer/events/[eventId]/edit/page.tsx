@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { EventForm, formValuesFromEvent } from "@/components/event-form";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { uploadEventImage } from "@/lib/event-image";
@@ -45,7 +46,7 @@ export default function EditEventPage() {
     router.refresh();
   }
 
-  if (!event && !error) return <p>Loading…</p>;
+  if (!event && !error) return <ClientLoading cards={false} />;
   if (!event) return <p className="banner">{error}</p>;
 
   return (

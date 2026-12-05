@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { CatalogPager, pageOf } from "@/components/catalog-pager";
+import { ClientLoading } from "@/components/client-loading";
 import { EventCatalog, type CatalogEvent } from "@/components/event-catalog";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { when } from "@/lib/format";
@@ -29,7 +30,7 @@ export default function DoorHomePage() {
       <h1>Door</h1>
       <p>Pick one event. The scanner reads the ticket QR.</p>
       {error ? <p className="banner">{error}</p> : null}
-      {events === null ? <p>Loading…</p> : null}
+      {events === null ? <ClientLoading title={false} /> : null}
       {events?.length === 0 && !error ? <p>No events yet.</p> : null}
       {events && events.length > 0 ? (
         <>

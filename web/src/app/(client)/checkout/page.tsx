@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
 import type { HoldView } from "@/lib/types";
@@ -112,7 +113,7 @@ export default function CheckoutPage() {
     window.location.href = hold ? `/events/${hold.eventId}` : "/events";
   }
 
-  if (!hold && !error) return <p>Loading…</p>;
+  if (!hold && !error) return <ClientLoading cards={false} />;
 
   const label = provider === "paymenku" ? "Paymenku" : "Midtrans";
 

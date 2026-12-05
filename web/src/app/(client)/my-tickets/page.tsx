@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { TicketCode } from "@/components/qr-block";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
@@ -48,7 +49,7 @@ export default function MyTicketsPage() {
     <div className="stack">
       <h1>My tickets</h1>
       {error ? <p className="banner">{error}</p> : null}
-      {!ready ? <p>Loading…</p> : null}
+      {!ready ? <ClientLoading title={false} /> : null}
       <h2>Upcoming</h2>
       {ready && upcoming.length === 0 ? (
         <p>

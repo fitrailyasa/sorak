@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { EventPoster } from "@/components/event-poster";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { eventImageSrc } from "@/lib/event-image";
@@ -31,7 +32,7 @@ export default function OrganizerHomePage() {
         <Link href="/organizer/events/new">Create event</Link>
       </p>
       {error ? <p className="banner">{error}</p> : null}
-      {events === null ? <p>Loading…</p> : null}
+      {events === null ? <ClientLoading title={false} cards={false} /> : null}
       {events?.length === 0 && !error ? <p>No events yet.</p> : null}
       {events?.map((event) => (
         <Link key={event.id} href={event.status === "draft" ? `/organizer/events/${event.id}/edit` : `/organizer/events/${event.id}`} className="card">

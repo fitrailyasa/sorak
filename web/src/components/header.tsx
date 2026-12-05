@@ -90,7 +90,7 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
           </span>
         ) : (
           <span className="row">
-            <span>Loading…</span>
+            <span className="skeleton wait" aria-hidden="true" />
             <DownloadLink href={downloadUrl} />
           </span>
         )}

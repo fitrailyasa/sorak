@@ -1,6 +1,8 @@
-export type PublicSite = { title: string; description: string; hasLogo: boolean; hasFavicon: boolean; logoVersion: number; faviconVersion: number; downloadUrl: string };
+import { emptySocial, socialFrom, type SocialLinks } from "@/lib/social";
 
-const fallback: PublicSite = { title: "sorak", description: "Tickets for the audience, not for scalpers.", hasLogo: false, hasFavicon: false, logoVersion: 0, faviconVersion: 0, downloadUrl: "" };
+export type PublicSite = { title: string; description: string; hasLogo: boolean; hasFavicon: boolean; logoVersion: number; faviconVersion: number; downloadUrl: string; social: SocialLinks };
+
+const fallback: PublicSite = { title: "sorak", description: "Tickets for the audience, not for scalpers.", hasLogo: false, hasFavicon: false, logoVersion: 0, faviconVersion: 0, downloadUrl: "", social: emptySocial() };
 
 export async function loadPublic(): Promise<PublicSite> {
   const api = process.env.API_URL || "http://127.0.0.1:8080";
@@ -16,6 +18,7 @@ export async function loadPublic(): Promise<PublicSite> {
       logoVersion: Number(body.logoVersion) || 0,
       faviconVersion: Number(body.faviconVersion) || 0,
       downloadUrl: typeof body.downloadUrl === "string" ? body.downloadUrl : "",
+      social: socialFrom(body.social),
     };
   } catch {
     return fallback;

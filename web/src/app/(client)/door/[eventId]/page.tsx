@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { notify } from "@/lib/alert";
 import { CodeCamera } from "@/components/code-camera";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
@@ -86,7 +87,7 @@ export default function ScannerPage() {
     }
   }
 
-  if (!allowed) return <p>Loading…</p>;
+  if (!allowed) return <ClientLoading cards={false} />;
 
   return (
     <div className="stack">

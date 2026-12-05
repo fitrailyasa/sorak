@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { GoogleLink, PasswordField } from "@/components/auth-fields";
+import { ClientLoading } from "@/components/client-loading";
 import { publishAuth } from "@/components/auth-sync";
 import { ApiError, api, safeNext } from "@/lib/api-client";
 
@@ -52,7 +53,7 @@ export function LoginForm() {
     }
   }
 
-  if (!ready) return <p>Loading…</p>;
+  if (!ready) return <ClientLoading cards={false} />;
 
   return (
     <div className="stack">

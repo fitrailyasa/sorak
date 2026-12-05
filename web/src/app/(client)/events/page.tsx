@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { CatalogPager, pageOf } from "@/components/catalog-pager";
+import { ClientLoading } from "@/components/client-loading";
 import { EventCatalog } from "@/components/event-catalog";
 import { api } from "@/lib/api-client";
 import { idr } from "@/lib/format";
@@ -23,7 +24,7 @@ export default function EventsPage() {
     <div className="stack">
       <h1>Events</h1>
       {error ? <p className="banner">{error}</p> : null}
-      {events === null ? <p>Loading…</p> : null}
+      {events === null ? <ClientLoading title={false} /> : null}
       {events?.length === 0 ? <p>No events yet.</p> : null}
       {events && events.length > 0 ? (
         <>

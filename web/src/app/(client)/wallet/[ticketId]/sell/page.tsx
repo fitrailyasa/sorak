@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { inRange } from "@/lib/checks";
 import { idr } from "@/lib/format";
@@ -48,7 +49,7 @@ export default function SellPage() {
     }
   }
 
-  if (!ticket && !error) return <p>Loading…</p>;
+  if (!ticket && !error) return <ClientLoading cards={false} />;
   if (!ticket) return <p className="banner">{error}</p>;
 
   return (

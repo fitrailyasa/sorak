@@ -4,6 +4,7 @@ import { CalendarDaysIcon, DoorOpenIcon, MapPinIcon, TicketIcon } from "lucide-r
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { EventPoster } from "@/components/event-poster";
 import { SaleBadge } from "@/components/sale-badge";
 import { ApiError, api, recoverAuth } from "@/lib/api-client";
@@ -73,7 +74,7 @@ export default function EventDetailPage() {
     }
   }
 
-  if (!event && !error) return <p>Loading…</p>;
+  if (!event && !error) return <ClientLoading cards={false} />;
   if (!event) return <p className="banner">{error}</p>;
 
   const remaining = event.classes.reduce((sum, ticketClass) => sum + ticketClass.remaining, 0);

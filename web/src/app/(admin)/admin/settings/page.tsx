@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api-client";
 import { useGrants } from "@/lib/grants";
 import { redirectOk, textLen } from "@/lib/checks";
+import { emptySocial, socialFrom, socialKeys, socialLabels, type SocialLinks } from "@/lib/social";
 
 type Gateway = {
   active: "midtrans" | "paymenku";
@@ -26,6 +27,7 @@ type Settings = {
   description: string;
   otpEnabled: boolean;
   downloadUrl: string;
+  social: SocialLinks;
   hasLogo?: boolean;
   hasFavicon?: boolean;
   logoVersion?: number;
@@ -48,6 +50,7 @@ const empty: Settings = {
   description: "",
   otpEnabled: false,
   downloadUrl: "",
+  social: emptySocial(),
   google: { clientId: "", clientSecret: "", redirectUri: "" },
   twilio: { accountSid: "", authToken: "", from: "" },
   payment: emptyPayment,
@@ -95,7 +98,7 @@ export default function SettingsPage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const paymentSecrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
-  const settingsReady = textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.downloadUrl) && redirectOk(form.google.redirectUri) && redirectOk(form.payment.paymenku.baseUrl) && [form.google.clientId, form.google.clientSecret, form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300) && paymentSecrets.every((item) => item.trim().length <= 500);
+  const settingsReady = textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.downloadUrl) && socialKeys.every((key) => redirectOk(form.social[key])) && redirectOk(form.google.redirectUri) && redirectOk(form.payment.paymenku.baseUrl) && [form.google.clientId, form.google.clientSecret, form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300) && paymentSecrets.every((item) => item.trim().length <= 500);
 
   useEffect(() => {
     api<Settings>("/api/admin/settings")
@@ -103,6 +106,7 @@ export default function SettingsPage() {
         ...empty,
         ...body,
         downloadUrl: body.downloadUrl || "",
+        social: socialFrom(body.social),
         google: { ...empty.google, ...body.google },
         twilio: { ...empty.twilio, ...body.twilio },
         payment: {

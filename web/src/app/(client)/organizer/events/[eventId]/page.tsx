@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
 import type { Overview } from "@/lib/types";
@@ -22,7 +23,7 @@ export default function OverviewPage() {
       });
   }, [params.eventId]);
 
-  if (!overview && !error) return <p>Loading…</p>;
+  if (!overview && !error) return <ClientLoading cards={false} />;
   if (!overview) return <p className="banner">{error}</p>;
 
   return (

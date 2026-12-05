@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ClientLoading } from "@/components/client-loading";
 import { TicketCode } from "@/components/qr-block";
 import { ApiError, api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
@@ -84,7 +85,7 @@ export default function TicketPage() {
     await load();
   }
 
-  if (!ticket && !error) return <p>Loading…</p>;
+  if (!ticket && !error) return <ClientLoading cards={false} />;
   if (!ticket) return <p className="banner">{error}</p>;
 
   return (
