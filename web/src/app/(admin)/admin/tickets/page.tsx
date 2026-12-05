@@ -228,16 +228,17 @@ export default function TicketsPage() {
           </Select>
         </Label>
         <Label className="list-show grid min-w-0 gap-1.5">
-        Show
-        <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value) || 10); setPage(1); }}>
-          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="10">10</SelectItem>
-            <SelectItem value="50">50</SelectItem>
-            <SelectItem value="100">100</SelectItem>
-          </SelectContent>
-        </Select>
-      </Label>
+          Show
+          <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value) || 10); setPage(1); }}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="10">10</SelectItem>
+              <SelectItem value="50">50</SelectItem>
+              <SelectItem value="100">100</SelectItem>
+            </SelectContent>
+          </Select>
+        </Label>
+      </div>
       <BulkSelect path="/api/admin/tickets/bulk" noun="tickets" ids={pick.selected} actions={bulkActions} onFinished={finishBulk} />
       <div className="overflow-x-auto">
         <Table>
