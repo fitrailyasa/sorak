@@ -34,7 +34,13 @@ export default function CheckoutPage() {
       return;
     }
     api<{ hold: HoldView }>(`/api/checkout/holds/${id}`)
-      .then((body) => setHold(body.hold))
+      .then((body) => {
+        if (body.hold.status === "paid" || body.hold.status === "confirming") {
+          window.location.replace("/my-tickets");
+          return;
+        }
+        setHold(body.hold);
+      })
       .catch((caught) => {
         if (recoverAuth(caught, "/events") || denyRole(caught)) return;
         setError(caught instanceof Error ? caught.message : "Failed.");
@@ -59,7 +65,7 @@ export default function CheckoutPage() {
           const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${id}/confirm`, { method: "POST" });
           if (body.paid) {
             window.sessionStorage.removeItem(payingKey(id));
-            window.location.href = "/my-tickets";
+            window.location.replace("/my-tickets");
             return;
           }
         } catch (caught) {

@@ -56,7 +56,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/verify-phone` | Phone and phone code, for a registration that is still pending |
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
-| `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes |
+| `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes. A paid or confirming hold opens My tickets, and so does a gateway check that reports the payment as paid |
 | `/my-tickets` | Upcoming and past tickets for the signed-in buyer. Each owned ticket keeps a small QR beside the details. The list does not show the rotating code or the note that it changes every 30 seconds. Before the doors open it is locked. Inside the window it changes every 30 seconds, the same code as the detail page. After the event, or after a successful scan, the QR is dead and marked with an X. A confirming ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR stays on the page. Before the doors open it is locked. Inside the window it changes every 30 seconds. After the event, or after a successful scan, it is dead and marked with an X. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |

@@ -117,7 +117,7 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert |
 | `/identity` | `tickets.buy` | Name at the door, face check or linked account (simulated, no face stored) |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
-| `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed |
+| `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed. A paid or confirming hold opens My tickets |
 | `/my-tickets` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, and a QR that is locked before the doors, rotating inside the window, and crossed out after the event or a successful scan. Sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
