@@ -15,7 +15,7 @@ The ticket program runs inside the API process. `CHAIN_MODE=memory` is the only 
 
 ## What each store is for
 
-MySQL holds anything that must survive a restart: people, password hashes, sessions, the site row, events, classes, tickets, holds, payments, history, and purchase attempts. The session cookie points at a row here. Flushing Redis does not log anyone out and does not move a ticket.
+MySQL holds anything that must survive a restart: people, password hashes, sessions, the site row, events, classes, tickets, holds, payments, transaction history, ticket history, and purchase attempts. The session cookie points at a row here. Flushing Redis does not log anyone out and does not move a ticket.
 
 Redis holds the limiter keys from [guards](guards.md), with a TTL equal to that bucket's window. Two API processes then share one count. A laptop, and any compose that runs a single API, may leave `REDIS_URL` empty. The process then uses the in-memory limiter, and the count dies when that process stops. A server that runs more than one API must set `REDIS_URL`. Redis is not a cache of ticket ownership and is not a place to put a plaintext one-time code.
 

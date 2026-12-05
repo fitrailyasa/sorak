@@ -545,6 +545,19 @@ CREATE TABLE IF NOT EXISTS payments (
     provider_ref VARCHAR(120) NULL,
     UNIQUE KEY payments_hold (hold_id)
 );
+CREATE TABLE IF NOT EXISTS transaction_history (
+    id VARCHAR(80) PRIMARY KEY,
+    hold_id VARCHAR(80) NOT NULL,
+    person_id VARCHAR(80) NOT NULL,
+    amount BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    provider_ref VARCHAR(120) NULL,
+    time VARCHAR(40) NOT NULL,
+    summary VARCHAR(200) NOT NULL,
+    INDEX transaction_history_hold (hold_id),
+    INDEX transaction_history_time (time)
+);
 CREATE TABLE IF NOT EXISTS settings (
     id VARCHAR(40) PRIMARY KEY,
     title VARCHAR(80) NOT NULL,

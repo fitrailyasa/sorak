@@ -31,7 +31,7 @@ Installed shadcn pieces the admin screens actually mount:
 | Badge | Status (Required, Off, Set, Empty) and each role name |
 | Table | Users, roles, events, categories, and tickets. Column titles are text |
 | Input, Label, Textarea | Search boxes and form fields. The label is the visible name of the field |
-| Select | Page size, the permission filter on roles, event status, the event filter, the category filter, ticket state, and the bulk action on each table. An item value cannot be empty, so "all" means every row and "none" means no bulk action yet |
+| Select | Page size, the permission filter on roles, event status, the event filter, the category filter, ticket state, transaction status, and the bulk action on each table. An item value cannot be empty, so "all" means every row and "none" means no bulk action yet |
 | DropdownMenu, DropdownMenuCheckboxItem | The user role filter. Several roles can stay checked. `closeOnClick` is false so the menu stays open |
 | Checkbox | One box per role in the user modal, one box per permission in the role modal, and one box per row for bulk actions |
 | Switch | The phone-code setting, resale on a category, and verified on a user row |
@@ -40,6 +40,7 @@ Installed shadcn pieces the admin screens actually mount:
 | Pagination | Previous and next around the `page / pages` text |
 | Sheet | Only inside the sidebar, for the narrow-screen panel |
 | Separator | A break inside the settings form |
+| Tabs, TabsList, TabsTrigger, TabsContent | Settings. One tab is visible at a time. The selected tab is the blue one |
 
 `IconButton` is a Button of size `icon-sm` (save on settings uses `icon`) with `aria-label`, a visually hidden label, and a tooltip that repeats that label. Save and Create use the default button: a solid blue fill, a thick border, and a hard shadow, in both modes. Delete uses a solid red fill with the same border and shadow. `RoleBadge` is a Badge: `admin` is `default`, `organizer` is `secondary`, every other role is `outline`. `dialogClass` is `max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg`, passed to `DialogContent` so a tall form scrolls inside the viewport. The dialog's own default width is `sm:max-w-sm`; admin modals replace that.
 
@@ -56,7 +57,7 @@ Icons, and only these:
 | ArrowLeft | The sidebar link back to the client site |
 | LogOut | Logout at the bottom of the sidebar |
 | LogIn | Impersonate |
-| LayoutDashboard, CalendarDays, Tags, Ticket, Users, Settings, Key | Sidebar destinations |
+| LayoutDashboard, CalendarDays, Tags, Ticket, Receipt, Users, Settings, Key | Sidebar destinations |
 | ChevronLeft, ChevronRight | Previous and next page |
 | Badge | Status and role names. The badge is the component. The role name inside it is text |
 
@@ -90,6 +91,7 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 | Published events | `GET /api/events` |
 | Categories | `total` from `GET /api/admin/categories` |
 | Tickets | `total` from `GET /api/admin/tickets` |
+| Transactions | `total` from `GET /api/admin/transactions` |
 | One-time codes | Required or Off, as a badge |
 | Google | Set or Empty, as a badge |
 
@@ -108,7 +110,7 @@ Users, roles, events, categories, and tickets each have a checkbox on the row an
 | Show | 10, 50, or 100. Changing it returns to page 1 |
 | Pages | Previous, next, and the `page / pages` label. Past the end is an empty page with the real total |
 
-Create and edit open a modal. Delete sits beside edit on the row and confirms in SweetAlert. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is also refused when a ticket, hold, or event still points at the account.
+Create and edit open a modal. Delete sits beside edit on the row and confirms in SweetAlert. The row is not a form. Fields: name, email, phone, password, and one checkbox per role that exists. Password is required on create. On edit, a blank password keeps the current hash. The last admin cannot be removed and cannot lose the admin role. Delete is refused when a ticket, an open or confirming checkout, or an event still points at the account. A finished checkout does not block it, and those holds are removed with the account.
 
 The Verified column is a switch. It needs `edit-user`. On marks the email verified, and the phone verified, so a manual registration can sign in without the code. Off clears the email verification, signs that account out, and the next login asks for the email code again. You cannot turn off your own row.
 
@@ -116,7 +118,11 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 ## Settings
 
-`/admin/settings` requires `admin.settings`. The form is on the page. There is no modal. Fields: title (80), description (400), an optional download link (300, `http` or `https`), optional social links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon), a logo and a favicon, the phone-code switch (default off; manual registration still verifies email), Google client id, secret, and redirect URI, the checkout gateway, Midtrans, Paymenku, Twilio account SID, token, and sender. A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Saving one turns the other off for checkout. Both key sets stay on the row. Save writes the `site` row. The public description is English and is stored on the site row.
+`/admin/settings` requires `admin.settings`. The form is on the page, split into tabs. There is no modal. Each tab has its own Save. Save writes that tab only. Unsaved edits on the other tabs stay on the screen and are not stored. The tabs are Site, Social, Google, Payment, and Twilio.
+
+Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, Midtrans, and Paymenku. Twilio holds the account SID, token, and sender.
+
+A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Saving Payment turns the other gateway off for checkout. Both key sets stay on the row. The public description is English and is stored on the site row.
 
 ## Roles
 
@@ -183,6 +189,18 @@ Create and edit open a modal. Delete sits beside edit on every row and confirms 
 | Show | 10, 50, or 100 |
 
 Columns are number, event, category, seat, state, holder, listing price, and the edit and delete actions. A `redeemed` row also says Already used. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table. Create asks for a published category, a state of `owned`, `listed`, `held`, or `redeemed`, a holder, and a listing price when the state is `listed`. Edit can also set `issued` when that seat was minted.
+
+## Transactions
+
+`/admin/transactions` requires `view-dashboard`. The list is one page of `transaction_history`. It is read only.
+
+| Control | Rule |
+| --- | --- |
+| Search | Buyer name, email, event, category, checkout id, or summary. Sent as `q` |
+| Status | All, or `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired` |
+| Show | 10, 50, or 100 |
+
+Columns are time, buyer, event, category, kind, amount, status, summary, and the gateway reference. The buyer name links to the user list. The event name links to the event list. An empty name or reference is a dash. Amounts are integer rupiah. A new line is written when checkout starts, when the payment page opens, and when the status becomes confirming, paid, failed, cancelled, or expired. The same status and the same sentence are not stored twice in a row.
 
 ## Limits
 

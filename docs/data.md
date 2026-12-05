@@ -62,7 +62,9 @@ An existing database does not gain `surface` from `CREATE TABLE IF NOT EXISTS`. 
 | `hold_origin` | `0` when no hold is active, `1` primary, `2` resale |
 | `primary_done` | `1` after the primary sale has completed |
 
-`holds`: `id`, `person_id`, `class_id`, `amount`, `status`, `kind` (`primary` or `resale`), `expires_at`, `ticket_ids`. One hold lasts 10 minutes. `payments` has one row per hold (`hold_id` is unique): `amount`, `status`, `created_at`.
+`holds`: `id`, `person_id`, `class_id`, `amount`, `status`, `kind` (`primary` or `resale`), `expires_at`, `ticket_ids`. One hold lasts 10 minutes. `payments` has one row per hold (`hold_id` is unique): `amount`, `status`, `created_at`. That row keeps the latest payment status.
+
+`transaction_history` appends one row each time a checkout changes status: `hold_id`, `person_id`, `amount`, `status` (`open`, `confirming`, `paid`, `failed`, `cancelled`, `expired`), `kind`, `provider_ref`, `time`, `summary`. The same status and summary are not written twice in a row. A checkout that already exists when the table is added gets one row for its current status. The admin list is `GET /api/admin/transactions`.
 
 `history`: `ticket_id`, `type` (`issued`, `purchased`, `listed`, `resale`, `redeemed`), `time`, `summary`. The summary is the plain sentence on the ticket.
 

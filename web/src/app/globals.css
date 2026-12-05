@@ -201,6 +201,9 @@ html.admin-skin button.swal2-styled:hover { transform: translate(2px, 2px); box-
 html.admin-skin [data-slot="sidebar-menu-button"] { border-radius: 0; }
 html.admin-skin [data-slot="sidebar-menu-button"][data-active] { border: 2px solid var(--foreground); box-shadow: 2px 2px 0 var(--neo-shadow); }
 html.admin-skin [data-slot="badge"], html.admin-skin [data-slot="toggle-group"] { border: 2px solid var(--foreground); border-radius: 0; box-shadow: 2px 2px 0 var(--neo-shadow); }
+html.admin-skin [data-slot="tabs-trigger"] { border: 3px solid var(--foreground); border-radius: 0; box-shadow: 3px 3px 0 var(--neo-shadow); background: var(--card); color: var(--foreground); font-weight: 700; }
+html.admin-skin [data-slot="tabs-trigger"][aria-selected="true"] { background: #7ecbff; color: #111; }
+html.admin-skin [data-slot="tabs-trigger"]:hover { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--neo-shadow); }
 html.admin-skin [data-slot="table-container"], html.admin-skin [data-slot="table"], html.admin-skin [data-slot="table-row"], html.admin-skin [data-slot="table-cell"], html.admin-skin [data-slot="table-head"], html.admin-skin .overflow-x-auto:has([data-slot="table"]) { background-image: none; }
 html.admin-skin [data-slot="table-container"], html.admin-skin [data-slot="table"], html.admin-skin [data-slot="table-row"], html.admin-skin [data-slot="table-cell"], html.admin-skin .overflow-x-auto:has([data-slot="table"]) { background-color: #fffdf6; color: #111; }
 html.admin-skin [data-slot="table-row"]:hover, html.admin-skin [data-slot="table-row"]:hover > [data-slot="table-cell"] { background-color: #d7ecff; color: #111; }

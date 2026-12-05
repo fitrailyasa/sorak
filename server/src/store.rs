@@ -183,6 +183,7 @@ impl Store {
             } else {
                 crate::seed::logins(conn).map_err(db_err)?;
             }
+            backfill_transactions(conn)?;
             Ok(())
         })
     }
@@ -190,7 +191,7 @@ impl Store {
     pub fn reset(&self) -> ApiResult<Value> {
         self.with(|conn| {
             conn.execute_batch(
-                "DELETE FROM payments; DELETE FROM attempts; DELETE FROM history; DELETE FROM holds; DELETE FROM tickets; DELETE FROM classes; DELETE FROM events; DELETE FROM otps; DELETE FROM pending; DELETE FROM sessions; DELETE FROM people;",
+                "DELETE FROM transaction_history; DELETE FROM payments; DELETE FROM attempts; DELETE FROM history; DELETE FROM holds; DELETE FROM tickets; DELETE FROM classes; DELETE FROM events; DELETE FROM otps; DELETE FROM pending; DELETE FROM sessions; DELETE FROM people;",
             ).map_err(db_err)?;
             crate::seed::apply(conn).map_err(db_err)?;
             Ok(json!({ "reset": true }))
@@ -867,6 +868,7 @@ impl Store {
             }
             release_hold(&tx, &hold, chain.as_deref())?;
             tx.execute("UPDATE holds SET status = 'cancelled' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+            add_transaction(&tx, &hold, "cancelled", transaction_summary("cancelled"))?;
             tx.commit().map_err(db_err)?;
             Ok(json!({ "cancelled": true }))
         })
@@ -898,6 +900,7 @@ impl Store {
             } else if result == "fail" {
                 release_hold(&tx, &hold, chain.as_deref())?;
                 tx.execute("UPDATE holds SET status = 'failed' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+                add_transaction(&tx, &hold, "failed", transaction_summary("failed"))?;
                 hold.status = "failed".into();
             } else if result == "confirming" {
                 record_payment(&tx, &hold, "confirming")?;
@@ -931,6 +934,7 @@ impl Store {
             let reference = started.get("reference").and_then(Value::as_str).unwrap_or("").trim();
             if !reference.is_empty() {
                 remember_gateway(conn, &hold, reference)?;
+                add_transaction(conn, &hold, "open", "Payment page opened.")?;
             }
             Ok(started)
         })
@@ -1012,6 +1016,7 @@ impl Store {
             settle_hold(&tx, &hold, chain.as_deref())?;
             tx.execute("UPDATE holds SET status = 'paid' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
             tx.execute("UPDATE payments SET status = 'paid' WHERE hold_id = ?1", params![hold.id]).map_err(db_err)?;
+            add_transaction(&tx, &hold, "paid", transaction_summary("paid"))?;
             hold.status = "paid".into();
             let view = hold_view(&tx, &hold)?;
             tx.commit().map_err(db_err)?;
@@ -1735,6 +1740,27 @@ impl Store {
         })
     }
 
+    pub fn admin_transactions(&self, session: &str, q: &str, status: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+        let (q, page, page_size) = list_page(q, page, page_size)?;
+        let status = transaction_status_filter(status)?;
+        self.with(|conn| {
+            require_any(conn, session, &["view-dashboard"])?;
+            let (limit, offset) = page_window(page, page_size)?;
+            let pattern = like_contains(&q);
+            let where_sql = "(LOWER(IFNULL(p.display_name, '')) LIKE ?1 OR LOWER(IFNULL(p.email, '')) LIKE ?1 OR LOWER(IFNULL(e.name, '')) LIKE ?1 OR LOWER(IFNULL(c.name, '')) LIKE ?1 OR LOWER(th.hold_id) LIKE ?1 OR LOWER(th.summary) LIKE ?1) AND (?2 = '' OR th.status = ?2)";
+            let total: i64 = conn.query_row(
+                &format!("SELECT COUNT(*) FROM transaction_history th LEFT JOIN holds h ON h.id = th.hold_id LEFT JOIN classes c ON c.id = h.class_id LEFT JOIN events e ON e.id = c.event_id LEFT JOIN people p ON p.id = th.person_id WHERE {where_sql}"),
+                params![pattern, status],
+                |row| row.get(0),
+            ).map_err(db_err)?;
+            let stmt = conn.prepare(&format!(
+                "SELECT th.id, th.time, th.status, th.kind, th.amount, th.summary, th.hold_id, IFNULL(p.display_name, ''), IFNULL(p.email, ''), IFNULL(e.name, ''), IFNULL(c.name, ''), IFNULL(th.provider_ref, '') FROM transaction_history th LEFT JOIN holds h ON h.id = th.hold_id LEFT JOIN classes c ON c.id = h.class_id LEFT JOIN events e ON e.id = c.event_id LEFT JOIN people p ON p.id = th.person_id WHERE {where_sql} ORDER BY th.time DESC, th.id DESC LIMIT {limit} OFFSET {offset}"
+            )).map_err(db_err)?;
+            let transactions = stmt.query_map(params![pattern, status], read_transaction).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(json!({ "transactions": transactions, "page": page, "pageSize": page_size, "total": total }))
+        })
+    }
+
     pub fn admin_create_ticket(&self, session: &str, body: &Value) -> ApiResult<Value> {
         let category_id = body.get("categoryId").and_then(Value::as_str).unwrap_or("").trim().to_string();
         if category_id.is_empty() {
@@ -2088,6 +2114,7 @@ fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&so
     for ticket_id in &hold.ticket_ids {
         conn.execute("UPDATE tickets SET hold_id = ?1 WHERE id = ?2", params![hold.id, ticket_id]).map_err(db_err)?;
     }
+    add_transaction(conn, &hold, "open", transaction_summary("open"))?;
     Ok(hold)
 }
 
@@ -2229,6 +2256,7 @@ fn expire_holds(conn: &Connection, chain: Option<&sorak::svm::Ledger>) -> ApiRes
             continue;
         }
         conn.execute("UPDATE holds SET status = 'expired' WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+        add_transaction(conn, &hold, "expired", transaction_summary("expired"))?;
     }
     Ok(())
 }
@@ -2335,12 +2363,57 @@ fn save_ticket(conn: &Connection, ticket: &TicketRow) -> ApiResult<()> {
     Ok(())
 }
 
+fn transaction_summary(status: &str) -> &'static str {
+    match status {
+        "confirming" => "Payment is confirming.",
+        "paid" => "Payment received.",
+        "failed" => "Payment failed.",
+        "cancelled" => "Checkout cancelled.",
+        "expired" => "Checkout expired.",
+        _ => "Checkout started.",
+    }
+}
+
+fn add_transaction(conn: &Connection, hold: &HoldRow, status: &str, summary: &str) -> ApiResult<()> {
+    add_transaction_at(conn, hold, status, summary, &now_stamp())
+}
+
+fn add_transaction_at(conn: &Connection, hold: &HoldRow, status: &str, summary: &str, time: &str) -> ApiResult<()> {
+    let latest: Option<(String, String)> = conn.query_row(
+        "SELECT status, summary FROM transaction_history WHERE hold_id = ?1 ORDER BY time DESC, id DESC LIMIT 1",
+        params![hold.id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional().map_err(db_err)?;
+    if latest.as_ref().is_some_and(|(found, text)| found == status && text == summary) {
+        return Ok(());
+    }
+    let provider = gateway_ref(conn, &hold.id)?;
+    let provider = if provider.is_empty() { None } else { Some(provider) };
+    conn.execute(
+        "INSERT INTO transaction_history (id, hold_id, person_id, amount, status, kind, provider_ref, time, summary) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![Uuid::new_v4().to_string(), hold.id, hold.person_id, hold.amount, status, hold.kind, provider, time, summary],
+    ).map_err(db_err)?;
+    Ok(())
+}
+
+fn backfill_transactions(conn: &Connection) -> ApiResult<()> {
+    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds h WHERE NOT EXISTS (SELECT 1 FROM transaction_history th WHERE th.hold_id = h.id)").map_err(db_err)?;
+    let holds = stmt.query_map(params![], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+    drop(stmt);
+    for hold in holds {
+        let time: Option<String> = conn.query_row("SELECT created_at FROM payments WHERE hold_id = ?1", params![hold.id], |row| row.get(0)).optional().map_err(db_err)?;
+        let time = time.unwrap_or_else(|| hold.expires_at.clone());
+        add_transaction_at(conn, &hold, &hold.status, transaction_summary(&hold.status), &time)?;
+    }
+    Ok(())
+}
+
 fn record_payment(conn: &Connection, hold: &HoldRow, status: &str) -> ApiResult<()> {
     conn.execute(
         "INSERT INTO payments (id, hold_id, amount, status, created_at) VALUES (?1,?2,?3,?4,?5) ON DUPLICATE KEY UPDATE status = ?4",
         params![Uuid::new_v4().to_string(), hold.id, hold.amount, status, now_stamp()],
     ).map_err(db_err)?;
-    Ok(())
+    add_transaction(conn, hold, status, transaction_summary(status))
 }
 
 fn remember_gateway(conn: &Connection, hold: &HoldRow, reference: &str) -> ApiResult<()> {
@@ -2902,6 +2975,13 @@ fn ticket_state_filter(state: &str) -> ApiResult<String> {
     }
 }
 
+fn transaction_status_filter(status: &str) -> ApiResult<String> {
+    match status.trim() {
+        "" | "open" | "confirming" | "paid" | "failed" | "cancelled" | "expired" => Ok(status.trim().to_string()),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown status.")),
+    }
+}
+
 fn filter_id(raw: &str) -> ApiResult<String> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -3014,6 +3094,28 @@ fn read_admin_category(row: &Row) -> db::Result<Value> {
         "quantity": row.get::<i64>(4)?, "facePrice": row.get::<i64>(5)?, "perPersonLimit": row.get::<i64>(6)?,
         "resaleAllowed": row.get::<i64>(7)? == 1, "capPercent": row.get::<Option<i64>>(8)?, "issuedCount": row.get::<i64>(9)?,
         "eventStatus": row.get::<String>(10)?, "enabled": row.get::<i64>(11)? == 1
+    }))
+}
+
+fn read_transaction(row: &Row) -> db::Result<Value> {
+    let buyer: String = row.get(7)?;
+    let email: String = row.get(8)?;
+    let event: String = row.get(9)?;
+    let category: String = row.get(10)?;
+    let reference: String = row.get(11)?;
+    Ok(json!({
+        "id": row.get::<String>(0)?,
+        "time": row.get::<String>(1)?,
+        "status": row.get::<String>(2)?,
+        "kind": row.get::<String>(3)?,
+        "amount": row.get::<i64>(4)?,
+        "summary": row.get::<String>(5)?,
+        "holdId": row.get::<String>(6)?,
+        "buyerName": if buyer.is_empty() { Value::Null } else { Value::String(buyer) },
+        "buyerEmail": if email.is_empty() { Value::Null } else { Value::String(email) },
+        "eventName": if event.is_empty() { Value::Null } else { Value::String(event) },
+        "categoryName": if category.is_empty() { Value::Null } else { Value::String(category) },
+        "reference": if reference.is_empty() { Value::Null } else { Value::String(reference) }
     }))
 }
 
@@ -3281,12 +3383,17 @@ fn remove_user(conn: &Connection, person_id: &str) -> ApiResult<()> {
         return Err(ApiError::new(StatusCode::CONFLICT, "Keep at least one admin."));
     }
     if account_in_use(conn, person_id)? {
-        return Err(ApiError::new(StatusCode::CONFLICT, "This account still has a ticket, hold, or event."));
+        return Err(ApiError::new(StatusCode::CONFLICT, "This account still has a ticket, an open checkout, or an event."));
     }
-    conn.execute("DELETE FROM sessions WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
-    conn.execute("DELETE FROM pending WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
-    conn.execute("DELETE FROM attempts WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
-    conn.execute("DELETE FROM people WHERE id = ?1", params![person_id]).map_err(db_err)?;
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    tx.execute("DELETE FROM sessions WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    tx.execute("DELETE FROM pending WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    tx.execute("DELETE FROM attempts WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    tx.execute("DELETE payments FROM payments INNER JOIN holds ON holds.id = payments.hold_id WHERE holds.person_id = ?1", params![person_id]).map_err(db_err)?;
+    tx.execute("DELETE FROM transaction_history WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    tx.execute("DELETE FROM holds WHERE person_id = ?1", params![person_id]).map_err(db_err)?;
+    tx.execute("DELETE FROM people WHERE id = ?1", params![person_id]).map_err(db_err)?;
+    tx.commit().map_err(db_err)?;
     Ok(())
 }
 
@@ -3639,7 +3746,7 @@ fn account_in_use(conn: &Connection, id: &str) -> ApiResult<bool> {
     if tickets > 0 {
         return Ok(true);
     }
-    let holds: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE person_id = ?1", params![id], |row| row.get(0)).map_err(db_err)?;
+    let holds: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE person_id = ?1 AND status IN ('open', 'confirming')", params![id], |row| row.get(0)).map_err(db_err)?;
     if holds > 0 {
         return Ok(true);
     }
@@ -4468,6 +4575,13 @@ mod tests {
         }).expect("payments")
     }
 
+    fn transaction_count(store: &Store, hold_id: &str, status: &str) -> i64 {
+        store.with(|conn| {
+            let count: i64 = conn.query_row("SELECT COUNT(*) FROM transaction_history WHERE hold_id = ?1 AND status = ?2", params![hold_id, status], |row| row.get(0)).map_err(db_err)?;
+            Ok(count)
+        }).expect("transaction history")
+    }
+
     #[test]
     fn list_bounds_escape_wildcards_and_reject_a_huge_page() {
         assert_eq!(like_contains("%"), "%\\%%");
@@ -4659,6 +4773,11 @@ mod tests {
         assert_eq!(store.pay(&buyer, &paid_id, &json!({ "result": "success" })).unwrap()["hold"]["status"], "paid");
         assert_eq!(store.pay(&buyer, &paid_id, &json!({ "result": "success" })).unwrap()["hold"]["status"], "paid");
         assert_eq!(payment_rows(&store, &paid_id), 1);
+        assert_eq!(transaction_count(&store, &hold_id, "open"), 1);
+        assert_eq!(transaction_count(&store, &hold_id, "expired"), 1);
+        assert_eq!(transaction_count(&store, failed["hold"]["id"].as_str().unwrap(), "failed"), 1);
+        assert_eq!(transaction_count(&store, &paid_id, "open"), 1);
+        assert_eq!(transaction_count(&store, &paid_id, "paid"), 1);
         assert_eq!(store.event(&event_id, None).unwrap()["classes"][0]["remaining"], 1);
         assert_eq!(store.wallet(&buyer).unwrap()["upcoming"].as_array().unwrap().len(), 1);
         let ticket_id = store.wallet(&buyer).unwrap()["upcoming"][0]["id"].as_str().unwrap().to_string();
@@ -4822,8 +4941,26 @@ mod tests {
         })).unwrap();
         assert!(store.login("baru@example.com", "password").is_ok());
         assert!(store.delete_user(&admin, "p-login-admin").is_err());
-        assert_eq!(store.delete_user(&admin, "p-sari").unwrap_err().message, "This account still has a ticket, hold, or event.");
+        assert_eq!(store.delete_user(&admin, "p-sari").unwrap_err().message, "This account still has a ticket, an open checkout, or an event.");
+        store.with(|conn| {
+            conn.execute(
+                "INSERT INTO holds (id, person_id, class_id, amount, status, kind, expires_at, ticket_ids) VALUES ('hold-baru', ?1, 'cls-konser-reguler', 1, 'paid', 'primary', '2000-01-01T00:00:00.000Z', '[]')",
+                params![fresh_id],
+            ).map_err(db_err)?;
+            conn.execute(
+                "INSERT INTO payments (id, hold_id, amount, status, created_at) VALUES ('pay-baru', 'hold-baru', 1, 'paid', '2000-01-01T00:00:00.000Z')",
+                params![],
+            ).map_err(db_err)?;
+            Ok(())
+        }).unwrap();
         assert!(store.delete_user(&admin, fresh_id).unwrap()["deleted"].as_bool().unwrap());
+        store.with(|conn| {
+            let holds: i64 = conn.query_row("SELECT COUNT(*) FROM holds WHERE id = 'hold-baru'", params![], |row| row.get(0)).map_err(db_err)?;
+            let payments: i64 = conn.query_row("SELECT COUNT(*) FROM payments WHERE hold_id = 'hold-baru'", params![], |row| row.get(0)).map_err(db_err)?;
+            assert_eq!(holds, 0);
+            assert_eq!(payments, 0);
+            Ok(())
+        }).unwrap();
         assert!(store.create_role(&admin, &json!({ "role": "usher", "permissions": [] })).is_err());
         assert_eq!(store.create_role(&admin, &json!({ "role": "usher", "permissions": ["not.real"] })).unwrap_err().message, "Unknown permission.");
         let role = store.create_role(&admin, &json!({ "role": "usher", "permissions": ["door.scan"] })).unwrap();

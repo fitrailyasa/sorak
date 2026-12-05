@@ -7,9 +7,9 @@ import { CheckIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api-client";
 import { useGrants } from "@/lib/grants";
@@ -37,6 +37,16 @@ type Settings = {
   payment: Gateway;
 };
 
+type Tab = "site" | "social" | "google" | "payment" | "twilio";
+
+const tabs: { id: Tab; label: string }[] = [
+  { id: "site", label: "Site" },
+  { id: "social", label: "Social" },
+  { id: "google", label: "Google" },
+  { id: "payment", label: "Payment" },
+  { id: "twilio", label: "Twilio" },
+];
+
 const channels = ["qris", "dana", "ovo", "gopay", "shopeepay", "linkaja", "bca_va", "bni_va", "bri_va", "mandiri_va", "permata_va", "cimb_va", "danamon_va", "maybank_va", "bsi_va", "muamalat_va", "alfamart", "indomaret"];
 
 const emptyPayment: Gateway = {
@@ -55,6 +65,59 @@ const empty: Settings = {
   twilio: { accountSid: "", authToken: "", from: "" },
   payment: emptyPayment,
 };
+
+function normalize(body: Settings): Settings {
+  return {
+    ...empty,
+    ...body,
+    downloadUrl: body.downloadUrl || "",
+    social: socialFrom(body.social),
+    google: { ...empty.google, ...body.google },
+    twilio: { ...empty.twilio, ...body.twilio },
+    payment: {
+      ...emptyPayment,
+      ...body.payment,
+      active: body.payment?.active === "paymenku" ? "paymenku" : "midtrans",
+      midtrans: { ...emptyPayment.midtrans, ...body.payment?.midtrans },
+      paymenku: { ...emptyPayment.paymenku, ...body.payment?.paymenku },
+    },
+  };
+}
+
+function tabReady(tab: Tab, form: Settings): boolean {
+  if (tab === "site") return textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.downloadUrl);
+  if (tab === "social") return socialKeys.every((key) => redirectOk(form.social[key]));
+  if (tab === "google") return redirectOk(form.google.redirectUri) && [form.google.clientId, form.google.clientSecret].every((item) => item.trim().length <= 300);
+  if (tab === "payment") {
+    const secrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
+    return redirectOk(form.payment.paymenku.baseUrl) && secrets.every((item) => item.trim().length <= 500);
+  }
+  return [form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300);
+}
+
+function withTab(tab: Tab, saved: Settings, form: Settings): Settings {
+  if (tab === "site") return { ...saved, title: form.title, description: form.description, otpEnabled: form.otpEnabled, downloadUrl: form.downloadUrl };
+  if (tab === "social") return { ...saved, social: form.social };
+  if (tab === "google") return { ...saved, google: form.google };
+  if (tab === "payment") return { ...saved, payment: form.payment };
+  return { ...saved, twilio: form.twilio };
+}
+
+function keepDrafts(tab: Tab, current: Settings, next: Settings): Settings {
+  return {
+    ...next,
+    title: tab === "site" ? next.title : current.title,
+    description: tab === "site" ? next.description : current.description,
+    otpEnabled: tab === "site" ? next.otpEnabled : current.otpEnabled,
+    downloadUrl: tab === "site" ? next.downloadUrl : current.downloadUrl,
+    social: tab === "social" ? next.social : current.social,
+    google: tab === "google" ? next.google : current.google,
+    payment: tab === "payment" ? next.payment : current.payment,
+    twilio: tab === "twilio" ? next.twilio : current.twilio,
+    logoVersion: current.logoVersion ?? next.logoVersion,
+    faviconVersion: current.faviconVersion ?? next.faviconVersion,
+  };
+}
 
 function BrandFile({ label, kind, hint, ready, version, canEdit, onSaved }: { label: string; kind: "logo" | "favicon"; hint: string; ready: boolean; version: number; canEdit: boolean; onSaved: () => void }) {
   const [stamp, setStamp] = useState(version);
@@ -92,42 +155,48 @@ function BrandFile({ label, kind, hint, ready, version, canEdit, onSaved }: { la
   );
 }
 
+function TabSave({ tab, ready, canEdit, busy, notice, onSave }: { tab: Tab; ready: boolean; canEdit: boolean; busy: boolean; notice: { tab: Tab; tone: "ok" | "error"; text: string } | null; onSave: () => void }) {
+  return (
+    <div className="grid gap-3">
+      {canEdit ? <IconButton label="Save" size="icon" disabled={!ready || busy} onClick={onSave}><CheckIcon /></IconButton> : null}
+      {notice?.tab === tab ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const [form, setForm] = useState<Settings>(empty);
+  const [saved, setSaved] = useState<Settings | null>(null);
+  const [tab, setTab] = useState<Tab>("site");
   const grants = useGrants();
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const paymentSecrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
-  const settingsReady = textLen(form.title, 1, 80) && textLen(form.description, 1, 400) && redirectOk(form.downloadUrl) && socialKeys.every((key) => redirectOk(form.social[key])) && redirectOk(form.google.redirectUri) && redirectOk(form.payment.paymenku.baseUrl) && [form.google.clientId, form.google.clientSecret, form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300) && paymentSecrets.every((item) => item.trim().length <= 500);
+  const [notice, setNotice] = useState<{ tab: Tab; tone: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canEdit = grants.can("edit-settings");
 
   useEffect(() => {
     api<Settings>("/api/admin/settings")
-      .then((body) => setForm({
-        ...empty,
-        ...body,
-        downloadUrl: body.downloadUrl || "",
-        social: socialFrom(body.social),
-        google: { ...empty.google, ...body.google },
-        twilio: { ...empty.twilio, ...body.twilio },
-        payment: {
-          ...emptyPayment,
-          ...body.payment,
-          active: body.payment?.active === "paymenku" ? "paymenku" : "midtrans",
-          midtrans: { ...emptyPayment.midtrans, ...body.payment?.midtrans },
-          paymenku: { ...emptyPayment.paymenku, ...body.payment?.paymenku },
-        },
-      }))
-      .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
+      .then((body) => {
+        const next = normalize(body);
+        setForm(next);
+        setSaved(next);
+      })
+      .catch((caught) => setNotice({ tab: "site", tone: "error", text: caught instanceof Error ? caught.message : "Failed." }));
   }, []);
 
-  async function save() {
-    setError("");
-    setSaved(false);
+  async function save(nextTab: Tab) {
+    if (!saved) return;
+    setNotice(null);
+    setBusy(true);
     try {
-      setForm(await api<Settings>("/api/admin/settings", { method: "PUT", body: JSON.stringify(form) }));
-      setSaved(true);
+      const body = await api<Settings>("/api/admin/settings", { method: "PUT", body: JSON.stringify(withTab(nextTab, saved, form)) });
+      const next = normalize(body);
+      setSaved(next);
+      setForm((current) => keepDrafts(nextTab, current, next));
+      setNotice({ tab: nextTab, tone: "ok", text: "Settings saved." });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed.");
+      setNotice({ tab: nextTab, tone: "error", text: caught instanceof Error ? caught.message : "Failed." });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -135,163 +204,171 @@ export default function SettingsPage() {
     <Card>
       <CardHeader>
         <CardTitle className="text-2xl">Settings</CardTitle>
-        <CardDescription>These values are saved on the server. The theme stays in this browser.</CardDescription>
+        <CardDescription>Each tab saves only its own fields. The theme stays in this browser.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4">
-        <div className="grid gap-4 md:grid-cols-2">
-          <Label className="grid gap-2">
-            Site title
-            <Input value={form.title} maxLength={80} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-          </Label>
-          <Label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-            <span className="grid gap-1">
-              Require a phone code
-              <span className="text-sm text-muted-foreground">Manual registration always verifies email.</span>
-              <ToneBadge tone={form.otpEnabled ? "required" : "off"}>{form.otpEnabled ? "Required" : "Off"}</ToneBadge>
-            </span>
-            <Switch checked={form.otpEnabled} onCheckedChange={(checked) => setForm({ ...form, otpEnabled: checked })} />
-          </Label>
-        </div>
-        <Label className="grid gap-2">
-          Description
-          <Textarea value={form.description} maxLength={400} onChange={(event) => setForm({ ...form, description: event.target.value })} />
-        </Label>
-        <Label className="grid gap-2">
-          Download link
-          <Input value={form.downloadUrl} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, downloadUrl: event.target.value })} />
-          <span className="text-sm text-muted-foreground">Shown as a download icon beside Register. Leave it empty to hide the button.</span>
-        </Label>
-        <h2 className="text-lg font-medium">Social</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          {socialKeys.map((key) => (
-            <Label key={key} className="grid gap-2">
-              {socialLabels[key]}
-              <Input value={form.social[key]} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, social: { ...form.social, [key]: event.target.value } })} />
+      <CardContent>
+        <Tabs value={tab} onValueChange={(value) => { setTab(value as Tab); setNotice(null); }}>
+          <TabsList>
+            {tabs.map((item) => <TabsTrigger key={item.id} value={item.id}>{item.label}</TabsTrigger>)}
+          </TabsList>
+          <TabsContent value="site">
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Site title
+                <Input value={form.title} maxLength={80} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+              </Label>
+              <Label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                <span className="grid gap-1">
+                  Require a phone code
+                  <span className="text-sm text-muted-foreground">Manual registration always verifies email.</span>
+                  <ToneBadge tone={form.otpEnabled ? "required" : "off"}>{form.otpEnabled ? "Required" : "Off"}</ToneBadge>
+                </span>
+                <Switch checked={form.otpEnabled} onCheckedChange={(checked) => setForm({ ...form, otpEnabled: checked })} />
+              </Label>
+            </div>
+            <Label className="grid gap-2">
+              Description
+              <Textarea value={form.description} maxLength={400} onChange={(event) => setForm({ ...form, description: event.target.value })} />
             </Label>
-          ))}
-        </div>
-        <p className="text-sm text-muted-foreground">Each link is optional. An empty one hides that icon in the footer.</p>
-        <div className="grid gap-4 md:grid-cols-2">
-          <BrandFile label="Logo" kind="logo" hint="JPEG or PNG, up to 2 MB. Saved as a compressed WebP." ready={Boolean(form.hasLogo)} version={form.logoVersion ?? 0} canEdit={grants.can("edit-settings")} onSaved={() => setForm((current) => ({ ...current, hasLogo: true, logoVersion: Date.now() }))} />
-          <BrandFile label="Favicon" kind="favicon" hint="JPEG or PNG, up to 2 MB. Saved as a compressed ICO." ready={Boolean(form.hasFavicon)} version={form.faviconVersion ?? 0} canEdit={grants.can("edit-settings")} onSaved={() => setForm((current) => ({ ...current, hasFavicon: true, faviconVersion: Date.now() }))} />
-        </div>
-        <Separator />
-        <h2 className="text-lg font-medium">Google</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Label className="grid gap-2">
-            Client ID
-            <Input value={form.google.clientId} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, clientId: event.target.value } })} />
-          </Label>
-          <Label className="grid gap-2">
-            Client secret
-            <Input value={form.google.clientSecret} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, clientSecret: event.target.value } })} />
-          </Label>
-          <Label className="grid gap-2 md:col-span-2">
-            Redirect URI
-            <Input value={form.google.redirectUri} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, redirectUri: event.target.value } })} />
-          </Label>
-        </div>
-        <Separator />
-        <h2 className="text-lg font-medium">Payment</h2>
-        <p className="text-sm text-muted-foreground">Checkout charges rupiah through the selected gateway. The other set of keys stays saved and unused. The chain mints the ticket after that payment is confirmed.</p>
-        <Label className="grid gap-2 md:max-w-sm">
-          Gateway used for checkout
-          <Select value={form.payment.active} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, active: value === "paymenku" ? "paymenku" : "midtrans" } })}>
-            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="midtrans">Midtrans</SelectItem>
-              <SelectItem value="paymenku">Paymenku</SelectItem>
-            </SelectContent>
-          </Select>
-        </Label>
-        <h3 className="font-medium">Midtrans</h3>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Label className="grid gap-2">
-            Server key
-            <Input value={form.payment.midtrans.serverKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, serverKey: event.target.value } } })} />
-          </Label>
-          <Label className="grid gap-2">
-            Client key
-            <Input value={form.payment.midtrans.clientKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, clientKey: event.target.value } } })} />
-          </Label>
-          <Label className="grid gap-2">
-            Environment
-            <Select value={form.payment.midtrans.isProduction ? "production" : "sandbox"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, isProduction: value === "production" } } })}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="sandbox">Sandbox</SelectItem>
-                <SelectItem value="production">Production</SelectItem>
-              </SelectContent>
-            </Select>
-          </Label>
-          <Label className="grid gap-2">
-            Sanitized
-            <Select value={form.payment.midtrans.isSanitized ? "yes" : "no"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, isSanitized: value !== "no" } } })}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="yes">Yes</SelectItem>
-                <SelectItem value="no">No</SelectItem>
-              </SelectContent>
-            </Select>
-          </Label>
-          <Label className="grid gap-2">
-            3DS
-            <Select value={form.payment.midtrans.is3ds ? "yes" : "no"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, is3ds: value !== "no" } } })}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="yes">Yes</SelectItem>
-                <SelectItem value="no">No</SelectItem>
-              </SelectContent>
-            </Select>
-          </Label>
-        </div>
-        <p className="text-xs text-muted-foreground">Notification URL: <code>/api/payments/midtrans</code></p>
-        <h3 className="font-medium">Paymenku</h3>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Label className="grid gap-2 md:col-span-2">
-            Base URL
-            <Input value={form.payment.paymenku.baseUrl} maxLength={300} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, baseUrl: event.target.value } } })} />
-          </Label>
-          <Label className="grid gap-2">
-            Secret token
-            <Input value={form.payment.paymenku.token} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, token: event.target.value } } })} />
-          </Label>
-          <Label className="grid gap-2">
-            Webhook secret
-            <Input value={form.payment.paymenku.webhookSecret} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, webhookSecret: event.target.value } } })} />
-          </Label>
-          <Label className="grid gap-2">
-            Payment channel
-            <Select value={channels.includes(form.payment.paymenku.paymentChannel) ? form.payment.paymenku.paymentChannel : "qris"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, paymentChannel: value && channels.includes(value) ? value : "qris" } } })}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {channels.map((channel) => <SelectItem key={channel} value={channel}>{channel}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </Label>
-        </div>
-        <p className="text-xs text-muted-foreground">Webhook URL: <code>/api/payments/paymenku</code>. The signature is HMAC-SHA256 of the timestamp, a dot, and the raw body.</p>
-        <Separator />
-        <h2 className="text-lg font-medium">Twilio</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Label className="grid gap-2">
-            Account SID
-            <Input value={form.twilio.accountSid} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, accountSid: event.target.value } })} />
-          </Label>
-          <Label className="grid gap-2">
-            Auth token
-            <Input value={form.twilio.authToken} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, authToken: event.target.value } })} />
-          </Label>
-          <Label className="grid gap-2 md:col-span-2">
-            Sender number
-            <Input value={form.twilio.from} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, from: event.target.value } })} />
-          </Label>
-        </div>
-        <div>
-          {grants.can("edit-settings") ? <IconButton label="Save" size="icon" disabled={!settingsReady} onClick={() => void save()}><CheckIcon /></IconButton> : null}
-        </div>
-        {saved ? <Notice tone="ok">Settings saved.</Notice> : null}
-        {error ? <Notice>{error}</Notice> : null}
+            <Label className="grid gap-2">
+              Download link
+              <Input value={form.downloadUrl} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, downloadUrl: event.target.value })} />
+              <span className="text-sm text-muted-foreground">Shown as a download icon beside Register. Leave it empty to hide the button.</span>
+            </Label>
+            <div className="grid gap-4 md:grid-cols-2">
+              <BrandFile label="Logo" kind="logo" hint="JPEG or PNG, up to 2 MB. Saved as a compressed WebP." ready={Boolean(form.hasLogo)} version={form.logoVersion ?? 0} canEdit={canEdit} onSaved={() => setForm((current) => ({ ...current, hasLogo: true, logoVersion: Date.now() }))} />
+              <BrandFile label="Favicon" kind="favicon" hint="JPEG or PNG, up to 2 MB. Saved as a compressed ICO." ready={Boolean(form.hasFavicon)} version={form.faviconVersion ?? 0} canEdit={canEdit} onSaved={() => setForm((current) => ({ ...current, hasFavicon: true, faviconVersion: Date.now() }))} />
+            </div>
+            <TabSave tab="site" ready={Boolean(saved) && tabReady("site", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("site")} />
+          </TabsContent>
+          <TabsContent value="social">
+            <div className="grid gap-4 md:grid-cols-2">
+              {socialKeys.map((key) => (
+                <Label key={key} className="grid gap-2">
+                  {socialLabels[key]}
+                  <Input value={form.social[key]} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, social: { ...form.social, [key]: event.target.value } })} />
+                </Label>
+              ))}
+            </div>
+            <p className="text-sm text-muted-foreground">Each link is optional. An empty one hides that icon in the footer.</p>
+            <TabSave tab="social" ready={Boolean(saved) && tabReady("social", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("social")} />
+          </TabsContent>
+          <TabsContent value="google">
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Client ID
+                <Input value={form.google.clientId} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, clientId: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Client secret
+                <Input value={form.google.clientSecret} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, clientSecret: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2 md:col-span-2">
+                Redirect URI
+                <Input value={form.google.redirectUri} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, redirectUri: event.target.value } })} />
+              </Label>
+            </div>
+            <TabSave tab="google" ready={Boolean(saved) && tabReady("google", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("google")} />
+          </TabsContent>
+          <TabsContent value="payment">
+            <p className="text-sm text-muted-foreground">Checkout charges rupiah through the selected gateway. The other set of keys stays saved and unused. The chain mints the ticket after that payment is confirmed.</p>
+            <Label className="grid gap-2 md:max-w-sm">
+              Gateway used for checkout
+              <Select value={form.payment.active} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, active: value === "paymenku" ? "paymenku" : "midtrans" } })}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="midtrans">Midtrans</SelectItem>
+                  <SelectItem value="paymenku">Paymenku</SelectItem>
+                </SelectContent>
+              </Select>
+            </Label>
+            <h3 className="font-medium">Midtrans</h3>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Server key
+                <Input value={form.payment.midtrans.serverKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, serverKey: event.target.value } } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Client key
+                <Input value={form.payment.midtrans.clientKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, clientKey: event.target.value } } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Environment
+                <Select value={form.payment.midtrans.isProduction ? "production" : "sandbox"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, isProduction: value === "production" } } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sandbox">Sandbox</SelectItem>
+                    <SelectItem value="production">Production</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Label>
+              <Label className="grid gap-2">
+                Sanitized
+                <Select value={form.payment.midtrans.isSanitized ? "yes" : "no"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, isSanitized: value !== "no" } } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="yes">Yes</SelectItem>
+                    <SelectItem value="no">No</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Label>
+              <Label className="grid gap-2">
+                3DS
+                <Select value={form.payment.midtrans.is3ds ? "yes" : "no"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, is3ds: value !== "no" } } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="yes">Yes</SelectItem>
+                    <SelectItem value="no">No</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Label>
+            </div>
+            <p className="text-xs text-muted-foreground">Notification URL: <code>/api/payments/midtrans</code></p>
+            <h3 className="font-medium">Paymenku</h3>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2 md:col-span-2">
+                Base URL
+                <Input value={form.payment.paymenku.baseUrl} maxLength={300} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, baseUrl: event.target.value } } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Secret token
+                <Input value={form.payment.paymenku.token} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, token: event.target.value } } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Webhook secret
+                <Input value={form.payment.paymenku.webhookSecret} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, webhookSecret: event.target.value } } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Payment channel
+                <Select value={channels.includes(form.payment.paymenku.paymentChannel) ? form.payment.paymenku.paymentChannel : "qris"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, paymentChannel: value && channels.includes(value) ? value : "qris" } } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {channels.map((channel) => <SelectItem key={channel} value={channel}>{channel}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Label>
+            </div>
+            <p className="text-xs text-muted-foreground">Webhook URL: <code>/api/payments/paymenku</code>. The signature is HMAC-SHA256 of the timestamp, a dot, and the raw body.</p>
+            <TabSave tab="payment" ready={Boolean(saved) && tabReady("payment", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("payment")} />
+          </TabsContent>
+          <TabsContent value="twilio">
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Account SID
+                <Input value={form.twilio.accountSid} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, accountSid: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Auth token
+                <Input value={form.twilio.authToken} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, authToken: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2 md:col-span-2">
+                Sender number
+                <Input value={form.twilio.from} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, from: event.target.value } })} />
+              </Label>
+            </div>
+            <TabSave tab="twilio" ready={Boolean(saved) && tabReady("twilio", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("twilio")} />
+          </TabsContent>
+        </Tabs>
       </CardContent>
     </Card>
   );

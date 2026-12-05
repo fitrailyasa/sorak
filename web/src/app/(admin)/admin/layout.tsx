@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Space_Grotesk } from "next/font/google";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
+import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ReceiptIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -41,6 +41,7 @@ const links = [
   { href: "/admin/events", label: "Events", icon: CalendarDaysIcon, any: ["view-event", "create-event", "edit-event", "delete-event", "open-event", "admin.catalog"] },
   { href: "/admin/categories", label: "Categories", icon: TagsIcon, any: ["view-category", "create-category", "edit-category", "delete-category", "admin.catalog"] },
   { href: "/admin/tickets", label: "Tickets", icon: TicketIcon, any: ["view-ticket", "create-ticket", "edit-ticket", "delete-ticket", "admin.catalog"] },
+  { href: "/admin/transactions", label: "Transactions", icon: ReceiptIcon, any: ["view-dashboard"] },
   { href: "/admin/users", label: "Users", icon: UsersIcon, any: ["view-user", "create-user", "edit-user", "delete-user", "impersonate-user", "admin.users"] },
   { href: "/admin/settings", label: "Settings", icon: SettingsIcon, any: ["view-settings", "edit-settings", "admin.settings"] },
   { href: "/admin/roles", label: "Roles", icon: KeyIcon, any: ["view-role", "create-role", "edit-role", "delete-role", "admin.roles"] },
@@ -153,7 +154,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <SidebarGroupContent>
                 <div className="grid gap-2" aria-hidden="true">
                   <Skeleton className="h-3 w-12" />
-                  {Array.from({ length: 7 }, (_, index) => <Skeleton key={index} className="h-8 w-full" />)}
+                  {Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="h-8 w-full" />)}
                 </div>
               </SidebarGroupContent>
             </SidebarGroup>

@@ -15,6 +15,7 @@ export default function AdminHome() {
   const [events, setEvents] = useState("—");
   const [categories, setCategories] = useState("—");
   const [tickets, setTickets] = useState("—");
+  const [transactions, setTransactions] = useState("—");
   const [otp, setOtp] = useState<string | null>(null);
   const [google, setGoogle] = useState<string | null>(null);
   const grants = useGrants();
@@ -29,6 +30,7 @@ export default function AdminHome() {
       api<{ total: number }>("/api/admin/categories?pageSize=10").then((body) => setCategories(String(body.total))).catch(() => setCategories("—"));
       api<{ total: number }>("/api/admin/tickets?pageSize=10").then((body) => setTickets(String(body.total))).catch(() => setTickets("—"));
     }
+    api<{ total: number }>("/api/admin/transactions?pageSize=10").then((body) => setTransactions(String(body.total))).catch(() => setTransactions("—"));
     if (grants.canAny(["view-settings", "edit-settings"])) {
       api<Settings>("/api/admin/settings").then((settings) => {
         setOtp(settings.otpEnabled ? "Required" : "Off");
@@ -45,6 +47,7 @@ export default function AdminHome() {
     { label: "Published events", value: events, badge: false, href: "/admin/events" },
     { label: "Categories", value: categories, badge: false, href: "/admin/categories" },
     { label: "Tickets", value: tickets, badge: false, href: "/admin/tickets" },
+    { label: "Transactions", value: transactions, badge: false, href: "/admin/transactions" },
     { label: "One-time codes", value: otp ?? "—", badge: true, href: "/admin/settings" },
     { label: "Google", value: google ?? "—", badge: true, href: "/admin/settings" },
   ];

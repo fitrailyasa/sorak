@@ -184,15 +184,17 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Create user without a password | 400 |
 | Edit with a blank password | The old hash remains |
 | Delete the last admin, or remove the admin role from them | Refused |
-| Delete a user who still has a ticket, hold, or event | Refused |
+| Delete a user who still has a ticket, an open checkout, or an event | Refused |
+| Delete a user whose tickets are gone and whose checkout is paid, failed, cancelled, or expired | The account, that hold, and its payment row are removed |
 | Delete the `admin` role, or a role that is still assigned | Refused |
 | Role with no permission | Refused |
 | Permission outside the known set | 400 |
 | The same permission key | Always the same `surface` |
-| Settings save | The `site` row changes. `GET /api/settings/public` has no Google secret and no Twilio secret |
+| Settings save | The `site` row changes. Each settings tab sends only that tab's fields plus the last saved values of the others. `GET /api/settings/public` has no Google secret and no Twilio secret |
 | Events list | One page. `q` matches name or venue. `status` is empty, `draft`, or `published` |
 | Category list | One page of `classes` rows. `q` matches the category name. `event` is empty or one event id |
 | Ticket list | One page. `q` matches the ticket number. `state` is empty or one of `issued`, `held`, `owned`, `listed`, `redeemed` |
+| Transaction history | One page. Needs `view-dashboard`. A checkout writes `open`, then `expired`, `failed`, `cancelled`, `confirming`, or `paid`. Paying the same hold again does not add a second `paid` row |
 | Edit a published category | Name can change. Quantity, face price, and a higher cap are refused. Resale can turn off and cannot turn back on |
 | Add or delete a category | Only while that event is still a draft, and only when the category has no tickets |
 | Ticket row | Create, edit, and delete from the admin list. Create on a draft is refused. `issued` is refused for a seat that was not minted. A ticket in checkout cannot be edited or deleted |
