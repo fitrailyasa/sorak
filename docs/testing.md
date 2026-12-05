@@ -155,7 +155,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Seller buys their own listing | Refused |
 | Resale buyer pays | Same mint, same ticket number, new holder. Seller has no live code |
 | Resale payment fails | Ticket returns to `Listed` |
-| Cancel while not held | `Owned`. A code appears again only inside the door window |
+| Cancel while not held | `Owned`. The rotating code returns only inside the door window. Outside that window the QR stays locked |
 | Direct token transfer of a sold ticket | Fails. Holder unchanged. Account still frozen |
 
 ### Door

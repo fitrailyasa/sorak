@@ -49,15 +49,15 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
 | `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes |
-| `/my-tickets` | Upcoming and past tickets for the signed-in buyer. A live ticket shows its rotating QR on the card, the same code as the detail page. A confirming ticket has no second pay button. `/wallet` opens this page |
-| `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR appears only inside the door window and changes every 30 seconds. Sell when the class allows it and the state is owned |
+| `/my-tickets` | Upcoming and past tickets for the signed-in buyer. Each owned ticket keeps a QR. Before the doors open it is locked. Inside the window it changes every 30 seconds, the same code as the detail page. After the event, or after a successful scan, the QR is dead and marked with an X. A confirming ticket has no second pay button. `/wallet` opens this page |
+| `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR stays on the page. Before the doors open it is locked. Inside the window it changes every 30 seconds. After the event, or after a successful scan, it is dead and marked with an X. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
 | `/organizer` | That account's events, each with a 16:9 cover, and create |
 | `/organizer/events/new` | Draft fields and a rupiah cap preview |
 | `/organizer/events/[eventId]/edit` | Draft, or after publish only description, the cover image, turning resale off, and a tighter cap |
 | `/organizer/events/[eventId]` | Inventory counts and the risk sentence. No phone number and no biometric |
 | `/door` | The same cards as `/events`, filled from the door list: cover, sale badge, name, date, and venue. The bar shows the door time, not a price. Each card opens that event's scanner. The same four-card pages, Previous, Next, and `page / pages` |
-| `/door/[eventId]` | Camera only. Result is full width: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. Before the scheduled door time, staff can open the doors now. There is no field to type a code |
+| `/door/[eventId]` | Camera only. A scan opens an alert: `Scan succeeded` or `Scan failed`, with the reason. The page also keeps the full-width result: `Admit`, `Already used`, `Code expired`, `Wrong event`, `Not valid`. Before the scheduled door time, staff can open the doors now. The ticket QR stays locked until then. There is no field to type a code |
 
 Checkout pay is specified in [features](features.md). The fan pays the hold in rupiah through Midtrans or Paymenku. The chain records the ticket after that payment. The mint is not placed in a browser wallet.
 

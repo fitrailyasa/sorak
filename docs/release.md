@@ -142,7 +142,7 @@ Acceptance:
 
 Acceptance:
 
-- Before door time, ticket detail has no QR and tells the holder when the code appears.
+- Before door time, the ticket still shows a QR, locked, and says when the doors open. That picture does not admit.
 - During the window, a code is visible and changes on the rotation interval.
 - A payload from the previous interval does not admit.
 - After a successful admit, the ticket is redeemed and a second scan shows already used, even if the phone still has the last image on screen.

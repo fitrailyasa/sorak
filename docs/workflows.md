@@ -399,7 +399,7 @@ If the ticket is `Listed` and not `Held`, the seller may cancel. State returns t
 ```mermaid
 flowchart TD
   openTicket[Holder opens the ticket] --> inWindow{Inside the check-in window?}
-  inWindow -->|No| waiting[Show the door time and no QR]
+  inWindow -->|No| waiting[Show a locked QR and the door time]
   inWindow -->|Yes| owned{State is Owned?}
   owned -->|No| hidden[No code while listed or held]
   owned -->|Yes| live[Show QR and fallback code]

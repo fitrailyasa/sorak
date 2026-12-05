@@ -182,7 +182,7 @@ Create and edit open a modal. Delete sits beside edit on every row and confirms 
 | State | All, or `issued`, `held`, `owned`, `listed`, `redeemed` |
 | Show | 10, 50, or 100 |
 
-Columns are number, event, category, seat, state, holder, listing price, and the edit and delete actions. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table. Create asks for a published category, a state of `owned`, `listed`, `held`, or `redeemed`, a holder, and a listing price when the state is `listed`. Edit can also set `issued` when that seat was minted.
+Columns are number, event, category, seat, state, holder, listing price, and the edit and delete actions. A `redeemed` row also says Already used. The event name links to the event list filtered by that name. The category name links to the category list for that event. The holder is the display name and links to the user list filtered by that name. An empty holder is a dash, not a link. The mint address stays off this table. Create asks for a published category, a state of `owned`, `listed`, `held`, or `redeemed`, a holder, and a listing price when the state is `listed`. Edit can also set `issued` when that seat was minted.
 
 ## Limits
 

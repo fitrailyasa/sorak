@@ -271,7 +271,12 @@ export default function TicketsPage() {
                   <Link className="underline underline-offset-4" href={`/admin/categories?event=${encodeURIComponent(row.eventId)}&q=${encodeURIComponent(row.categoryName)}`}>{row.categoryName}</Link>
                 </TableCell>
                 <TableCell>{row.seat}</TableCell>
-                <TableCell><ToneBadge tone={row.state}>{row.state}</ToneBadge></TableCell>
+                <TableCell>
+                  <span className="grid gap-1">
+                    <ToneBadge tone={row.state}>{row.state}</ToneBadge>
+                    {row.state === "redeemed" ? <span>Already used</span> : null}
+                  </span>
+                </TableCell>
                 <TableCell>
                   {row.holderName ? <Link className="underline underline-offset-4" href={`/admin/users?q=${encodeURIComponent(row.holderName)}`}>{row.holderName}</Link> : "—"}
                 </TableCell>

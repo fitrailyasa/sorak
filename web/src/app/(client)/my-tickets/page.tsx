@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { QrBlock } from "@/components/qr-block";
+import { TicketCode } from "@/components/qr-block";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
 import type { TicketView } from "@/lib/types";
@@ -79,14 +79,7 @@ function TicketLink({ ticket }: { ticket: TicketView }) {
         <p>{idr(ticket.facePrice)}</p>
         <p>{ticket.confirming ? "Payment received. Ownership is still being recorded." : ticket.state === "listed" ? `Listed ${idr(ticket.listingPrice ?? 0)}` : ticket.state === "redeemed" ? "Already used" : "Yours"}</p>
       </Link>
-      {ticket.codeState === "early" ? <p>The code appears {when(ticket.doorTime)}.</p> : null}
-      {ticket.codePayload ? (
-        <div className="stack">
-          <QrBlock value={ticket.codePayload} />
-          <p>{ticket.codePayload}</p>
-          <p>This code changes every 30 seconds. A shared picture stops working at {when(ticket.codeExpiresAt ?? "")}.</p>
-        </div>
-      ) : null}
+      <TicketCode state={ticket.codeState} value={ticket.codePayload} doorTime={ticket.doorTime} expiresAt={ticket.codeExpiresAt} />
     </article>
   );
 }

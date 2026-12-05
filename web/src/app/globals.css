@@ -110,6 +110,10 @@ header.site button:hover:not(:disabled) { background: #d7ecff; }
 .site th { background: #7ecbff; font-size: 0.85rem; }
 .result { font-size: 2rem; font-weight: 700; background: #d7ecff; border: 3px solid #111; border-radius: 0; padding: 1.1rem 1.2rem; margin: 0; box-shadow: 6px 6px 0 #111; }
 .qr { display: block; width: 220px; height: 220px; border: 3px solid #111; border-radius: 0; background: #fff; box-shadow: 6px 6px 0 #111; }
+.qr-frame { position: relative; width: fit-content; display: grid; gap: 0.45rem; }
+.qr-mark { position: absolute; top: 0; left: 0; width: 220px; height: 220px; display: grid; place-items: center; background: rgba(255, 253, 246, 0.72); }
+.qr-mark svg { width: 4.5rem; height: 4.5rem; background: #fff; color: #111; border: 3px solid #111; box-shadow: 4px 4px 0 #111; padding: 0.45rem; }
+.qr-frame.dead .qr-mark svg { background: #111; color: #fff; }
 .site video.scanner { width: 100%; max-width: 24rem; background: #111; border: 3px solid #111; border-radius: 0; box-shadow: 6px 6px 0 #1d4ed8; }
 .banner { background: #d7ecff; border: 3px solid #111; border-radius: 0; padding: 0.75rem 0.9rem; box-shadow: 4px 4px 0 #111; }
 .artwork { background: #fff; border: 3px solid #111; border-radius: 0; min-height: 4rem; padding: 0.75rem; box-shadow: 4px 4px 0 #111; }

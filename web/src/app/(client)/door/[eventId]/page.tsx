@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { notify } from "@/lib/alert";
 import { CodeCamera } from "@/components/code-camera";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import type { PublicEvent, ScanDecision, ScanResponse } from "@/lib/types";
@@ -71,6 +72,12 @@ export default function ScannerPage() {
         body: JSON.stringify({ code: trimmed }),
       });
       setResult(body);
+      if (body.result === "admit") {
+        const who = [body.holderName, body.className].filter(Boolean).join(" · ");
+        void notify(who ? `Scan succeeded. ${who}` : "Scan succeeded.", "ok");
+      } else {
+        void notify(`Scan failed. ${labels[body.result]}`);
+      }
     } catch (caught) {
       if (recoverAuth(caught, `/door/${params.eventId}`) || denyRole(caught)) return;
       setError(caught instanceof Error ? caught.message : "Failed.");
@@ -98,7 +105,7 @@ export default function ScannerPage() {
       ) : null}
       {waiting && !ended ? (
         <div className="stack">
-          <p>Doors are not open yet. The ticket has no QR until they are.</p>
+          <p>Doors are not open yet. The ticket QR stays locked until they are.</p>
           <button type="button" onClick={() => void openDoors()} disabled={opening}>
             Open doors now
           </button>

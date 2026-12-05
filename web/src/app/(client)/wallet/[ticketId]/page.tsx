@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { QrBlock } from "@/components/qr-block";
+import { TicketCode } from "@/components/qr-block";
 import { ApiError, api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
 import type { DoorCode, TicketDetail } from "@/lib/types";
@@ -115,15 +115,8 @@ export default function TicketPage() {
           </button>
         </div>
       ) : null}
-      {ticket.codeState === "early" ? <p>The code appears {when(ticket.doorTime)}.</p> : null}
-      {ticket.codeState === "live" && code ? (
-        <div className="stack">
-          <QrBlock value={code.payload} />
-          <p>{code.payload}</p>
-          <p>This code changes every 30 seconds. A shared picture stops working at {when(code.expiresAt)}.</p>
-        </div>
-      ) : null}
-      {codeMessage ? <p>{codeMessage}</p> : null}
+      <TicketCode state={ticket.codeState} value={code?.payload} doorTime={ticket.doorTime} expiresAt={code?.expiresAt} />
+      {codeMessage && ticket.codeState !== "redeemed" && ticket.codeState !== "past" && ticket.codeState !== "early" ? <p>{codeMessage}</p> : null}
       {ticket.state === "owned" && ticket.resaleAllowed && ticket.codeState !== "past" ? (
         <p>
           <Link href={`/wallet/${ticket.id}/sell`}>Sell</Link>

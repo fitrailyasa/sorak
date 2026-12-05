@@ -119,14 +119,14 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
 | `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed |
 | `/my-tickets` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button. `/wallet` opens this page |
-| `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, code only inside the door window, sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
+| `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, and a QR that is locked before the doors, rotating inside the window, and crossed out after the event or a successful scan. Sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
 | `/organizer` | `events.manage` | Their events and a create button |
 | `/organizer/events/new` | `events.manage` | Draft form and publish, with a rupiah cap preview |
 | `/organizer/events/[eventId]/edit` | `events.manage` | Edit a draft, or edit the description and tighten the cap after publish |
 | `/organizer/events/[eventId]` | `events.manage` | Stock counts and an attempt summary. No phone numbers |
 | `/door` | `door.scan` | Pick an event. Four cards a page |
-| `/door/[eventId]` | `door.scan` | Camera only. Full-width result: Admit, Already used, Code expired, Wrong event, Not valid |
+| `/door/[eventId]` | `door.scan` | Camera only. An alert says Scan succeeded or Scan failed. The page also shows Admit, Already used, Code expired, Wrong event, or Not valid |
 
 States that can be seen without changing data:
 
