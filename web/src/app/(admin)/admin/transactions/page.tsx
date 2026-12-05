@@ -31,9 +31,9 @@ type Transaction = {
 type TransactionPage = {
   transactions: Transaction[];
   total: number;
-  mode: string;
-  sandbox: number;
-  production: number;
+  mode?: string;
+  sandbox?: number;
+  production?: number;
 };
 
 const statuses = ["open", "confirming", "paid", "failed", "cancelled", "expired"];
@@ -72,8 +72,8 @@ export default function TransactionsPage() {
       .then((body) => {
         setRows(body.transactions);
         setTotal(body.total);
-        setSandbox(body.sandbox);
-        setProduction(body.production);
+        setSandbox(typeof body.sandbox === "number" ? body.sandbox : body.total);
+        setProduction(typeof body.production === "number" ? body.production : 0);
         setMode((current) => current || body.mode || "sandbox");
         setError("");
       })

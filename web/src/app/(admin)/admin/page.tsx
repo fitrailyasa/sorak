@@ -31,9 +31,9 @@ export default function AdminHome() {
       api<{ total: number }>("/api/admin/categories?pageSize=10").then((body) => setCategories(String(body.total))).catch(() => setCategories("—"));
       api<{ total: number }>("/api/admin/tickets?pageSize=10").then((body) => setTickets(String(body.total))).catch(() => setTickets("—"));
     }
-    api<{ sandbox: number; production: number }>("/api/admin/transactions?pageSize=10").then((body) => {
-      setSandbox(String(body.sandbox));
-      setProduction(String(body.production));
+    api<{ total: number; sandbox?: number; production?: number }>("/api/admin/transactions?pageSize=10").then((body) => {
+      setSandbox(typeof body.sandbox === "number" ? String(body.sandbox) : String(body.total));
+      setProduction(typeof body.production === "number" ? String(body.production) : "0");
     }).catch(() => {
       setSandbox("—");
       setProduction("—");
