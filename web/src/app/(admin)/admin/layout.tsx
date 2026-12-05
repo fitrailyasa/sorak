@@ -50,7 +50,7 @@ type Theme = "dark" | "light";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>("light");
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("");
   const [impersonating, setImpersonating] = useState(false);

@@ -66,7 +66,7 @@ Search, the role filter, the permission filter, the page-size filter, table colu
 
 - Copy on the screen and in the page code is English. API errors are English. The public description is English too, and it is stored in MySQL.
 - The shell does not render the client header. Buyer, organizer, and door links stay in the client layout.
-- Dark is the default. A missing or unknown `admin-theme` value is dark. Choosing light or dark writes that key. The choice does not change the client site.
+- Light is the default. A missing or unknown `admin-theme` value is light. Choosing light or dark writes that key. The choice does not change the client site. Tables, selects, and the user role menu use a solid panel color for the current mode, so the dotted canvas does not show through.
 - The `dark` class is on `documentElement` while this layout is mounted, and it is removed on unmount. Dialogs, menus, and the mobile sheet portal to `body`, outside the admin wrapper, so they only follow the theme when `html` itself carries `dark`. The wrapper also has the class so the shell paints correctly on the first frame.
 - Tailwind's dark variant is `@custom-variant dark (&:is(.dark *))`. A `dark:` utility applies to descendants of `.dark`, not to the `.dark` element itself. Variables defined on `.dark` apply to that element.
 - Public CSS is unlayered. The client shell and the admin shell are both neobrutalism: thick black borders, hard offset shadows, and square corners. Admin keeps two modes. Light uses the blue dotted canvas and cream panels. Dark uses a black canvas, blue dots, and a blue shadow. `html.admin-skin` carries the tokens while this layout is mounted, so dialogs outside the wrapper follow the same mode. The admin wrapper uses Space Grotesk.

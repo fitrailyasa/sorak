@@ -223,7 +223,7 @@ export default function UsersPage() {
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button type="button" variant="outline" className="h-auto min-h-8 w-full justify-start font-normal">
+                <Button type="button" variant="outline" className="role-filter h-auto min-h-8 w-full justify-start font-normal">
                   {picked.length === 0 ? "All roles" : <span className="flex flex-wrap gap-1">{picked.map((name) => <RoleBadge key={name} role={name} />)}</span>}
                 </Button>
               }
