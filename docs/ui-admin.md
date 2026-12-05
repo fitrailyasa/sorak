@@ -26,7 +26,7 @@ Installed shadcn pieces the admin screens actually mount:
 | TooltipProvider, Tooltip, TooltipTrigger, TooltipContent | Wraps the shell, because the sidebar and every icon button need a tooltip. `TooltipProvider` has to sit outside `SidebarProvider` |
 | Button | Text actions and the base of `IconButton` |
 | ToggleGroup, ToggleGroupItem | Dark and light. The group value is a list of strings. The control keeps the last chosen value and ignores an empty list |
-| Skeleton | While `/api/me` is loading, the shell shows a sidebar skeleton and a content skeleton. The sidebar stands in for the brand, the menu, and logout. The content is a header, a title, and one panel. On a narrow screen the sidebar stays closed, the same as the loaded shell |
+| Skeleton | While `/api/me` is loading, the shell shows a sidebar skeleton and a content skeleton. The sidebar stands in for the brand, the menu, and logout. The brand is the mark and the title on one line. A list page shows the same title panel as the loaded page, including the create button's place when that page has one, then one panel. Settings shows the card: a title, a description, the five tabs, and the site fields. On a narrow screen the sidebar stays closed, the same as the loaded shell |
 | Card | Dashboard totals and the settings form. A dashboard card is a link to its page |
 | Badge | Status (Required, Off, Set, Empty) and each role name |
 | Table | Users, roles, events, categories, and tickets. Column titles are text |
@@ -61,7 +61,7 @@ Icons, and only these:
 | ChevronLeft, ChevronRight | Previous and next page |
 | Badge | Status and role names. The badge is the component. The role name inside it is text |
 
-Search, the role filter, the permission filter, the page-size filter, table columns, and form labels have no icon. The signed-in name is text at the right of the header and links to `/admin/profile`. The Roles destination uses a key icon. Table badges use a distinct color for each status, role, and permission surface. The mark at the top left of the sidebar is the saved logo. When no logo is saved, it is the first letter of the site title.
+Search, the role filter, the permission filter, the page-size filter, table columns, and form labels have no icon. The signed-in name is text at the right of the header and links to `/admin/profile`. The Roles destination uses a key icon. Table badges use a distinct color for each status, role, and permission surface. The mark at the top left of the sidebar is the saved logo, with the site title beside it. When no logo is saved, the mark is the first letter of the site title.
 
 ## Notes
 
@@ -91,7 +91,7 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 | Published events | `GET /api/events` |
 | Categories | `total` from `GET /api/admin/categories` |
 | Tickets | `total` from `GET /api/admin/tickets` |
-| Transactions | `sandbox` and `production` from `GET /api/admin/transactions`, shown as two numbers |
+| Transactions | `total` from `GET /api/admin/transactions` |
 | One-time codes | Required or Off, as a badge |
 | Google | Set or Empty, as a badge |
 
@@ -192,7 +192,7 @@ Columns are number, event, category, seat, state, holder, listing price, and the
 
 ## Transactions
 
-`/admin/transactions` requires `view-dashboard`. The list is one page of `transaction_history`. It is read only.
+`/admin/transactions` requires `view-dashboard`. The list is one page of `transaction_history`. A sandbox row has a delete button. It confirms in SweetAlert, then removes that line. A production row has no delete button.
 
 | Control | Rule |
 | --- | --- |
@@ -201,7 +201,7 @@ Columns are number, event, category, seat, state, holder, listing price, and the
 | Status | All, or `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired` |
 | Show | 10, 50, or 100 |
 
-Columns are time, buyer, event, category, kind, amount, environment, status, summary, and the gateway reference. The buyer name links to the user list. The event name links to the event list. An empty name or reference is a dash. Amounts are integer rupiah. A new line is written when checkout starts, when the payment page opens, and when the status becomes confirming, paid, failed, cancelled, or expired. The line keeps the environment the checkout started in. The same status and the same sentence are not stored twice in a row.
+Columns are time, buyer, event, category, kind, amount, environment, status, summary, the gateway reference, and delete on a sandbox row. The buyer name links to the user list. The event name links to the event list. An empty name or reference is a dash. Amounts are integer rupiah. A new line is written when checkout starts, when the payment page opens, and when the status becomes confirming, paid, failed, cancelled, or expired. The line keeps the environment the checkout started in. The same status and the same sentence are not stored twice in a row.
 
 ## Limits
 

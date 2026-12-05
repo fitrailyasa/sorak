@@ -1763,6 +1763,43 @@ impl Store {
         })
     }
 
+    pub fn admin_delete_transaction(&self, session: &str, id: &str) -> ApiResult<Value> {
+        admin_id(id)?;
+        self.with(|conn| {
+            require_any(conn, session, &["view-dashboard"])?;
+            let found: Option<(String, String)> = conn.query_row(
+                "SELECT hold_id, mode FROM transaction_history WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional().map_err(db_err)?;
+            let Some((hold_id, mode)) = found else {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "Transaction not found."));
+            };
+            if mode != "sandbox" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "A production transaction stays."));
+            }
+            conn.execute("DELETE FROM transaction_history WHERE id = ?1", params![id]).map_err(db_err)?;
+            let left: i64 = conn.query_row("SELECT COUNT(*) FROM transaction_history WHERE hold_id = ?1", params![hold_id], |row| row.get(0)).map_err(db_err)?;
+            if left == 0 {
+                let hold = conn.query_row(
+                    "SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1",
+                    params![hold_id],
+                    read_hold,
+                ).optional().map_err(db_err)?;
+                if let Some(hold) = hold.filter(|hold| hold.mode == "sandbox") {
+                    let _ = release_hold(conn, &hold, None);
+                    conn.execute(
+                        "UPDATE tickets SET state = IF(hold_origin = 2, 'listed', 'issued'), holder_id = IF(hold_origin = 2, holder_id, NULL), held_for_id = NULL, hold_id = NULL, hold_origin = 0 WHERE hold_id = ?1 AND state = 'held'",
+                        params![hold.id],
+                    ).map_err(db_err)?;
+                    conn.execute("DELETE FROM payments WHERE hold_id = ?1", params![hold.id]).map_err(db_err)?;
+                    conn.execute("DELETE FROM holds WHERE id = ?1", params![hold.id]).map_err(db_err)?;
+                }
+            }
+            Ok(json!({ "deleted": true }))
+        })
+    }
+
     pub fn admin_create_ticket(&self, session: &str, body: &Value) -> ApiResult<Value> {
         let category_id = body.get("categoryId").and_then(Value::as_str).unwrap_or("").trim().to_string();
         if category_id.is_empty() {
@@ -5286,6 +5323,11 @@ mod tests {
         assert_eq!(production["transactions"][0]["mode"], "production");
         assert_eq!(production["transactions"][0]["amount"], 2000);
         assert_eq!(store.admin_transactions(&admin, "", "", "staging", "1", "10").unwrap_err().message, "Unknown environment.");
+        assert_eq!(store.admin_delete_transaction(&admin, "tx-live").unwrap_err().message, "A production transaction stays.");
+        assert!(store.admin_delete_transaction(&admin, "tx-sand").unwrap()["deleted"].as_bool().unwrap());
+        let after = store.admin_transactions(&admin, "", "", "sandbox", "1", "100").unwrap();
+        assert!(after["transactions"].as_array().unwrap().iter().all(|row| row["id"] != "tx-sand"));
+        assert_eq!(store.admin_transactions(&admin, "", "", "production", "1", "10").unwrap()["total"], 1);
     }
 
     #[test]

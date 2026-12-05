@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ReceiptIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Sidebar,
@@ -35,6 +36,56 @@ import { cn } from "@/lib/utils";
 
 const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "700"] });
 const THEME_KEY = "admin-theme";
+
+function ContentSkeleton({ path }: { path: string }) {
+  if (path.startsWith("/admin/settings")) return <SettingsSkeleton />;
+  const action = ["/admin/users", "/admin/events", "/admin/categories", "/admin/tickets", "/admin/roles"].some((item) => path === item || path.startsWith(`${item}/`));
+  const headed = action || path === "/admin" || path.startsWith("/admin/transactions");
+  if (!headed) {
+    return (
+      <>
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-64 w-full" />
+      </>
+    );
+  }
+  return (
+    <>
+      <div className={action ? "page-head flex items-center justify-between gap-3" : "page-head"}>
+        <Skeleton className="h-8 w-40" />
+        {action ? <Skeleton className="skel-action size-8 shrink-0" /> : null}
+      </div>
+      <Skeleton className="h-64 w-full" />
+    </>
+  );
+}
+
+function SettingsSkeleton() {
+  return (
+    <Card>
+      <CardHeader className="grid gap-2">
+        <Skeleton className="h-7 w-32" />
+        <Skeleton className="h-4 w-80 max-w-full" />
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div className="flex flex-wrap gap-2">
+          {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-8 w-20" />)}
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <div className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+        <Skeleton className="size-8" />
+      </CardContent>
+    </Card>
+  );
+}
 
 const links = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboardIcon, exact: true, any: ["view-dashboard"] },
@@ -143,10 +194,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <SidebarHeader>
             <div className="flex items-center gap-2 px-2 py-1" aria-hidden="true">
               <Skeleton className="size-8 shrink-0" />
-              <div className="grid flex-1 gap-1.5">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-2.5 w-12" />
-              </div>
+              <Skeleton className="h-4 w-24" />
             </div>
           </SidebarHeader>
           <SidebarContent>
@@ -170,8 +218,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <Skeleton className="ml-auto h-7 w-28" />
           </header>
           <div className="grid flex-1 content-start gap-4 p-4 md:p-6" aria-hidden="true">
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-64 w-full" />
+            <ContentSkeleton path={path} />
           </div>
         </SidebarInset>
       </SidebarProvider>
@@ -188,10 +235,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <SidebarMenuItem>
                 <SidebarMenuButton size="lg" render={<Link href="/admin" />}>
                   {brand.logo ? <img className="brand-mark" src={brand.logo} alt="" /> : <span className="brand-mark">{brand.title.slice(0, 1)}</span>}
-                  <span className="grid text-left leading-tight">
-                    <span className="font-bold">{brand.title}</span>
-                    <span className="text-xs text-muted-foreground">Admin</span>
-                  </span>
+                  <span className="font-bold">{brand.title}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>

@@ -121,6 +121,7 @@ async fn main() {
         .route("/api/admin/tickets/bulk", post(bulk_tickets))
         .route("/api/admin/tickets", get(admin_tickets).post(create_admin_ticket))
         .route("/api/admin/transactions", get(admin_transactions))
+        .route("/api/admin/transactions/{transactionId}", axum::routing::delete(delete_admin_transaction))
         .route("/api/admin/tickets/{ticketId}", axum::routing::patch(save_admin_ticket).delete(delete_admin_ticket))
         .route("/api/step-up", post(step_up))
         .route("/api/events", get(events))
@@ -528,6 +529,11 @@ async fn admin_tickets(State(app): State<std::sync::Arc<App>>, headers: HeaderMa
 async fn admin_transactions(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-list", 600)?;
     Ok(Json(app.store.admin_transactions(&require_session(&app, &headers)?, &query.q, &query.status, &query.mode, &query.page, &query.page_size)?))
+}
+
+async fn delete_admin_transaction(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(transaction_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.admin_delete_transaction(&require_session(&app, &headers)?, &transaction_id)?))
 }
 
 async fn create_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {

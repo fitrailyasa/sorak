@@ -209,6 +209,8 @@ html.admin-skin .list-filters > .list-show { flex: 1 1 6.5rem; min-width: min(10
   html.admin-skin .list-filters > .list-show { flex-basis: 100%; max-width: none; min-width: 0; }
 }
 html.admin-skin .page-head { background: var(--card); color: var(--card-foreground); border: 3px solid var(--foreground); border-radius: 0; box-shadow: 6px 6px 0 var(--neo-shadow); padding: 0.75rem 1rem; }
+html.admin-skin .page-head [data-slot="skeleton"]:not(.skel-action) { border: 0; box-shadow: none; background-color: #d7ecff; }
+html.admin-skin.dark .page-head [data-slot="skeleton"]:not(.skel-action), html.admin-skin .dark .page-head [data-slot="skeleton"]:not(.skel-action) { background-color: #2a2a2a; }
 html.admin-skin .page-head h1, html.admin-skin .page-head p { color: var(--card-foreground); }
 html.admin-skin [data-slot="tabs-trigger"] { border: 3px solid var(--foreground); border-radius: 0; box-shadow: 3px 3px 0 var(--neo-shadow); background: var(--card); color: var(--foreground); font-weight: 700; }
 html.admin-skin [data-slot="tabs-trigger"][aria-selected="true"] { background: #7ecbff; color: #111; }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { IconButton, Notice, ToneBadge } from "@/app/(admin)/admin/chrome";
+import { IconButton, Notice } from "@/app/(admin)/admin/chrome";
 import { CheckIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -217,13 +217,12 @@ export default function SettingsPage() {
                 Site title
                 <Input value={form.title} maxLength={80} onChange={(event) => setForm({ ...form, title: event.target.value })} />
               </Label>
-              <Label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                <span className="grid gap-1">
-                  Require a phone code
-                  <span className="text-sm text-muted-foreground">Manual registration always verifies email.</span>
-                  <ToneBadge tone={form.otpEnabled ? "required" : "off"}>{form.otpEnabled ? "Required" : "Off"}</ToneBadge>
+              <Label className="grid gap-2">
+                Require a phone code
+                <span className="flex h-8 items-center gap-2">
+                  <Switch checked={form.otpEnabled} onCheckedChange={(checked) => setForm({ ...form, otpEnabled: checked })} />
+                  <span className="text-sm text-muted-foreground">{form.otpEnabled ? "Required" : "Off"}</span>
                 </span>
-                <Switch checked={form.otpEnabled} onCheckedChange={(checked) => setForm({ ...form, otpEnabled: checked })} />
               </Label>
             </div>
             <Label className="grid gap-2">
@@ -272,16 +271,18 @@ export default function SettingsPage() {
           </TabsContent>
           <TabsContent value="payment">
             <p className="text-sm text-muted-foreground">Checkout charges rupiah through the selected gateway. The other set of keys stays saved and unused. The chain mints the ticket after that payment is confirmed.</p>
-            <Label className="grid gap-2 md:max-w-sm">
-              Gateway used for checkout
-              <Select value={form.payment.active} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, active: value === "paymenku" ? "paymenku" : "midtrans" } })}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="midtrans">Midtrans</SelectItem>
-                  <SelectItem value="paymenku">Paymenku</SelectItem>
-                </SelectContent>
-              </Select>
-            </Label>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Gateway used for checkout
+                <Select value={form.payment.active} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, active: value === "paymenku" ? "paymenku" : "midtrans" } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="midtrans">Midtrans</SelectItem>
+                    <SelectItem value="paymenku">Paymenku</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Label>
+            </div>
             <h3 className="font-medium">Midtrans</h3>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
@@ -292,6 +293,8 @@ export default function SettingsPage() {
                 Client key
                 <Input value={form.payment.midtrans.clientKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, clientKey: event.target.value } } })} />
               </Label>
+            </div>
+            <div className="grid gap-4 md:grid-cols-3">
               <Label className="grid gap-2">
                 Environment
                 <Select value={form.payment.midtrans.isProduction ? "production" : "sandbox"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, isProduction: value === "production" } } })}>
@@ -336,6 +339,15 @@ export default function SettingsPage() {
                   </SelectContent>
                 </Select>
               </Label>
+              <Label className="grid gap-2">
+                Payment channel
+                <Select value={channels.includes(form.payment.paymenku.paymentChannel) ? form.payment.paymenku.paymentChannel : "qris"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, paymentChannel: value && channels.includes(value) ? value : "qris" } } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {channels.map((channel) => <SelectItem key={channel} value={channel}>{channel}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Label>
               <Label className="grid gap-2 md:col-span-2">
                 Base URL
                 <Input value={form.payment.paymenku.baseUrl} maxLength={300} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, baseUrl: event.target.value } } })} />
@@ -347,15 +359,6 @@ export default function SettingsPage() {
               <Label className="grid gap-2">
                 Webhook secret
                 <Input value={form.payment.paymenku.webhookSecret} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, webhookSecret: event.target.value } } })} />
-              </Label>
-              <Label className="grid gap-2">
-                Payment channel
-                <Select value={channels.includes(form.payment.paymenku.paymentChannel) ? form.payment.paymenku.paymentChannel : "qris"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, paymentChannel: value && channels.includes(value) ? value : "qris" } } })}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {channels.map((channel) => <SelectItem key={channel} value={channel}>{channel}</SelectItem>)}
-                  </SelectContent>
-                </Select>
               </Label>
             </div>
             <p className="text-xs text-muted-foreground">Webhook URL: <code>/api/payments/paymenku</code>. The signature is HMAC-SHA256 of the timestamp, a dot, and the raw body.</p>

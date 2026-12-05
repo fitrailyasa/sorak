@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { Notice, Pager, ToneBadge } from "@/app/(admin)/admin/chrome";
+import { IconButton, Notice, Pager, ToneBadge } from "@/app/(admin)/admin/chrome";
+import { Trash2Icon } from "lucide-react";
+import { confirmAlert } from "@/lib/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -50,6 +52,8 @@ export default function TransactionsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [busy, setBusy] = useState(false);
   const grants = useGrants();
 
   useEffect(() => {
@@ -78,7 +82,22 @@ export default function TransactionsPage() {
         setError("");
       })
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
-  }, [grants.ready, search, status, mode, page, pageSize]);
+  }, [grants.ready, search, status, mode, page, pageSize, reload]);
+
+  async function remove(row: Transaction) {
+    const yes = await confirmAlert("Delete transaction", "Delete this sandbox transaction? This cannot be undone.");
+    if (!yes) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/admin/transactions/${row.id}`, { method: "DELETE" });
+      setReload((value) => value + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -140,6 +159,7 @@ export default function TransactionsPage() {
               <TableHead>Status</TableHead>
               <TableHead>Summary</TableHead>
               <TableHead>Reference</TableHead>
+              {mode === "sandbox" ? <TableHead /> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -163,6 +183,13 @@ export default function TransactionsPage() {
                 <TableCell><ToneBadge tone={row.status}>{row.status}</ToneBadge></TableCell>
                 <TableCell>{row.summary}</TableCell>
                 <TableCell>{row.reference ?? "—"}</TableCell>
+                {mode === "sandbox" ? (
+                  <TableCell>
+                    <span className="flex justify-end">
+                      <IconButton label="Delete" variant="destructive" disabled={busy} onClick={() => void remove(row)}><Trash2Icon /></IconButton>
+                    </span>
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>
