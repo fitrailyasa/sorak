@@ -51,7 +51,7 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
     <header className="site">
       <div className="bar">
         <Link href="/" className="brand">
-          {logo ? <img src={logo} alt="" /> : null}
+          {logo ? <img src={logo} alt="" /> : <span className="mark">{siteName.slice(0, 1)}</span>}
           <strong>{siteName}</strong>
         </Link>
         <nav>

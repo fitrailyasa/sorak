@@ -60,7 +60,7 @@ Icons, and only these:
 | ChevronLeft, ChevronRight | Previous and next page |
 | Badge | Status and role names. The badge is the component. The role name inside it is text |
 
-Search, the role filter, the permission filter, the page-size filter, table columns, and form labels have no icon. The signed-in name is text at the right of the header and links to `/admin/profile`. The Roles destination uses a key icon. Table badges use a distinct color for each status, role, and permission surface. The mark in the sidebar header is a neutral square with the letter `s` (`bg-foreground text-background`). It is not the sidebar primary color, which is blue in dark mode.
+Search, the role filter, the permission filter, the page-size filter, table columns, and form labels have no icon. The signed-in name is text at the right of the header and links to `/admin/profile`. The Roles destination uses a key icon. Table badges use a distinct color for each status, role, and permission surface. The mark at the top left of the sidebar is the saved logo. When no logo is saved, it is the first letter of the site title.
 
 ## Notes
 
@@ -69,7 +69,7 @@ Search, the role filter, the permission filter, the page-size filter, table colu
 - Dark is the default. A missing or unknown `admin-theme` value is dark. Choosing light or dark writes that key. The choice does not change the client site.
 - The `dark` class is on `documentElement` while this layout is mounted, and it is removed on unmount. Dialogs, menus, and the mobile sheet portal to `body`, outside the admin wrapper, so they only follow the theme when `html` itself carries `dark`. The wrapper also has the class so the shell paints correctly on the first frame.
 - Tailwind's dark variant is `@custom-variant dark (&:is(.dark *))`. A `dark:` utility applies to descendants of `.dark`, not to the `.dark` element itself. Variables defined on `.dark` apply to that element.
-- Public CSS is unlayered and scoped under `.site`. It beats layered Tailwind. The client shell is a temporary neobrutalism skin. The admin wrapper sets `font-sans`, which is Geist.
+- Public CSS is unlayered. The client shell and the admin shell are both neobrutalism: thick black borders, hard offset shadows, and square corners. Admin keeps two modes. Light uses the blue dotted canvas and cream panels. Dark uses a black canvas, blue dots, and a blue shadow. `html.admin-skin` carries the tokens while this layout is mounted, so dialogs outside the wrapper follow the same mode. The admin wrapper uses Space Grotesk.
 - The shell opens for an account that has any permission whose `surface` is `admin`. It does not look up the role key `admin` to decide the layout.
 - List reads allow 600 requests per 10 minutes. Writes, including impersonate, allow 30. Both windows are per caller address. The messages are English.
 - The sidebar component stores its open or closed state in the `sidebar_state` cookie for 7 days. That cookie is not an account setting.

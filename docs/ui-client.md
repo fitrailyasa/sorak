@@ -22,7 +22,7 @@ The site can be installed. A manifest and a network-only service worker make the
 
 ## Header
 
-Always: the site title and `Events`. When a logo is saved, it sits in the title link. When a download link is saved, a download icon sits at the right end, beside Register. An empty link hides that button.
+Always: the site title and `Events`. The top-left mark is the saved logo. When no logo is saved, it is the first letter of the title. When a download link is saved, a download icon sits at the right end, beside Register. An empty link hides that button.
 
 | Permission | Surface | Link |
 | --- | --- | --- |

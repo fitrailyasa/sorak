@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Space_Grotesk } from "next/font/google";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
@@ -32,6 +33,7 @@ import { api } from "@/lib/api-client";
 import type { PersonView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "700"] });
 const THEME_KEY = "admin-theme";
 
 const links = [
@@ -53,11 +55,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [name, setName] = useState("");
   const [impersonating, setImpersonating] = useState(false);
   const [grants, setGrants] = useState<string[]>([]);
+  const [brand, setBrand] = useState({ title: "sorak", logo: "" });
 
   useLayoutEffect(() => {
     const root = document.documentElement;
+    root.classList.add("admin-skin");
     root.classList.toggle("dark", theme === "dark");
-    return () => root.classList.remove("dark");
+    return () => {
+      root.classList.remove("admin-skin");
+      root.classList.remove("dark");
+    };
   }, [theme]);
 
   useEffect(() => {
@@ -76,6 +83,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
     window.addEventListener("profile-changed", onProfile);
     return () => window.removeEventListener("profile-changed", onProfile);
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/settings/public", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((body: { title?: string; hasLogo?: boolean; logoVersion?: number }) => {
+        setBrand({
+          title: body.title || "sorak",
+          logo: body.hasLogo ? `/api/brand/logo?v=${body.logoVersion || 0}` : "",
+        });
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -113,7 +132,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     localStorage.setItem(THEME_KEY, next);
   }
 
-  const shell = cn("admin min-h-svh bg-background font-sans text-foreground", theme === "dark" && "dark");
+  const shell = cn("admin min-h-svh bg-background text-foreground", grotesk.className, theme === "dark" && "dark");
 
   if (!ready) {
     return (
@@ -134,9 +153,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton size="lg" render={<Link href="/admin" />}>
-                  <span className="flex size-8 items-center justify-center rounded-lg bg-foreground text-sm font-medium text-background">s</span>
+                  {brand.logo ? <img className="brand-mark" src={brand.logo} alt="" /> : <span className="brand-mark">{brand.title.slice(0, 1)}</span>}
                   <span className="grid text-left leading-tight">
-                    <span className="font-medium">sorak</span>
+                    <span className="font-bold">{brand.title}</span>
                     <span className="text-xs text-muted-foreground">Admin</span>
                   </span>
                 </SidebarMenuButton>
