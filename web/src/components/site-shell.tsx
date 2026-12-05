@@ -12,7 +12,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
     <div className={`site ${grotesk.className}`}>
       <div className="sheet">
         <AuthSync />
-        <Header siteName={site.title} />
+        <Header siteName={site.title} logo={site.hasLogo ? `/api/brand/logo?v=${site.logoVersion}` : ""} />
         <main className="wrap">{children}</main>
       </div>
     </div>

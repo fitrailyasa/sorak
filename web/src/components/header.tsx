@@ -9,7 +9,7 @@ import type { PersonView } from "@/lib/types";
 
 type Grant = { key: string; surface: "client" | "admin" };
 
-export function Header({ siteName }: { siteName: string }) {
+export function Header({ siteName, logo = "" }: { siteName: string; logo?: string }) {
   const [person, setPerson] = useState<PersonView | null | undefined>(undefined);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [impersonating, setImpersonating] = useState(false);
@@ -40,7 +40,8 @@ export function Header({ siteName }: { siteName: string }) {
   return (
     <header className="site">
       <div className="bar">
-        <Link href="/">
+        <Link href="/" className="brand">
+          {logo ? <img src={logo} alt="" /> : null}
           <strong>{siteName}</strong>
         </Link>
         <nav>

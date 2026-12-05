@@ -22,7 +22,7 @@ The site can be installed. A manifest and a network-only service worker make the
 
 ## Header
 
-Always: the site title and `Events`.
+Always: the site title and `Events`. When a logo is saved, it sits in the title link.
 
 | Permission | Surface | Link |
 | --- | --- | --- |

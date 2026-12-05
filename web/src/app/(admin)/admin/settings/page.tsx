@@ -25,6 +25,10 @@ type Settings = {
   title: string;
   description: string;
   otpEnabled: boolean;
+  hasLogo?: boolean;
+  hasFavicon?: boolean;
+  logoVersion?: number;
+  faviconVersion?: number;
   google: { clientId: string; clientSecret: string; redirectUri: string };
   twilio: { accountSid: string; authToken: string; from: string };
   payment: Gateway;
@@ -46,6 +50,42 @@ const empty: Settings = {
   twilio: { accountSid: "", authToken: "", from: "" },
   payment: emptyPayment,
 };
+
+function BrandFile({ label, kind, hint, ready, version, canEdit, onSaved }: { label: string; kind: "logo" | "favicon"; hint: string; ready: boolean; version: number; canEdit: boolean; onSaved: () => void }) {
+  const [stamp, setStamp] = useState(version);
+  const [error, setError] = useState("");
+  useEffect(() => setStamp(version), [version]);
+  const [busy, setBusy] = useState(false);
+
+  async function upload(file: File | null) {
+    if (!file) return;
+    setError("");
+    if (file.size > 2 * 1024 * 1024) {
+      setError("Use a JPEG or PNG under 2 MB.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/api/admin/settings/${kind}`, { method: "POST", body: file, headers: { "content-type": file.type || "application/octet-stream" } });
+      setStamp(Date.now());
+      onSaved();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Label className="grid gap-2">
+      {label}
+      {ready ? <img className="h-12 w-12 border bg-white object-contain" src={`/api/brand/${kind}?v=${stamp}`} alt="" /> : null}
+      <Input type="file" accept="image/jpeg,image/png" disabled={!canEdit || busy} onChange={(event) => void upload(event.target.files?.[0] ?? null)} />
+      <span className="text-sm text-muted-foreground">{hint}</span>
+      {error ? <span className="text-sm text-destructive">{error}</span> : null}
+    </Label>
+  );
+}
 
 export default function SettingsPage() {
   const [form, setForm] = useState<Settings>(empty);
@@ -109,6 +149,10 @@ export default function SettingsPage() {
           Description
           <Textarea value={form.description} maxLength={400} onChange={(event) => setForm({ ...form, description: event.target.value })} />
         </Label>
+        <div className="grid gap-4 md:grid-cols-2">
+          <BrandFile label="Logo" kind="logo" hint="JPEG or PNG, up to 2 MB. Saved as a compressed WebP." ready={Boolean(form.hasLogo)} version={form.logoVersion ?? 0} canEdit={grants.can("edit-settings")} onSaved={() => setForm((current) => ({ ...current, hasLogo: true, logoVersion: Date.now() }))} />
+          <BrandFile label="Favicon" kind="favicon" hint="JPEG or PNG, up to 2 MB. Saved as a compressed ICO." ready={Boolean(form.hasFavicon)} version={form.faviconVersion ?? 0} canEdit={grants.can("edit-settings")} onSaved={() => setForm((current) => ({ ...current, hasFavicon: true, faviconVersion: Date.now() }))} />
+        </div>
         <Separator />
         <h2 className="text-lg font-medium">Google</h2>
         <div className="grid gap-4 md:grid-cols-2">

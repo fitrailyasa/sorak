@@ -403,13 +403,18 @@ impl Store {
     pub fn public_settings(&self) -> ApiResult<Value> {
         self.with(|conn| {
             let site = ensure_site(conn)?;
+            let (has_logo, has_favicon) = brand_flags();
             Ok(json!({
                 "title": site.title,
                 "description": site.description,
                 "otpEnabled": site.otp_enabled,
                 "googleEnabled": !site.google["clientId"].as_str().unwrap_or("").trim().is_empty() && !site.google["clientSecret"].as_str().unwrap_or("").trim().is_empty(),
                 "paymentProvider": crate::payments::active(&site.payment),
-                "paymentReady": crate::payments::ready(&site.payment)
+                "paymentReady": crate::payments::ready(&site.payment),
+                "hasLogo": has_logo,
+                "hasFavicon": has_favicon,
+                "logoVersion": brand_version("logo.webp"),
+                "faviconVersion": brand_version("favicon.ico")
             }))
         })
     }
@@ -434,6 +439,35 @@ impl Store {
             let site = ensure_site(conn)?;
             Ok(settings_view(&site))
         })
+    }
+
+    pub fn save_logo(&self, session: &str, bytes: &[u8]) -> ApiResult<Value> {
+        self.with(|conn| {
+            require_any(conn, session, &["edit-settings"])?;
+            Ok(())
+        })?;
+        let webp = encode_logo(bytes)?;
+        write_brand("logo.webp", &webp)?;
+        Ok(json!({ "hasLogo": true }))
+    }
+
+    pub fn save_favicon(&self, session: &str, bytes: &[u8]) -> ApiResult<Value> {
+        self.with(|conn| {
+            require_any(conn, session, &["edit-settings"])?;
+            Ok(())
+        })?;
+        let icon = encode_favicon(bytes)?;
+        write_brand("favicon.ico", &icon)?;
+        Ok(json!({ "hasFavicon": true }))
+    }
+
+    pub fn brand_bytes(&self, name: &str) -> ApiResult<Vec<u8>> {
+        let file = match name {
+            "logo" => "logo.webp",
+            "favicon" => "favicon.ico",
+            _ => return Err(ApiError::new(StatusCode::NOT_FOUND, "No image yet.")),
+        };
+        std::fs::read(brand_dir().join(file)).map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "No image yet."))
     }
 
     pub fn save_settings(&self, session: &str, body: &Value) -> ApiResult<Value> {
@@ -2707,14 +2741,80 @@ fn otp_enabled(conn: &Connection) -> ApiResult<bool> {
 }
 
 fn settings_view(site: &Site) -> Value {
+    let (has_logo, has_favicon) = brand_flags();
     json!({
         "title": site.title,
         "description": site.description,
         "otpEnabled": site.otp_enabled,
+        "hasLogo": has_logo,
+        "hasFavicon": has_favicon,
+        "logoVersion": brand_version("logo.webp"),
+        "faviconVersion": brand_version("favicon.ico"),
         "google": site.google,
         "twilio": site.twilio,
         "payment": site.payment
     })
+}
+
+const BRAND_MAX: usize = 2 * 1024 * 1024;
+
+fn brand_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into())).join("brand")
+}
+
+fn brand_flags() -> (bool, bool) {
+    let dir = brand_dir();
+    (dir.join("logo.webp").is_file(), dir.join("favicon.ico").is_file())
+}
+
+fn brand_version(name: &str) -> u64 {
+    std::fs::metadata(brand_dir().join(name))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|time| time.as_secs())
+        .unwrap_or(0)
+}
+
+fn brand_source(bytes: &[u8]) -> ApiResult<image::DynamicImage> {
+    if !(12..=BRAND_MAX).contains(&bytes.len()) || !(bytes.starts_with(&[0xFF, 0xD8, 0xFF]) || bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47])) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG or PNG under 2 MB."));
+    }
+    let image = image::load_from_memory(bytes).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG or PNG under 2 MB."))?;
+    if image.width() > 8_000 || image.height() > 8_000 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG or PNG under 2 MB."));
+    }
+    Ok(image)
+}
+
+fn encode_logo(bytes: &[u8]) -> ApiResult<Vec<u8>> {
+    let fitted = brand_source(bytes)?.thumbnail(512, 512);
+    let mut output = Vec::new();
+    fitted.write_with_encoder(image::codecs::webp::WebPEncoder::new_lossless(&mut output)).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
+    Ok(output)
+}
+
+fn encode_favicon(bytes: &[u8]) -> ApiResult<Vec<u8>> {
+    let image = brand_source(bytes)?;
+    let mut icon = ico::IconDir::new(ico::ResourceType::Icon);
+    for size in [16_u32, 32, 48] {
+        let square = image.resize_to_fill(size, size, image::imageops::FilterType::Lanczos3).to_rgba8();
+        let entry = ico::IconImage::from_rgba_data(size, size, square.into_raw());
+        icon.add_entry(ico::IconDirEntry::encode(&entry).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?);
+    }
+    let mut output = Vec::new();
+    icon.write(&mut output).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
+    Ok(output)
+}
+
+fn write_brand(name: &str, bytes: &[u8]) -> ApiResult<()> {
+    let dir = brand_dir();
+    std::fs::create_dir_all(&dir).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
+    let path = dir.join(name);
+    let tmp = dir.join(format!("{name}.tmp"));
+    std::fs::write(&tmp, bytes).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
+    std::fs::rename(&tmp, &path).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
+    Ok(())
 }
 
 fn seed_permissions(conn: &Connection) -> ApiResult<()> {
@@ -4951,5 +5051,21 @@ mod tests {
         store.patch_event(&session, &id, &cleared).unwrap();
         assert!(store.event_image(&id, None).is_err());
         assert!(!artwork_path(&id).exists());
+    }
+
+    #[test]
+    fn logo_and_favicon_are_compressed() {
+        let mut image = image::RgbaImage::new(64, 48);
+        for pixel in image.pixels_mut() {
+            *pixel = image::Rgba([30, 80, 200, 255]);
+        }
+        let mut png = Vec::new();
+        image.write_with_encoder(image::codecs::png::PngEncoder::new(&mut png)).unwrap();
+        let webp = encode_logo(&png).unwrap();
+        let icon = encode_favicon(&png).unwrap();
+        assert!(webp.starts_with(b"RIFF") && webp.windows(4).any(|item| item == b"WEBP"));
+        assert!(icon.starts_with(&[0, 0, 1, 0]));
+        assert!(webp.len() < 20_000 && icon.len() < 20_000);
+        assert!(encode_logo(b"not-an-image-file!!").is_err());
     }
 }

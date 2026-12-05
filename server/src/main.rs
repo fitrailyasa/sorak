@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{FromRequest, Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -99,6 +99,10 @@ async fn main() {
         .route("/api/me", get(me).patch(save_me))
         .route("/api/settings/public", get(public_settings))
         .route("/api/admin/settings", get(admin_settings).put(save_settings))
+        .route("/api/admin/settings/logo", post(upload_logo).layer(DefaultBodyLimit::max(2_200_000)))
+        .route("/api/admin/settings/favicon", post(upload_favicon).layer(DefaultBodyLimit::max(2_200_000)))
+        .route("/api/brand/logo", get(brand_logo))
+        .route("/api/brand/favicon", get(brand_favicon))
         .route("/api/admin/users/bulk", post(bulk_users))
         .route("/api/admin/users", get(admin_users).post(create_user))
         .route("/api/admin/users/{personId}", axum::routing::patch(save_user).delete(delete_user))
@@ -345,6 +349,36 @@ async fn admin_settings(State(app): State<std::sync::Arc<App>>, headers: HeaderM
 async fn save_settings(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-write", 30)?;
     Ok(Json(app.store.save_settings(&require_session(&app, &headers)?, &body)?))
+}
+
+async fn upload_logo(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, bytes: Bytes) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.save_logo(&require_session(&app, &headers)?, &bytes)?))
+}
+
+async fn upload_favicon(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, bytes: Bytes) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.save_favicon(&require_session(&app, &headers)?, &bytes)?))
+}
+
+async fn brand_logo(State(app): State<std::sync::Arc<App>>) -> Response {
+    brand_file(&app, "logo", "image/webp")
+}
+
+async fn brand_favicon(State(app): State<std::sync::Arc<App>>) -> Response {
+    brand_file(&app, "favicon", "image/x-icon")
+}
+
+fn brand_file(app: &App, name: &str, mime: &'static str) -> Response {
+    match app.store.brand_bytes(name) {
+        Ok(bytes) => {
+            let mut response = (StatusCode::OK, bytes).into_response();
+            response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+            response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
+            response
+        }
+        Err(error) => error.into_response(),
+    }
 }
 
 async fn admin_users(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<UserListQuery>) -> ApiResult<Json<Value>> {

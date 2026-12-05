@@ -16,13 +16,15 @@ export async function generateMetadata(): Promise<Metadata> {
     description: site.description,
     applicationName: site.title,
     appleWebApp: { capable: true, title: site.title, statusBarStyle: "default" },
-    icons: {
-      icon: [
-        { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-        { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
-      ],
-      apple: "/icon-192.png",
-    },
+    icons: site.hasFavicon
+      ? { icon: [{ url: `/api/brand/favicon?v=${site.faviconVersion}`, type: "image/x-icon" }], apple: "/icon-192.png" }
+      : {
+          icon: [
+            { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+            { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+          ],
+          apple: "/icon-192.png",
+        },
   };
 }
 

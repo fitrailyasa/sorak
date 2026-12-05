@@ -82,7 +82,7 @@ One row, `id = site`.
 | `payment_json` | `active` is `midtrans` or `paymenku`. Midtrans keeps `serverKey`, `clientKey`, `isProduction`, `isSanitized`, and `is3ds`. Paymenku keeps `baseUrl`, `token`, `webhookSecret`, and `paymentChannel`. Only `active` is used at checkout |
 | `updated_at` | When the row was last saved |
 
-The public read returns title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, and `paymentReady`. Gateway secrets stay on the admin read. `paymentReady` is true only when the active gateway has the keys it needs.
+The public read returns title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, and `hasFavicon`. Gateway secrets stay on the admin read. `paymentReady` is true only when the active gateway has the keys it needs.
 
 ## What is not a table
 
@@ -94,3 +94,4 @@ The public read returns title, description, `otpEnabled`, `googleEnabled`, `paym
 | Rate-limit counts | Memory, or Redis when `REDIS_URL` is set |
 | The mint and the frozen token account | The in-process ledger |
 | One-time code plaintext when Twilio is empty | API log and `DATA_DIR/otp-outbox.log` |
+| Site logo and favicon | `DATA_DIR/brand/logo.webp` and `DATA_DIR/brand/favicon.ico` |
