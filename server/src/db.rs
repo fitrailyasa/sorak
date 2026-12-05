@@ -338,6 +338,10 @@ pub fn open(url: &str) -> Result<Connection> {
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN download_url VARCHAR(300) NOT NULL DEFAULT ''"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN social_json TEXT NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN provider_ref VARCHAR(120) NULL"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE holds ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE transaction_history ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE transaction_history ADD INDEX transaction_history_mode (mode)"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE people ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE events ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE classes ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
@@ -517,7 +521,8 @@ CREATE TABLE IF NOT EXISTS holds (
     status VARCHAR(20) NOT NULL,
     kind VARCHAR(20) NOT NULL,
     expires_at VARCHAR(40) NOT NULL,
-    ticket_ids TEXT NOT NULL
+    ticket_ids TEXT NOT NULL,
+    mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'
 );
 CREATE TABLE IF NOT EXISTS history (
     id VARCHAR(80) PRIMARY KEY,
@@ -543,6 +548,7 @@ CREATE TABLE IF NOT EXISTS payments (
     status VARCHAR(20) NOT NULL,
     created_at VARCHAR(40) NOT NULL,
     provider_ref VARCHAR(120) NULL,
+    mode VARCHAR(20) NOT NULL DEFAULT 'sandbox',
     UNIQUE KEY payments_hold (hold_id)
 );
 CREATE TABLE IF NOT EXISTS transaction_history (
@@ -555,8 +561,10 @@ CREATE TABLE IF NOT EXISTS transaction_history (
     provider_ref VARCHAR(120) NULL,
     time VARCHAR(40) NOT NULL,
     summary VARCHAR(200) NOT NULL,
+    mode VARCHAR(20) NOT NULL DEFAULT 'sandbox',
     INDEX transaction_history_hold (hold_id),
-    INDEX transaction_history_time (time)
+    INDEX transaction_history_time (time),
+    INDEX transaction_history_mode (mode)
 );
 CREATE TABLE IF NOT EXISTS settings (
     id VARCHAR(40) PRIMARY KEY,

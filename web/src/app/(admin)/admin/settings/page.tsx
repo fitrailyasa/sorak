@@ -19,7 +19,7 @@ import { emptySocial, socialFrom, socialKeys, socialLabels, type SocialLinks } f
 type Gateway = {
   active: "midtrans" | "paymenku";
   midtrans: { serverKey: string; clientKey: string; isProduction: boolean; isSanitized: boolean; is3ds: boolean };
-  paymenku: { baseUrl: string; token: string; webhookSecret: string; paymentChannel: string };
+  paymenku: { baseUrl: string; token: string; webhookSecret: string; paymentChannel: string; isProduction: boolean };
 };
 
 type Settings = {
@@ -52,7 +52,7 @@ const channels = ["qris", "dana", "ovo", "gopay", "shopeepay", "linkaja", "bca_v
 const emptyPayment: Gateway = {
   active: "midtrans",
   midtrans: { serverKey: "", clientKey: "", isProduction: false, isSanitized: true, is3ds: true },
-  paymenku: { baseUrl: "https://paymenku.com/api/v1", token: "", webhookSecret: "", paymentChannel: "qris" },
+  paymenku: { baseUrl: "https://paymenku.com/api/v1", token: "", webhookSecret: "", paymentChannel: "qris", isProduction: false },
 };
 
 const empty: Settings = {
@@ -326,6 +326,16 @@ export default function SettingsPage() {
             <p className="text-xs text-muted-foreground">Notification URL: <code>/api/payments/midtrans</code></p>
             <h3 className="font-medium">Paymenku</h3>
             <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Environment
+                <Select value={form.payment.paymenku.isProduction ? "production" : "sandbox"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, isProduction: value === "production" } } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sandbox">Sandbox</SelectItem>
+                    <SelectItem value="production">Production</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Label>
               <Label className="grid gap-2 md:col-span-2">
                 Base URL
                 <Input value={form.payment.paymenku.baseUrl} maxLength={300} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, baseUrl: event.target.value } } })} />

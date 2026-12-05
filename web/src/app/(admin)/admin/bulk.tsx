@@ -79,7 +79,7 @@ export function BulkSelect({
   useEffect(() => {
     if (action !== "none" && !actions.some((item) => item.value === action)) setAction("none");
   }, [action, actions]);
-  if (actions.length === 0) return null;
+  if (actions.length === 0 || ids.length === 0) return null;
 
   async function run() {
     if (!chosen || ids.length === 0) return;

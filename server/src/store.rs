@@ -95,6 +95,7 @@ struct HoldRow {
     kind: String,
     expires_at: String,
     ticket_ids: Vec<String>,
+    mode: String,
 }
 
 pub enum AuthFinish {
@@ -1740,24 +1741,25 @@ impl Store {
         })
     }
 
-    pub fn admin_transactions(&self, session: &str, q: &str, status: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+    pub fn admin_transactions(&self, session: &str, q: &str, status: &str, mode: &str, page: &str, page_size: &str) -> ApiResult<Value> {
         let (q, page, page_size) = list_page(q, page, page_size)?;
         let status = transaction_status_filter(status)?;
+        let requested = transaction_mode_filter(mode)?;
         self.with(|conn| {
             require_any(conn, session, &["view-dashboard"])?;
+            let mode = if requested.is_empty() { crate::payments::mode(&ensure_site(conn)?.payment) } else { requested.clone() };
             let (limit, offset) = page_window(page, page_size)?;
             let pattern = like_contains(&q);
-            let where_sql = "(LOWER(IFNULL(p.display_name, '')) LIKE ?1 OR LOWER(IFNULL(p.email, '')) LIKE ?1 OR LOWER(IFNULL(e.name, '')) LIKE ?1 OR LOWER(IFNULL(c.name, '')) LIKE ?1 OR LOWER(th.hold_id) LIKE ?1 OR LOWER(th.summary) LIKE ?1) AND (?2 = '' OR th.status = ?2)";
-            let total: i64 = conn.query_row(
-                &format!("SELECT COUNT(*) FROM transaction_history th LEFT JOIN holds h ON h.id = th.hold_id LEFT JOIN classes c ON c.id = h.class_id LEFT JOIN events e ON e.id = c.event_id LEFT JOIN people p ON p.id = th.person_id WHERE {where_sql}"),
-                params![pattern, status],
-                |row| row.get(0),
-            ).map_err(db_err)?;
+            let shared = "(LOWER(IFNULL(p.display_name, '')) LIKE ?1 OR LOWER(IFNULL(p.email, '')) LIKE ?1 OR LOWER(IFNULL(e.name, '')) LIKE ?1 OR LOWER(IFNULL(c.name, '')) LIKE ?1 OR LOWER(th.hold_id) LIKE ?1 OR LOWER(th.summary) LIKE ?1) AND (?2 = '' OR th.status = ?2)";
+            let from_sql = format!("FROM transaction_history th LEFT JOIN holds h ON h.id = th.hold_id LEFT JOIN classes c ON c.id = h.class_id LEFT JOIN events e ON e.id = c.event_id LEFT JOIN people p ON p.id = th.person_id WHERE {shared}");
+            let sandbox: i64 = conn.query_row(&format!("SELECT COUNT(*) {from_sql} AND th.mode = ?3"), params![pattern, status, "sandbox"], |row| row.get(0)).map_err(db_err)?;
+            let production: i64 = conn.query_row(&format!("SELECT COUNT(*) {from_sql} AND th.mode = ?3"), params![pattern, status, "production"], |row| row.get(0)).map_err(db_err)?;
+            let total = if mode == "production" { production } else { sandbox };
             let stmt = conn.prepare(&format!(
-                "SELECT th.id, th.time, th.status, th.kind, th.amount, th.summary, th.hold_id, IFNULL(p.display_name, ''), IFNULL(p.email, ''), IFNULL(e.name, ''), IFNULL(c.name, ''), IFNULL(th.provider_ref, '') FROM transaction_history th LEFT JOIN holds h ON h.id = th.hold_id LEFT JOIN classes c ON c.id = h.class_id LEFT JOIN events e ON e.id = c.event_id LEFT JOIN people p ON p.id = th.person_id WHERE {where_sql} ORDER BY th.time DESC, th.id DESC LIMIT {limit} OFFSET {offset}"
+                "SELECT th.id, th.time, th.status, th.kind, th.amount, th.summary, th.hold_id, IFNULL(p.display_name, ''), IFNULL(p.email, ''), IFNULL(e.name, ''), IFNULL(c.name, ''), IFNULL(th.provider_ref, ''), th.mode {from_sql} AND th.mode = ?3 ORDER BY th.time DESC, th.id DESC LIMIT {limit} OFFSET {offset}"
             )).map_err(db_err)?;
-            let transactions = stmt.query_map(params![pattern, status], read_transaction).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
-            Ok(json!({ "transactions": transactions, "page": page, "pageSize": page_size, "total": total }))
+            let transactions = stmt.query_map(params![pattern, status, mode], read_transaction).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(json!({ "transactions": transactions, "page": page, "pageSize": page_size, "total": total, "mode": mode, "sandbox": sandbox, "production": production }))
         })
     }
 
@@ -2109,8 +2111,9 @@ fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&so
         kind,
         expires_at: (Utc::now() + chrono::Duration::minutes(10)).to_rfc3339(),
         ticket_ids: chosen,
+        mode: crate::payments::mode(&ensure_site(conn)?.payment),
     };
-    conn.execute("INSERT INTO holds (id, person_id, class_id, amount, status, kind, expires_at, ticket_ids) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![hold.id, hold.person_id, hold.class_id, hold.amount, hold.status, hold.kind, hold.expires_at, serde_json::to_string(&hold.ticket_ids).unwrap_or_else(|_| "[]".into())]).map_err(db_err)?;
+    conn.execute("INSERT INTO holds (id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![hold.id, hold.person_id, hold.class_id, hold.amount, hold.status, hold.kind, hold.expires_at, serde_json::to_string(&hold.ticket_ids).unwrap_or_else(|_| "[]".into()), hold.mode]).map_err(db_err)?;
     for ticket_id in &hold.ticket_ids {
         conn.execute("UPDATE tickets SET hold_id = ?1 WHERE id = ?2", params![hold.id, ticket_id]).map_err(db_err)?;
     }
@@ -2247,7 +2250,7 @@ fn release_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Le
 
 fn expire_holds(conn: &Connection, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
     let now = now_stamp();
-    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
+    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
     let holds = stmt.query_map(params![now], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     for hold in holds {
@@ -2390,14 +2393,14 @@ fn add_transaction_at(conn: &Connection, hold: &HoldRow, status: &str, summary: 
     let provider = gateway_ref(conn, &hold.id)?;
     let provider = if provider.is_empty() { None } else { Some(provider) };
     conn.execute(
-        "INSERT INTO transaction_history (id, hold_id, person_id, amount, status, kind, provider_ref, time, summary) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        params![Uuid::new_v4().to_string(), hold.id, hold.person_id, hold.amount, status, hold.kind, provider, time, summary],
+        "INSERT INTO transaction_history (id, hold_id, person_id, amount, status, kind, provider_ref, time, summary, mode) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        params![Uuid::new_v4().to_string(), hold.id, hold.person_id, hold.amount, status, hold.kind, provider, time, summary, hold.mode],
     ).map_err(db_err)?;
     Ok(())
 }
 
 fn backfill_transactions(conn: &Connection) -> ApiResult<()> {
-    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds h WHERE NOT EXISTS (SELECT 1 FROM transaction_history th WHERE th.hold_id = h.id)").map_err(db_err)?;
+    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds h WHERE NOT EXISTS (SELECT 1 FROM transaction_history th WHERE th.hold_id = h.id)").map_err(db_err)?;
     let holds = stmt.query_map(params![], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     for hold in holds {
@@ -2410,16 +2413,16 @@ fn backfill_transactions(conn: &Connection) -> ApiResult<()> {
 
 fn record_payment(conn: &Connection, hold: &HoldRow, status: &str) -> ApiResult<()> {
     conn.execute(
-        "INSERT INTO payments (id, hold_id, amount, status, created_at) VALUES (?1,?2,?3,?4,?5) ON DUPLICATE KEY UPDATE status = ?4",
-        params![Uuid::new_v4().to_string(), hold.id, hold.amount, status, now_stamp()],
+        "INSERT INTO payments (id, hold_id, amount, status, created_at, mode) VALUES (?1,?2,?3,?4,?5,?6) ON DUPLICATE KEY UPDATE status = ?4",
+        params![Uuid::new_v4().to_string(), hold.id, hold.amount, status, now_stamp(), hold.mode],
     ).map_err(db_err)?;
     add_transaction(conn, hold, status, transaction_summary(status))
 }
 
 fn remember_gateway(conn: &Connection, hold: &HoldRow, reference: &str) -> ApiResult<()> {
     conn.execute(
-        "INSERT INTO payments (id, hold_id, amount, status, created_at, provider_ref) VALUES (?1,?2,?3,'open',?4,?5) ON DUPLICATE KEY UPDATE provider_ref = ?5",
-        params![Uuid::new_v4().to_string(), hold.id, hold.amount, now_stamp(), reference],
+        "INSERT INTO payments (id, hold_id, amount, status, created_at, provider_ref, mode) VALUES (?1,?2,?3,'open',?4,?5,?6) ON DUPLICATE KEY UPDATE provider_ref = ?5",
+        params![Uuid::new_v4().to_string(), hold.id, hold.amount, now_stamp(), reference, hold.mode],
     ).map_err(db_err)?;
     Ok(())
 }
@@ -2982,6 +2985,13 @@ fn transaction_status_filter(status: &str) -> ApiResult<String> {
     }
 }
 
+fn transaction_mode_filter(mode: &str) -> ApiResult<String> {
+    match mode.trim() {
+        "" | "sandbox" | "production" => Ok(mode.trim().to_string()),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown environment.")),
+    }
+}
+
 fn filter_id(raw: &str) -> ApiResult<String> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -3115,7 +3125,8 @@ fn read_transaction(row: &Row) -> db::Result<Value> {
         "buyerEmail": if email.is_empty() { Value::Null } else { Value::String(email) },
         "eventName": if event.is_empty() { Value::Null } else { Value::String(event) },
         "categoryName": if category.is_empty() { Value::Null } else { Value::String(category) },
-        "reference": if reference.is_empty() { Value::Null } else { Value::String(reference) }
+        "reference": if reference.is_empty() { Value::Null } else { Value::String(reference) },
+        "mode": row.get::<String>(12)?
     }))
 }
 
@@ -3213,9 +3224,28 @@ fn admin_ticket_write(conn: &Connection, body: &Value, class: &ClassRow, seat: i
 
 fn ticket_in_checkout(conn: &Connection, ticket: &TicketRow) -> ApiResult<()> {
     if let Some(hold_id) = ticket.hold_id.as_deref() {
-        let status: Option<String> = conn.query_row("SELECT status FROM holds WHERE id = ?1", params![hold_id], |row| row.get(0)).optional().map_err(db_err)?;
-        if matches!(status.as_deref(), Some("open") | Some("confirming")) {
-            return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is in a checkout."));
+        let hold = conn.query_row(
+            "SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1",
+            params![hold_id],
+            read_hold,
+        ).optional().map_err(db_err)?;
+        if let Some(hold) = hold {
+            if matches!(hold.status.as_str(), "open" | "confirming") {
+                if parse_time(&hold.expires_at)? > now_ms() {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is in a checkout."));
+                }
+                let _ = release_hold(conn, &hold, None);
+                conn.execute(
+                    "UPDATE tickets SET state = IF(hold_origin = 2, 'listed', 'issued'), holder_id = IF(hold_origin = 2, holder_id, NULL), held_for_id = NULL, hold_id = NULL, hold_origin = 0 WHERE id = ?1 AND state = 'held'",
+                    params![ticket.id],
+                ).map_err(db_err)?;
+                conn.execute(
+                    "UPDATE holds SET status = 'expired' WHERE id = ?1 AND status IN ('open', 'confirming')",
+                    params![hold.id],
+                ).map_err(db_err)?;
+                add_transaction(conn, &hold, "expired", transaction_summary("expired"))?;
+                return Ok(());
+            }
         }
     }
     if ticket.state == "held" {
@@ -4084,7 +4114,7 @@ fn apply_gateway_notice(conn: &Connection, chain: Option<&sorak::svm::Ledger>, r
         crate::payments::paymenku_notice(&site.payment, raw, timestamp, signature)?
     };
     valid_id(&notice.hold_id)?;
-    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds WHERE id = ?1", params![notice.hold_id], read_hold).optional().map_err(db_err)?;
+    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1", params![notice.hold_id], read_hold).optional().map_err(db_err)?;
     let Some(hold) = hold else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Checkout not found."));
     };
@@ -4110,7 +4140,7 @@ fn apply_gateway_notice(conn: &Connection, chain: Option<&sorak::svm::Ledger>, r
 }
 
 fn own_hold(conn: &Connection, person_id: &str, hold_id: &str) -> ApiResult<HoldRow> {
-    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids FROM holds WHERE id = ?1", params![hold_id], read_hold).optional().map_err(db_err)?;
+    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1", params![hold_id], read_hold).optional().map_err(db_err)?;
     match hold {
         Some(hold) if hold.person_id == person_id => Ok(hold),
         _ => Err(ApiError::new(StatusCode::NOT_FOUND, "Checkout not found.")),
@@ -4120,7 +4150,7 @@ fn own_hold(conn: &Connection, person_id: &str, hold_id: &str) -> ApiResult<Hold
 fn read_hold(row: &Row) -> db::Result<HoldRow> {
     let raw: String = row.get(7)?;
     let ticket_ids = serde_json::from_str(&raw).unwrap_or_default();
-    Ok(HoldRow { id: row.get(0)?, person_id: row.get(1)?, class_id: row.get(2)?, amount: row.get(3)?, status: row.get(4)?, kind: row.get(5)?, expires_at: row.get(6)?, ticket_ids })
+    Ok(HoldRow { id: row.get(0)?, person_id: row.get(1)?, class_id: row.get(2)?, amount: row.get(3)?, status: row.get(4)?, kind: row.get(5)?, expires_at: row.get(6)?, ticket_ids, mode: row.get(8)? })
 }
 
 fn hold_status(conn: &Connection, id: &str) -> ApiResult<Option<String>> {
@@ -5202,6 +5232,60 @@ mod tests {
         assert_eq!(held["done"], 0);
         assert!(!held["skipped"][0]["error"].as_str().unwrap().is_empty());
         assert_eq!(store.admin_bulk(&admin, "users", &json!({ "action": "nope", "ids": ["x"] })).unwrap_err().status, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn lapsed_checkout_can_be_edited_and_deleted() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        assert_eq!(store.admin_save_ticket(&admin, "SRK-1007", &json!({ "state": "owned", "holderId": "p-sari" })).unwrap_err().message, "This ticket is in a checkout.");
+        assert_eq!(store.admin_delete_ticket(&admin, "SRK-1007").unwrap_err().message, "This ticket is in a checkout.");
+        store.with(|conn| {
+            conn.execute("UPDATE holds SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = 'hold-confirm-sari'", params![]).map_err(db_err)?;
+            Ok(())
+        }).unwrap();
+        let saved = store.admin_save_ticket(&admin, "SRK-1007", &json!({ "state": "owned", "holderId": "p-sari" })).unwrap();
+        assert_eq!(saved["state"], "owned");
+        assert_eq!(saved["holderId"], "p-sari");
+        store.with(|conn| {
+            let status: String = conn.query_row("SELECT status FROM holds WHERE id = 'hold-confirm-sari'", params![], |row| row.get(0)).map_err(db_err)?;
+            assert_eq!(status, "expired");
+            let held: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE id = 'SRK-1007' AND state = 'held'", params![], |row| row.get(0)).map_err(db_err)?;
+            assert_eq!(held, 0);
+            Ok(())
+        }).unwrap();
+        assert!(store.admin_delete_ticket(&admin, "SRK-1007").unwrap()["deleted"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn transaction_counts_stay_in_their_environment() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        store.with(|conn| {
+            conn.execute(
+                "INSERT INTO transaction_history (id, hold_id, person_id, amount, status, kind, time, summary, mode) VALUES ('tx-sand', 'hold-sand', 'p-sari', 1000, 'paid', 'primary', '2026-01-01T00:00:00.000Z', 'Payment received.', 'sandbox')",
+                params![],
+            ).map_err(db_err)?;
+            conn.execute(
+                "INSERT INTO transaction_history (id, hold_id, person_id, amount, status, kind, time, summary, mode) VALUES ('tx-live', 'hold-live', 'p-sari', 2000, 'paid', 'primary', '2026-01-02T00:00:00.000Z', 'Payment received.', 'production')",
+                params![],
+            ).map_err(db_err)?;
+            Ok(())
+        }).unwrap();
+        let sandbox = store.admin_transactions(&admin, "", "", "", "1", "10").unwrap();
+        assert_eq!(sandbox["mode"], "sandbox");
+        assert!(sandbox["sandbox"].as_i64().unwrap() >= 1);
+        assert_eq!(sandbox["production"], 1);
+        assert_eq!(sandbox["total"], sandbox["sandbox"]);
+        assert!(sandbox["transactions"].as_array().unwrap().iter().all(|row| row["mode"] == "sandbox"));
+        let production = store.admin_transactions(&admin, "", "", "production", "1", "10").unwrap();
+        assert_eq!(production["mode"], "production");
+        assert_eq!(production["total"], 1);
+        assert_eq!(production["transactions"][0]["mode"], "production");
+        assert_eq!(production["transactions"][0]["amount"], 2000);
+        assert_eq!(store.admin_transactions(&admin, "", "", "staging", "1", "10").unwrap_err().message, "Unknown environment.");
     }
 
     #[test]

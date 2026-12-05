@@ -62,9 +62,9 @@ An existing database does not gain `surface` from `CREATE TABLE IF NOT EXISTS`. 
 | `hold_origin` | `0` when no hold is active, `1` primary, `2` resale |
 | `primary_done` | `1` after the primary sale has completed |
 
-`holds`: `id`, `person_id`, `class_id`, `amount`, `status`, `kind` (`primary` or `resale`), `expires_at`, `ticket_ids`. One hold lasts 10 minutes. `payments` has one row per hold (`hold_id` is unique): `amount`, `status`, `created_at`. That row keeps the latest payment status.
+`holds`: `id`, `person_id`, `class_id`, `amount`, `status`, `kind` (`primary` or `resale`), `expires_at`, `ticket_ids`, `mode` (`sandbox` or `production`). One hold lasts 10 minutes. `mode` is the active gateway's environment at the moment the checkout starts, and it stays on that hold. `payments` has one row per hold (`hold_id` is unique): `amount`, `status`, `created_at`, `mode`. That row keeps the latest payment status and the same environment as the hold.
 
-`transaction_history` appends one row each time a checkout changes status: `hold_id`, `person_id`, `amount`, `status` (`open`, `confirming`, `paid`, `failed`, `cancelled`, `expired`), `kind`, `provider_ref`, `time`, `summary`. The same status and summary are not written twice in a row. A checkout that already exists when the table is added gets one row for its current status. The admin list is `GET /api/admin/transactions`.
+`transaction_history` appends one row each time a checkout changes status: `hold_id`, `person_id`, `amount`, `status` (`open`, `confirming`, `paid`, `failed`, `cancelled`, `expired`), `kind`, `provider_ref`, `time`, `summary`, `mode`. `mode` is copied from the hold, so a later switch of the gateway environment does not move that checkout into the other total. The same status and summary are not written twice in a row. A checkout that already exists when the table is added gets one row for its current status. The admin list is `GET /api/admin/transactions`. Sandbox and production counts are separate.
 
 `history`: `ticket_id`, `type` (`issued`, `purchased`, `listed`, `resale`, `redeemed`), `time`, `summary`. The summary is the plain sentence on the ticket.
 
@@ -81,7 +81,7 @@ One row, `id = site`.
 | `google_json` | `clientId`, `clientSecret`, `redirectUri` |
 | `twilio_json` | `accountSid`, `authToken`, `from` |
 | `otp_enabled` | `0` or `1`. Default `0` |
-| `payment_json` | `active` is `midtrans` or `paymenku`. Midtrans keeps `serverKey`, `clientKey`, `isProduction`, `isSanitized`, and `is3ds`. Paymenku keeps `baseUrl`, `token`, `webhookSecret`, and `paymentChannel`. Only `active` is used at checkout |
+| `payment_json` | `active` is `midtrans` or `paymenku`. Midtrans keeps `serverKey`, `clientKey`, `isProduction`, `isSanitized`, and `is3ds`. Paymenku keeps `baseUrl`, `token`, `webhookSecret`, `paymentChannel`, and `isProduction`. Only `active` is used at checkout. `isProduction` on that gateway chooses `production` or `sandbox` for new checkouts |
 | `download_url` | Optional `http` or `https` link, at most 300 characters. Empty hides the header download button |
 | `social_json` | Optional links for `instagram`, `tiktok`, `youtube`, `github`, `x`, and `facebook`. Each is empty or an `http` or `https` link of at most 300 characters. An empty value hides that footer icon |
 | `updated_at` | When the row was last saved |

@@ -186,16 +186,13 @@ export default function TicketsPage() {
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Tickets</h1>
-          <p className="text-sm text-muted-foreground">Add a ticket to a published category, or change the holder and state. A ticket in checkout stays locked.</p>
-        </div>
+      <div className="page-head flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Tickets</h1>
         {grants.can("create-ticket") ? <IconButton label="Create ticket" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       {note && !editing ? <Notice tone="ok">{note}</Notice> : null}
       {error && !editing ? <Notice>{error}</Notice> : null}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="list-filters">
         <Label className="grid min-w-0 gap-1.5">
           Search
           <Input value={draft} placeholder="Ticket number" onChange={(event) => setDraft(event.target.value)} />
@@ -230,8 +227,7 @@ export default function TicketsPage() {
             </SelectContent>
           </Select>
         </Label>
-      </div>
-      <Label className="grid w-32 gap-1.5">
+        <Label className="list-show grid min-w-0 gap-1.5">
         Show
         <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value) || 10); setPage(1); }}>
           <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>

@@ -201,6 +201,15 @@ html.admin-skin button.swal2-styled:hover { transform: translate(2px, 2px); box-
 html.admin-skin [data-slot="sidebar-menu-button"] { border-radius: 0; }
 html.admin-skin [data-slot="sidebar-menu-button"][data-active] { border: 2px solid var(--foreground); box-shadow: 2px 2px 0 var(--neo-shadow); }
 html.admin-skin [data-slot="badge"], html.admin-skin [data-slot="toggle-group"] { border: 2px solid var(--foreground); border-radius: 0; box-shadow: 2px 2px 0 var(--neo-shadow); }
+html.admin-skin .list-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+html.admin-skin .list-filters > * { flex: 1 1 9rem; min-width: min(100%, 9rem); }
+html.admin-skin .list-filters > .list-show { flex: 1 1 6.5rem; min-width: min(100%, 6.5rem); max-width: 8rem; }
+@media (max-width: 639px) {
+  html.admin-skin .list-filters > *,
+  html.admin-skin .list-filters > .list-show { flex-basis: 100%; max-width: none; min-width: 0; }
+}
+html.admin-skin .page-head { background: var(--card); color: var(--card-foreground); border: 3px solid var(--foreground); border-radius: 0; box-shadow: 6px 6px 0 var(--neo-shadow); padding: 0.75rem 1rem; }
+html.admin-skin .page-head h1, html.admin-skin .page-head p { color: var(--card-foreground); }
 html.admin-skin [data-slot="tabs-trigger"] { border: 3px solid var(--foreground); border-radius: 0; box-shadow: 3px 3px 0 var(--neo-shadow); background: var(--card); color: var(--foreground); font-weight: 700; }
 html.admin-skin [data-slot="tabs-trigger"][aria-selected="true"] { background: #7ecbff; color: #111; }
 html.admin-skin [data-slot="tabs-trigger"]:hover { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--neo-shadow); }

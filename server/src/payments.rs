@@ -14,7 +14,7 @@ pub fn default_payment() -> Value {
     json!({
         "active": "midtrans",
         "midtrans": { "serverKey": "", "clientKey": "", "isProduction": false, "isSanitized": true, "is3ds": true },
-        "paymenku": { "baseUrl": "https://paymenku.com/api/v1", "token": "", "webhookSecret": "", "paymentChannel": "qris" }
+        "paymenku": { "baseUrl": "https://paymenku.com/api/v1", "token": "", "webhookSecret": "", "paymentChannel": "qris", "isProduction": false }
     })
 }
 
@@ -49,7 +49,8 @@ pub fn normalize(body: Option<&Value>) -> ApiResult<Value> {
             "baseUrl": base_url,
             "token": token,
             "webhookSecret": webhook_secret,
-            "paymentChannel": channel
+            "paymentChannel": channel,
+            "isProduction": flag(paymenku, "isProduction", false)
         }
     }))
 }
@@ -68,6 +69,12 @@ pub fn ready(payment: &Value) -> bool {
 pub fn active(payment: &Value) -> String {
     let name = payment.get("active").and_then(Value::as_str).unwrap_or("midtrans");
     if name == "paymenku" { "paymenku".into() } else { "midtrans".into() }
+}
+
+pub fn mode(payment: &Value) -> String {
+    let key = if active(payment) == "paymenku" { "paymenku" } else { "midtrans" };
+    let production = payment[key]["isProduction"].as_bool().unwrap_or(false);
+    if production { "production".into() } else { "sandbox".into() }
 }
 
 pub struct Buyer {
@@ -471,6 +478,27 @@ mod tests {
         assert!(!ready(&empty));
         assert!(!is_paid("pending"));
         assert!(is_paid("settlement"));
+    }
+
+    #[test]
+    fn the_active_gateway_picks_the_environment() {
+        let mut payment = midtrans();
+        assert_eq!(mode(&payment), "sandbox");
+        payment["midtrans"]["isProduction"] = json!(true);
+        assert_eq!(mode(&payment), "production");
+        let saved = normalize(Some(&json!({
+            "active": "paymenku",
+            "paymenku": { "baseUrl": "https://paymenku.com/api/v1", "token": "token", "webhookSecret": "hook", "isProduction": true }
+        }))).unwrap();
+        assert_eq!(saved["paymenku"]["isProduction"], true);
+        assert_eq!(mode(&saved), "production");
+        saved_off(&saved);
+    }
+
+    fn saved_off(saved: &Value) {
+        let mut sandbox = saved.clone();
+        sandbox["paymenku"]["isProduction"] = json!(false);
+        assert_eq!(mode(&sandbox), "sandbox");
     }
 }
 

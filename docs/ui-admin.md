@@ -31,7 +31,7 @@ Installed shadcn pieces the admin screens actually mount:
 | Badge | Status (Required, Off, Set, Empty) and each role name |
 | Table | Users, roles, events, categories, and tickets. Column titles are text |
 | Input, Label, Textarea | Search boxes and form fields. The label is the visible name of the field |
-| Select | Page size, the permission filter on roles, event status, the event filter, the category filter, ticket state, transaction status, and the bulk action on each table. An item value cannot be empty, so "all" means every row and "none" means no bulk action yet |
+| Select | Page size, the permission filter on roles, event status, the event filter, the category filter, ticket state, transaction environment, transaction status, and the bulk action on each table. An item value cannot be empty, so "all" means every row and "none" means no bulk action yet |
 | DropdownMenu, DropdownMenuCheckboxItem | The user role filter. Several roles can stay checked. `closeOnClick` is false so the menu stays open |
 | Checkbox | One box per role in the user modal, one box per permission in the role modal, and one box per row for bulk actions |
 | Switch | The phone-code setting, resale on a category, and verified on a user row |
@@ -77,7 +77,7 @@ Search, the role filter, the permission filter, the page-size filter, table colu
 
 ## Shell
 
-The pieces, the icon list, and the theme rules are in the sections above. This section is the page chrome.
+The pieces, the icon list, and the theme rules are in the sections above. This section is the page chrome. On each list, Search through Show stay on one row. They wrap onto more rows when the window gets narrow.
 
 The header puts the signed-in name at the far right. That name is a link to `/admin/profile`, where the account edits its name, email, phone, and password. A blank password keeps the current hash. Roles are not edited there. While `impersonating` is true, a text button reads "Stop impersonating" and calls `POST /api/admin/impersonate/stop`, then opens `/admin`. The sidebar menu ends with a link back to the client site. Logout sits in the sidebar footer, under that link, and calls `DELETE /api/auth/session`, then opens `/`.
 
@@ -91,13 +91,13 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 | Published events | `GET /api/events` |
 | Categories | `total` from `GET /api/admin/categories` |
 | Tickets | `total` from `GET /api/admin/tickets` |
-| Transactions | `total` from `GET /api/admin/transactions` |
+| Transactions | `sandbox` and `production` from `GET /api/admin/transactions`, shown as two numbers |
 | One-time codes | Required or Off, as a badge |
 | Google | Set or Empty, as a badge |
 
 ## Bulk actions
 
-Users, roles, events, categories, and tickets each have a checkbox on the row and a Bulk action select. Delete is listed when the matching delete permission is on. Enable and Disable are listed when the matching edit permission is on. Apply confirms in SweetAlert, then sends the selected ids. A row that cannot change is skipped and the reason is shown. Enable and disable are stored on the row. A disabled account cannot sign in. A disabled event, category, or ticket stays out of the public sale and the door scan. The admin role stays enabled. You cannot disable your own account, and one enabled admin must remain. Delete still follows the single-row rules.
+Users, roles, events, categories, and tickets each have a checkbox on the row. The Bulk action select stays hidden until at least one row is selected, so the table keeps that space. Delete is listed when the matching delete permission is on. Enable and Disable are listed when the matching edit permission is on. Apply confirms in SweetAlert, then sends the selected ids. A row that cannot change is skipped and the reason is shown. Enable and disable are stored on the row. A disabled account cannot sign in. A disabled event, category, or ticket stays out of the public sale and the door scan. The admin role stays enabled. You cannot disable your own account, and one enabled admin must remain. Delete still follows the single-row rules.
 
 ## Users
 
@@ -122,7 +122,7 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, Midtrans, and Paymenku. Twilio holds the account SID, token, and sender.
 
-A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Saving Payment turns the other gateway off for checkout. Both key sets stay on the row. The public description is English and is stored on the site row.
+A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Each gateway has its own Sandbox or Production switch. A new checkout stores that environment, and the dashboard keeps the two transaction counts apart. Saving Payment turns the other gateway off for checkout. Both key sets stay on the row. The public description is English and is stored on the site row.
 
 ## Roles
 
@@ -178,7 +178,7 @@ Create and edit open a modal. Delete sits beside edit on every row and confirms 
 
 ## Tickets
 
-`/admin/tickets` requires `admin.catalog`. The list is one page from the API. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Sale, resale, and the door still change a ticket. An admin create adds one ticket to a published category and assigns a holder. It does not mint. `issued` is only for a minted seat that has not been sold. A held ticket, or a ticket in checkout, cannot be edited or deleted.
+`/admin/tickets` requires `admin.catalog`. The list is one page from the API. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Sale, resale, and the door still change a ticket. An admin create adds one ticket to a published category and assigns a holder. It does not mint. `issued` is only for a minted seat that has not been sold. A ticket in a checkout can be edited or deleted once that checkout window has passed. The checkout is then expired. A checkout whose window is still running cannot be edited or deleted.
 
 | Control | Rule |
 | --- | --- |
@@ -197,10 +197,11 @@ Columns are number, event, category, seat, state, holder, listing price, and the
 | Control | Rule |
 | --- | --- |
 | Search | Buyer name, email, event, category, checkout id, or summary. Sent as `q` |
+| Environment | `sandbox` or `production`. The list opens on the active gateway's environment. Each option shows that environment's count. The two counts are not added together |
 | Status | All, or `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired` |
 | Show | 10, 50, or 100 |
 
-Columns are time, buyer, event, category, kind, amount, status, summary, and the gateway reference. The buyer name links to the user list. The event name links to the event list. An empty name or reference is a dash. Amounts are integer rupiah. A new line is written when checkout starts, when the payment page opens, and when the status becomes confirming, paid, failed, cancelled, or expired. The same status and the same sentence are not stored twice in a row.
+Columns are time, buyer, event, category, kind, amount, environment, status, summary, and the gateway reference. The buyer name links to the user list. The event name links to the event list. An empty name or reference is a dash. Amounts are integer rupiah. A new line is written when checkout starts, when the payment page opens, and when the status becomes confirming, paid, failed, cancelled, or expired. The line keeps the environment the checkout started in. The same status and the same sentence are not stored twice in a row.
 
 ## Limits
 

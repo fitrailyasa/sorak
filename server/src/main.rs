@@ -299,6 +299,8 @@ struct CatalogListQuery {
     #[serde(default)]
     status: String,
     #[serde(default)]
+    mode: String,
+    #[serde(default)]
     event: String,
     #[serde(default)]
     category: String,
@@ -525,7 +527,7 @@ async fn admin_tickets(State(app): State<std::sync::Arc<App>>, headers: HeaderMa
 
 async fn admin_transactions(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-list", 600)?;
-    Ok(Json(app.store.admin_transactions(&require_session(&app, &headers)?, &query.q, &query.status, &query.page, &query.page_size)?))
+    Ok(Json(app.store.admin_transactions(&require_session(&app, &headers)?, &query.q, &query.status, &query.mode, &query.page, &query.page_size)?))
 }
 
 async fn create_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {

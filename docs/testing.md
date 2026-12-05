@@ -194,10 +194,10 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Events list | One page. `q` matches name or venue. `status` is empty, `draft`, or `published` |
 | Category list | One page of `classes` rows. `q` matches the category name. `event` is empty or one event id |
 | Ticket list | One page. `q` matches the ticket number. `state` is empty or one of `issued`, `held`, `owned`, `listed`, `redeemed` |
-| Transaction history | One page. Needs `view-dashboard`. A checkout writes `open`, then `expired`, `failed`, `cancelled`, `confirming`, or `paid`. Paying the same hold again does not add a second `paid` row |
+| Transaction history | One page. Needs `view-dashboard`. A checkout writes `open`, then `expired`, `failed`, `cancelled`, `confirming`, or `paid`. Paying the same hold again does not add a second `paid` row. `mode` is `sandbox` or `production`, copied from the checkout. `sandbox` and `production` counts stay separate. An unknown environment is 400 `Unknown environment.` |
 | Edit a published category | Name can change. Quantity, face price, and a higher cap are refused. Resale can turn off and cannot turn back on |
 | Add or delete a category | Only while that event is still a draft, and only when the category has no tickets |
-| Ticket row | Create, edit, and delete from the admin list. Create on a draft is refused. `issued` is refused for a seat that was not minted. A ticket in checkout cannot be edited or deleted |
+| Ticket row | Create, edit, and delete from the admin list. Create on a draft is refused. `issued` is refused for a seat that was not minted. A ticket in a checkout whose window is still running cannot be edited or deleted. Once that window has passed, edit and delete work |
 | Impersonate | Session becomes the target. `impersonator` keeps the admin session. JSON has no token |
 | Impersonate again while that cookie is set | The actor stays the original admin. No nested session |
 | Stop | Admin session restored. Temporary session deleted. Client button is `Back to admin`. Admin button is `Stop impersonating` |

@@ -207,13 +207,13 @@ export default function UsersPage() {
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-head flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Users</h1>
         {grants.can("create-user") ? <IconButton label="Create user" size="icon" onClick={openCreate}><PlusIcon /></IconButton> : null}
       </div>
       {note && !editing ? <Notice tone="ok">{note}</Notice> : null}
       {error && !editing ? <Notice>{error}</Notice> : null}
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem]">
+      <div className="list-filters">
         <Label className="grid min-w-0 gap-1.5">
           Search
           <Input value={draft} placeholder="Name, email, or phone" onChange={(event) => setDraft(event.target.value)} />
@@ -237,7 +237,7 @@ export default function UsersPage() {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <Label className="grid min-w-0 gap-1.5">
+        <Label className="list-show grid min-w-0 gap-1.5">
           Show
           <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value) || 10); setPage(1); }}>
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>

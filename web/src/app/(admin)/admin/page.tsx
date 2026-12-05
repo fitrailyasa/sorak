@@ -15,7 +15,8 @@ export default function AdminHome() {
   const [events, setEvents] = useState("—");
   const [categories, setCategories] = useState("—");
   const [tickets, setTickets] = useState("—");
-  const [transactions, setTransactions] = useState("—");
+  const [sandbox, setSandbox] = useState("—");
+  const [production, setProduction] = useState("—");
   const [otp, setOtp] = useState<string | null>(null);
   const [google, setGoogle] = useState<string | null>(null);
   const grants = useGrants();
@@ -30,7 +31,13 @@ export default function AdminHome() {
       api<{ total: number }>("/api/admin/categories?pageSize=10").then((body) => setCategories(String(body.total))).catch(() => setCategories("—"));
       api<{ total: number }>("/api/admin/tickets?pageSize=10").then((body) => setTickets(String(body.total))).catch(() => setTickets("—"));
     }
-    api<{ total: number }>("/api/admin/transactions?pageSize=10").then((body) => setTransactions(String(body.total))).catch(() => setTransactions("—"));
+    api<{ sandbox: number; production: number }>("/api/admin/transactions?pageSize=10").then((body) => {
+      setSandbox(String(body.sandbox));
+      setProduction(String(body.production));
+    }).catch(() => {
+      setSandbox("—");
+      setProduction("—");
+    });
     if (grants.canAny(["view-settings", "edit-settings"])) {
       api<Settings>("/api/admin/settings").then((settings) => {
         setOtp(settings.otpEnabled ? "Required" : "Off");
@@ -42,19 +49,21 @@ export default function AdminHome() {
     }
   }, [grants.ready]);
 
-  const stats = [
+  const stats: { label: string; value: string; badge: boolean; href: string; split?: boolean }[] = [
     { label: "Users", value: users, badge: false, href: "/admin/users" },
     { label: "Published events", value: events, badge: false, href: "/admin/events" },
     { label: "Categories", value: categories, badge: false, href: "/admin/categories" },
     { label: "Tickets", value: tickets, badge: false, href: "/admin/tickets" },
-    { label: "Transactions", value: transactions, badge: false, href: "/admin/transactions" },
+    { label: "Transactions", value: "", badge: false, href: "/admin/transactions", split: true },
     { label: "One-time codes", value: otp ?? "—", badge: true, href: "/admin/settings" },
     { label: "Google", value: google ?? "—", badge: true, href: "/admin/settings" },
   ];
 
   return (
     <div className="grid gap-4">
-      <h1 className="text-2xl font-semibold">Dashboard</h1>
+      <div className="page-head">
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
+      </div>
       {grants.ready && !grants.can("view-dashboard") ? <Notice>You do not have permission.</Notice> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((item) => (
@@ -64,7 +73,12 @@ export default function AdminHome() {
                 <CardTitle className="text-sm font-medium text-muted-foreground">{item.label}</CardTitle>
               </CardHeader>
               <CardContent>
-                {item.badge ? (
+                {item.split ? (
+                  <div className="grid gap-1">
+                    <div className="flex items-baseline justify-between gap-3"><span>Sandbox</span><strong className="text-2xl">{sandbox}</strong></div>
+                    <div className="flex items-baseline justify-between gap-3"><span>Production</span><strong className="text-2xl">{production}</strong></div>
+                  </div>
+                ) : item.badge ? (
                   <ToneBadge tone={item.value.toLowerCase()}>{item.value}</ToneBadge>
                 ) : (
                   <strong className="text-2xl">{item.value}</strong>
