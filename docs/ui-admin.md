@@ -26,8 +26,8 @@ Installed shadcn pieces the admin screens actually mount:
 | TooltipProvider, Tooltip, TooltipTrigger, TooltipContent | Wraps the shell, because the sidebar and every icon button need a tooltip. `TooltipProvider` has to sit outside `SidebarProvider` |
 | Button | Text actions and the base of `IconButton` |
 | ToggleGroup, ToggleGroupItem | Dark and light. The group value is a list of strings. The control keeps the last chosen value and ignores an empty list |
-| Skeleton | The two bars shown while `/api/me` is loading |
-| Card | Dashboard totals and the settings form |
+| Skeleton | While `/api/me` is loading, the shell shows a sidebar skeleton and a content skeleton. The sidebar stands in for the brand, the menu, and logout. The content is a header, a title, and one panel. On a narrow screen the sidebar stays closed, the same as the loaded shell |
+| Card | Dashboard totals and the settings form. A dashboard card is a link to its page |
 | Badge | Status (Required, Off, Set, Empty) and each role name |
 | Table | Users, roles, events, categories, and tickets. Column titles are text |
 | Input, Label, Textarea | Search boxes and form fields. The label is the visible name of the field |
@@ -36,12 +36,12 @@ Installed shadcn pieces the admin screens actually mount:
 | Checkbox | One box per role in the user modal, one box per permission in the role modal, and one box per row for bulk actions |
 | Switch | The phone-code setting, resale on a category, and verified on a user row |
 | Dialog | Create and edit for users, roles, events, categories, and tickets. Settings does not use one |
-| Alert | SweetAlert. An error or a success line opens a popup. Delete and bulk apply confirm in SweetAlert |
+| Alert | SweetAlert, painted with the admin neobrutalism: square panel, thick border, hard shadow, solid buttons. An error or a success line opens a popup. Delete and bulk apply confirm in SweetAlert. Delete is the red button. Other confirms are the blue button |
 | Pagination | Previous and next around the `page / pages` text |
 | Sheet | Only inside the sidebar, for the narrow-screen panel |
 | Separator | A break inside the settings form |
 
-`IconButton` is a Button of size `icon-sm` (save on settings uses `icon`) with `aria-label`, a visually hidden label, and a tooltip that repeats that label. `RoleBadge` is a Badge: `admin` is `default`, `organizer` is `secondary`, every other role is `outline`. `dialogClass` is `max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg`, passed to `DialogContent` so a tall form scrolls inside the viewport. The dialog's own default width is `sm:max-w-sm`; admin modals replace that.
+`IconButton` is a Button of size `icon-sm` (save on settings uses `icon`) with `aria-label`, a visually hidden label, and a tooltip that repeats that label. Save and Create use the default button: a solid blue fill, a thick border, and a hard shadow, in both modes. Delete uses a solid red fill with the same border and shadow. `RoleBadge` is a Badge: `admin` is `default`, `organizer` is `secondary`, every other role is `outline`. `dialogClass` is `max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg`, passed to `DialogContent` so a tall form scrolls inside the viewport. The dialog's own default width is `sm:max-w-sm`; admin modals replace that.
 
 Icons, and only these:
 
@@ -82,7 +82,7 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 
 ## Dashboard
 
-`/admin` shows totals, not the current page of a list:
+`/admin` shows totals, not the current page of a list. Each card is a link. Users, published events, categories, and tickets open those lists. One-time codes and Google open settings.
 
 | Item | Source |
 | --- | --- |

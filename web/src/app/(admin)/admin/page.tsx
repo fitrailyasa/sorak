@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Notice, ToneBadge } from "@/app/(admin)/admin/chrome";
@@ -40,12 +41,12 @@ export default function AdminHome() {
   }, [grants.ready]);
 
   const stats = [
-    { label: "Users", value: users, badge: false },
-    { label: "Published events", value: events, badge: false },
-    { label: "Categories", value: categories, badge: false },
-    { label: "Tickets", value: tickets, badge: false },
-    { label: "One-time codes", value: otp ?? "—", badge: true },
-    { label: "Google", value: google ?? "—", badge: true },
+    { label: "Users", value: users, badge: false, href: "/admin/users" },
+    { label: "Published events", value: events, badge: false, href: "/admin/events" },
+    { label: "Categories", value: categories, badge: false, href: "/admin/categories" },
+    { label: "Tickets", value: tickets, badge: false, href: "/admin/tickets" },
+    { label: "One-time codes", value: otp ?? "—", badge: true, href: "/admin/settings" },
+    { label: "Google", value: google ?? "—", badge: true, href: "/admin/settings" },
   ];
 
   return (
@@ -54,18 +55,20 @@ export default function AdminHome() {
       {grants.ready && !grants.can("view-dashboard") ? <Notice>You do not have permission.</Notice> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((item) => (
-          <Card key={item.label}>
-            <CardHeader>
-              <CardTitle className="text-sm font-medium text-muted-foreground">{item.label}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {item.badge ? (
-                <ToneBadge tone={item.value.toLowerCase()}>{item.value}</ToneBadge>
-              ) : (
-                <strong className="text-2xl">{item.value}</strong>
-              )}
-            </CardContent>
-          </Card>
+          <Link key={item.label} href={item.href} className="dash-link">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm font-medium text-muted-foreground">{item.label}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {item.badge ? (
+                  <ToneBadge tone={item.value.toLowerCase()}>{item.value}</ToneBadge>
+                ) : (
+                  <strong className="text-2xl">{item.value}</strong>
+                )}
+              </CardContent>
+            </Card>
+          </Link>
         ))}
       </div>
     </div>

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { DownloadIcon } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { DownloadIcon, MenuIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { publishAuth } from "@/components/auth-sync";
@@ -20,6 +21,8 @@ function DownloadLink({ href }: { href: string }) {
 }
 
 export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: string; logo?: string; downloadUrl?: string }) {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
   const [person, setPerson] = useState<PersonView | null | undefined>(undefined);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [impersonating, setImpersonating] = useState(false);
@@ -36,6 +39,10 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
       .catch(() => setPerson(null));
   }, []);
 
+  useEffect(() => {
+    setOpen(false);
+  }, [path]);
+
   async function stopImpersonating() {
     await api("/api/admin/impersonate/stop", { method: "POST" });
     window.location.href = "/admin";
@@ -49,11 +56,16 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
 
   return (
     <header className="site">
-      <div className="bar">
+      <div className={open ? "bar menu-open" : "bar"}>
         <Link href="/" className="brand">
           {logo ? <img src={logo} alt="" /> : <span className="mark">{siteName.slice(0, 1)}</span>}
           <strong>{siteName}</strong>
         </Link>
+        <button type="button" className="menu-toggle" aria-expanded={open} aria-controls="site-menu" onClick={() => setOpen((value) => !value)}>
+          {open ? <XIcon aria-hidden="true" size={18} /> : <MenuIcon aria-hidden="true" size={18} />}
+          <span className="sr">{open ? "Close menu" : "Menu"}</span>
+        </button>
+        <div className="menu" id="site-menu">
         <nav>
           <Link href="/events">Events</Link>
           {client("tickets.buy") ? <Link href="/my-tickets">My tickets</Link> : null}
@@ -82,6 +94,7 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
             <DownloadLink href={downloadUrl} />
           </span>
         )}
+        </div>
       </div>
     </header>
   );

@@ -6,6 +6,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { notify } from "@/lib/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -70,13 +71,14 @@ export function IconButton({
   label,
   children,
   size = "icon-sm",
+  className,
   ...props
 }: { label: string } & React.ComponentProps<typeof Button>) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button size={size} aria-label={label} {...props}>
+          <Button size={size} aria-label={label} className={cn("icon-btn", className)} {...props}>
             {children}
             <span className="sr-only">{label}</span>
           </Button>

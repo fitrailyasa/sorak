@@ -136,11 +136,44 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (!ready) {
     return (
-      <div className={cn(shell, "grid gap-3 p-6")}>
+      <SidebarProvider className={shell}>
         <AuthSync />
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-24 w-full" />
-      </div>
+        <Sidebar collapsible="offcanvas">
+          <SidebarHeader>
+            <div className="flex items-center gap-2 px-2 py-1" aria-hidden="true">
+              <Skeleton className="size-8 shrink-0" />
+              <div className="grid flex-1 gap-1.5">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-2.5 w-12" />
+              </div>
+            </div>
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <div className="grid gap-2" aria-hidden="true">
+                  <Skeleton className="h-3 w-12" />
+                  {Array.from({ length: 7 }, (_, index) => <Skeleton key={index} className="h-8 w-full" />)}
+                </div>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+          <SidebarFooter>
+            <Skeleton className="h-8 w-full" aria-hidden="true" />
+          </SidebarFooter>
+        </Sidebar>
+        <SidebarInset aria-busy="true">
+          <p className="sr-only">Loading</p>
+          <header className="flex h-12 items-center gap-2 border-b px-3 md:px-4" aria-hidden="true">
+            <Skeleton className="size-7" />
+            <Skeleton className="ml-auto h-7 w-28" />
+          </header>
+          <div className="grid flex-1 content-start gap-4 p-4 md:p-6" aria-hidden="true">
+            <Skeleton className="h-8 w-48" />
+            <Skeleton className="h-64 w-full" />
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
     );
   }
 
