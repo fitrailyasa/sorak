@@ -2788,7 +2788,8 @@ fn brand_source(bytes: &[u8]) -> ApiResult<image::DynamicImage> {
 }
 
 fn encode_logo(bytes: &[u8]) -> ApiResult<Vec<u8>> {
-    let fitted = brand_source(bytes)?.thumbnail(512, 512);
+    let source = brand_source(bytes)?;
+    let fitted = if source.width() > 512 || source.height() > 512 { source.thumbnail(512, 512) } else { source };
     let mut output = Vec::new();
     fitted.write_with_encoder(image::codecs::webp::WebPEncoder::new_lossless(&mut output)).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
     Ok(output)
@@ -5063,9 +5064,19 @@ mod tests {
         image.write_with_encoder(image::codecs::png::PngEncoder::new(&mut png)).unwrap();
         let webp = encode_logo(&png).unwrap();
         let icon = encode_favicon(&png).unwrap();
+        let decoded = image::load_from_memory(&webp).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (64, 48));
         assert!(webp.starts_with(b"RIFF") && webp.windows(4).any(|item| item == b"WEBP"));
         assert!(icon.starts_with(&[0, 0, 1, 0]));
         assert!(webp.len() < 20_000 && icon.len() < 20_000);
+        let mut wide = image::RgbaImage::new(900, 40);
+        for pixel in wide.pixels_mut() {
+            *pixel = image::Rgba([20, 20, 20, 255]);
+        }
+        let mut wide_png = Vec::new();
+        wide.write_with_encoder(image::codecs::png::PngEncoder::new(&mut wide_png)).unwrap();
+        let fitted = image::load_from_memory(&encode_logo(&wide_png).unwrap()).unwrap();
+        assert!(fitted.width() <= 512 && fitted.height() <= 512);
         assert!(encode_logo(b"not-an-image-file!!").is_err());
     }
 }

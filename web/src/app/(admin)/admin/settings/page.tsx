@@ -80,7 +80,7 @@ function BrandFile({ label, kind, hint, ready, version, canEdit, onSaved }: { la
     <Label className="grid gap-2">
       {label}
       {ready ? <img className="h-12 w-12 border bg-white object-contain" src={`/api/brand/${kind}?v=${stamp}`} alt="" /> : null}
-      <Input type="file" accept="image/jpeg,image/png" disabled={!canEdit || busy} onChange={(event) => void upload(event.target.files?.[0] ?? null)} />
+      <Input className="h-auto py-1" type="file" accept="image/jpeg,image/png" disabled={!canEdit || busy} onChange={(event) => void upload(event.target.files?.[0] ?? null)} />
       <span className="text-sm text-muted-foreground">{hint}</span>
       {error ? <span className="text-sm text-destructive">{error}</span> : null}
     </Label>
