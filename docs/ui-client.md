@@ -31,7 +31,15 @@ Always: the site title and `Events`. The top-left mark is the saved logo. When n
 | `door.scan` | client | `Door` |
 | any permission | admin | `Admin`, which opens the other layout |
 
-Signed out: `Login`. Signed in: `Logout`. While `impersonating` is true, `Back to admin` calls `POST /api/admin/impersonate/stop` and opens `/admin`.
+Signed out: `Login`. Signed in: `Logout`. While `impersonating` is true, `Back to admin` calls `POST /api/admin/impersonate/stop` and opens `/admin`. While the account is still loading, the right side of the bar is a solid bar, not the word Loading.
+
+## Footer
+
+The sheet ends with a footer. It shows the site title and one icon for each saved social link: Instagram, TikTok, YouTube, GitHub, X, and Facebook. An empty link hides that icon. Each icon opens in a new tab.
+
+## Loading
+
+A client page that is still fetching shows solid card placeholders on the dotted canvas. A list uses four cards. A detail page uses one panel. The same placeholders appear while the next page is opening.
 
 A page the account cannot use sends them home. A missing session sends them to `/login?next=` with a `safeNext` path.
 
@@ -49,7 +57,7 @@ A page the account cannot use sends them home. A missing session sends them to `
 | `/identity` | Door name and the shipped check, `face` or `linked-account`. No face sample is stored |
 | `/step-up` | A calm reason and the extra check. Pass continues. Fail does not charge |
 | `/checkout?hold=` | Class, quantity, rupiah total, pay, cancel. The hold is 10 minutes |
-| `/my-tickets` | Upcoming and past tickets for the signed-in buyer. Each owned ticket keeps a QR. Before the doors open it is locked. Inside the window it changes every 30 seconds, the same code as the detail page. After the event, or after a successful scan, the QR is dead and marked with an X. A confirming ticket has no second pay button. `/wallet` opens this page |
+| `/my-tickets` | Upcoming and past tickets for the signed-in buyer. Each owned ticket keeps a small QR beside the details. The list does not show the rotating code or the note that it changes every 30 seconds. Before the doors open it is locked. Inside the window it changes every 30 seconds, the same code as the detail page. After the event, or after a successful scan, the QR is dead and marked with an X. A confirming ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Number, class, holder, authenticity line, history. The QR stays on the page. Before the doors open it is locked. Inside the window it changes every 30 seconds. After the event, or after a successful scan, it is dead and marked with an X. Sell when the class allows it and the state is owned |
 | `/wallet/[ticketId]/sell` | Price, the computed maximum, and a refusal above the cap |
 | `/organizer` | That account's events, each with a 16:9 cover, and create |

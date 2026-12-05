@@ -93,7 +93,7 @@ One row, `id = site`.
 | `otp_enabled` | `0` or `1`. Default `0` |
 | `payment_json` | `active` is `midtrans` or `paymenku`, plus that gateway's keys. Checkout uses only `active` |
 
-`GET /api/settings/public` returns the title, the description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, and `downloadUrl`. Secrets are not included. `GET` and `PUT /api/admin/settings` require `admin.settings` and return the full Google, Twilio, and payment objects. `POST /api/admin/settings/logo` and `POST /api/admin/settings/favicon` need `edit-settings` and take a raw JPEG or PNG of at most 2 MB.
+`GET /api/settings/public` returns the title, the description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `downloadUrl`, and `social`. Secrets are not included. `GET` and `PUT /api/admin/settings` require `admin.settings` and return the full Google, Twilio, and payment objects. `POST /api/admin/settings/logo` and `POST /api/admin/settings/favicon` need `edit-settings` and take a raw JPEG or PNG of at most 2 MB.
 
 ## Pages
 
@@ -166,7 +166,7 @@ The `next` parameter on the login page is accepted only when it is a path on thi
 | DELETE | `/api/auth/session` | - | Logout. Body `{ "loggedOut": true }` |
 | GET | `/api/me` | - | `{ "person", "permissions", "impersonating" }`. `person` is null when signed out. `permissions` is `{ "key", "surface" }[]` for that account. `surface` is `client` or `admin`. `impersonating` is true while `impersonator` still belongs to an account with an admin-surface permission |
 | PATCH | `/api/me` | `{ "displayName", "email", "phone", "password" }` | Updates the signed-in account. An empty password keeps the current hash. Roles do not change |
-| GET | `/api/settings/public` | - | Title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `logoVersion`, `faviconVersion`, `downloadUrl` |
+| GET | `/api/settings/public` | - | Title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `logoVersion`, `faviconVersion`, `downloadUrl`, `social` |
 | GET | `/api/brand/logo` | - | The compressed WebP logo, or 404 |
 | GET | `/api/brand/favicon` | - | The compressed ICO favicon, or 404 |
 | POST | `/api/identity` | `{ "displayName", "method": "face" \| "linked-account" }` | `{ "person" }` |
@@ -192,7 +192,7 @@ A page past the end returns an empty list and the real `total`. Changing search,
 
 | Method | Path | Body or query | Result |
 | --- | --- | --- | --- |
-| GET | `/api/admin/settings` | - | Title, description, OTP, `downloadUrl`, `hasLogo`, `hasFavicon`, Google object, Twilio object, payment object |
+| GET | `/api/admin/settings` | - | Title, description, OTP, `downloadUrl`, `social`, `hasLogo`, `hasFavicon`, Google object, Twilio object, payment object |
 | PUT | `/api/admin/settings` | the same fields | The `site` row is saved from the settings page. No modal |
 | POST | `/api/admin/settings/logo` | raw JPEG or PNG, at most 2 MB | Stores a compressed WebP and returns `{ "hasLogo": true }` |
 | POST | `/api/admin/settings/favicon` | raw JPEG or PNG, at most 2 MB | Stores a compressed ICO and returns `{ "hasFavicon": true }` |

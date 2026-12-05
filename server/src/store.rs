@@ -415,7 +415,8 @@ impl Store {
                 "hasFavicon": has_favicon,
                 "logoVersion": brand_version("logo.webp"),
                 "faviconVersion": brand_version("favicon.ico"),
-                "downloadUrl": site.download_url
+                "downloadUrl": site.download_url,
+                "social": site.social
             }))
         })
     }
@@ -475,6 +476,7 @@ impl Store {
         let title = admin_text(body.get("title"), "Title is required.", 80)?;
         let description = admin_text(body.get("description"), "Description is required.", 400)?;
         let download_url = download_link(body.get("downloadUrl"))?;
+        let social = social_links(body.get("social"))?;
         let otp_on = body.get("otpEnabled").and_then(Value::as_bool).unwrap_or(false);
         let google = object_text(body.get("google"), &["clientId", "clientSecret", "redirectUri"])?;
         let twilio = object_text(body.get("twilio"), &["accountSid", "authToken", "from"])?;
@@ -487,8 +489,8 @@ impl Store {
             require_any(conn, session, &["edit-settings"])?;
             ensure_site(conn)?;
             conn.execute(
-                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, download_url = ?7, updated_at = ?8 WHERE id = 'site'",
-                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), payment.to_string(), download_url, now_stamp()],
+                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, download_url = ?7, social_json = ?8, updated_at = ?9 WHERE id = 'site'",
+                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), payment.to_string(), download_url, social.to_string(), now_stamp()],
             ).map_err(db_err)?;
             let site = ensure_site(conn)?;
             Ok(settings_view(&site))
@@ -2707,15 +2709,16 @@ struct Site {
     payment: Value,
     otp_enabled: bool,
     download_url: String,
+    social: Value,
 }
 
 fn ensure_site(conn: &Connection) -> ApiResult<Site> {
-    let found: Option<(String, String, String, String, i64, Option<String>, String)> = conn.query_row(
-        "SELECT title, description, google_json, twilio_json, otp_enabled, payment_json, download_url FROM settings WHERE id = 'site'",
+    let found: Option<(String, String, String, String, i64, Option<String>, String, Option<String>)> = conn.query_row(
+        "SELECT title, description, google_json, twilio_json, otp_enabled, payment_json, download_url, social_json FROM settings WHERE id = 'site'",
         params![],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
     ).optional().map_err(db_err)?;
-    let Some((title, description, google_json, twilio_json, otp_flag, payment_json, download_url)) = found else {
+    let Some((title, description, google_json, twilio_json, otp_flag, payment_json, download_url, social_json)) = found else {
         let title = "sorak".to_string();
         let description = "Tickets for the audience, not for scalpers.".to_string();
         let google = json!({"clientId": "", "clientSecret": "", "redirectUri": "http://localhost:3000/api/auth/google/callback"});
@@ -2726,7 +2729,7 @@ fn ensure_site(conn: &Connection) -> ApiResult<Site> {
             params![title, description, google.to_string(), twilio.to_string(), payment.to_string(), now_stamp()],
         ).map_err(db_err)?;
         seed_permissions(conn)?;
-        return Ok(Site { title, description, google, twilio, payment, otp_enabled: false, download_url: String::new() });
+        return Ok(Site { title, description, google, twilio, payment, otp_enabled: false, download_url: String::new(), social: empty_social() });
     };
     seed_permissions(conn)?;
     Ok(Site {
@@ -2737,6 +2740,7 @@ fn ensure_site(conn: &Connection) -> ApiResult<Site> {
         payment: crate::payments::coerce(payment_json.as_deref().unwrap_or("")),
         otp_enabled: otp_flag == 1,
         download_url,
+        social: stored_social(social_json.as_deref().unwrap_or("")),
     })
 }
 
@@ -2751,6 +2755,7 @@ fn settings_view(site: &Site) -> Value {
         "description": site.description,
         "otpEnabled": site.otp_enabled,
         "downloadUrl": site.download_url,
+        "social": site.social,
         "hasLogo": has_logo,
         "hasFavicon": has_favicon,
         "logoVersion": brand_version("logo.webp"),
@@ -3435,9 +3440,42 @@ fn admin_id(id: &str) -> ApiResult<()> {
 }
 
 fn download_link(value: Option<&Value>) -> ApiResult<String> {
+    optional_http(value, "Download link is not valid.")
+}
+
+const SOCIAL_KEYS: [&str; 6] = ["instagram", "tiktok", "youtube", "github", "x", "facebook"];
+
+fn empty_social() -> Value {
+    let mut out = serde_json::Map::new();
+    for key in SOCIAL_KEYS {
+        out.insert(key.to_string(), json!(""));
+    }
+    Value::Object(out)
+}
+
+fn stored_social(raw: &str) -> Value {
+    let parsed = serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({}));
+    let mut out = serde_json::Map::new();
+    for key in SOCIAL_KEYS {
+        let text = parsed.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        out.insert(key.to_string(), json!(text));
+    }
+    Value::Object(out)
+}
+
+fn social_links(value: Option<&Value>) -> ApiResult<Value> {
+    let mut out = serde_json::Map::new();
+    for key in SOCIAL_KEYS {
+        let link = optional_http(value.and_then(|item| item.get(key)), "Social link is not valid.")?;
+        out.insert(key.to_string(), json!(link));
+    }
+    Ok(Value::Object(out))
+}
+
+fn optional_http(value: Option<&Value>, invalid: &str) -> ApiResult<String> {
     let text = clip(value);
     if text.chars().count() > 300 || text.contains(' ') || (!text.is_empty() && !text.starts_with("https://") && !text.starts_with("http://")) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Download link is not valid."));
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, invalid));
     }
     Ok(text)
 }
@@ -4830,11 +4868,18 @@ mod tests {
         assert!(saved.to_string().contains("super-secret-value"));
         assert!(!store.public_settings().unwrap().to_string().contains("super-secret-value"));
         assert_eq!(store.public_settings().unwrap()["downloadUrl"], "");
+        assert_eq!(store.public_settings().unwrap()["social"]["instagram"], "");
         let mut with_link = saved.clone();
         with_link["downloadUrl"] = json!("https://example.com/app");
         assert_eq!(store.save_settings(&admin, &with_link).unwrap()["downloadUrl"], "https://example.com/app");
         with_link["downloadUrl"] = json!("javascript:alert(1)");
         assert!(store.save_settings(&admin, &with_link).is_err());
+        with_link["downloadUrl"] = json!("https://example.com/app");
+        with_link["social"] = json!({"instagram": "https://instagram.com/sorak", "youtube": "notaurl"});
+        assert_eq!(store.save_settings(&admin, &with_link).unwrap_err().message, "Social link is not valid.");
+        with_link["social"] = json!({"instagram": "https://instagram.com/sorak"});
+        assert_eq!(store.save_settings(&admin, &with_link).unwrap()["social"]["github"], "");
+        assert_eq!(store.public_settings().unwrap()["social"]["instagram"], "https://instagram.com/sorak");
         store.save_settings(&admin, &saved).unwrap();
         let events = store.admin_events(&admin, "Konser", "published", "1", "10").unwrap();
         assert!(events["events"].as_array().unwrap().iter().any(|item| item["name"] == "Konser Utara"));

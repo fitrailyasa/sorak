@@ -161,6 +161,16 @@ export default function SettingsPage() {
           <Input value={form.downloadUrl} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, downloadUrl: event.target.value })} />
           <span className="text-sm text-muted-foreground">Shown as a download icon beside Register. Leave it empty to hide the button.</span>
         </Label>
+        <h2 className="text-lg font-medium">Social</h2>
+        <div className="grid gap-4 md:grid-cols-2">
+          {socialKeys.map((key) => (
+            <Label key={key} className="grid gap-2">
+              {socialLabels[key]}
+              <Input value={form.social[key]} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, social: { ...form.social, [key]: event.target.value } })} />
+            </Label>
+          ))}
+        </div>
+        <p className="text-sm text-muted-foreground">Each link is optional. An empty one hides that icon in the footer.</p>
         <div className="grid gap-4 md:grid-cols-2">
           <BrandFile label="Logo" kind="logo" hint="JPEG or PNG, up to 2 MB. Saved as a compressed WebP." ready={Boolean(form.hasLogo)} version={form.logoVersion ?? 0} canEdit={grants.can("edit-settings")} onSaved={() => setForm((current) => ({ ...current, hasLogo: true, logoVersion: Date.now() }))} />
           <BrandFile label="Favicon" kind="favicon" hint="JPEG or PNG, up to 2 MB. Saved as a compressed ICO." ready={Boolean(form.hasFavicon)} version={form.faviconVersion ?? 0} canEdit={grants.can("edit-settings")} onSaved={() => setForm((current) => ({ ...current, hasFavicon: true, faviconVersion: Date.now() }))} />

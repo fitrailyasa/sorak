@@ -70,7 +70,7 @@ export default function MyTicketsPage() {
 
 function TicketLink({ ticket }: { ticket: TicketView }) {
   return (
-    <article className="card">
+    <article className="card ticket">
       <Link href={`/wallet/${ticket.id}`}>
         <h2>{ticket.eventName}</h2>
         <p>
@@ -80,7 +80,7 @@ function TicketLink({ ticket }: { ticket: TicketView }) {
         <p>{idr(ticket.facePrice)}</p>
         <p>{ticket.confirming ? "Payment received. Ownership is still being recorded." : ticket.state === "listed" ? `Listed ${idr(ticket.listingPrice ?? 0)}` : ticket.state === "redeemed" ? "Already used" : "Yours"}</p>
       </Link>
-      <TicketCode state={ticket.codeState} value={ticket.codePayload} doorTime={ticket.doorTime} expiresAt={ticket.codeExpiresAt} />
+      <TicketCode compact state={ticket.codeState} value={ticket.codePayload} doorTime={ticket.doorTime} expiresAt={ticket.codeExpiresAt} />
     </article>
   );
 }

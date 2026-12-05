@@ -81,9 +81,10 @@ One row, `id = site`.
 | `otp_enabled` | `0` or `1`. Default `0` |
 | `payment_json` | `active` is `midtrans` or `paymenku`. Midtrans keeps `serverKey`, `clientKey`, `isProduction`, `isSanitized`, and `is3ds`. Paymenku keeps `baseUrl`, `token`, `webhookSecret`, and `paymentChannel`. Only `active` is used at checkout |
 | `download_url` | Optional `http` or `https` link, at most 300 characters. Empty hides the header download button |
+| `social_json` | Optional links for `instagram`, `tiktok`, `youtube`, `github`, `x`, and `facebook`. Each is empty or an `http` or `https` link of at most 300 characters. An empty value hides that footer icon |
 | `updated_at` | When the row was last saved |
 
-The public read returns title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, and `downloadUrl`. Gateway secrets stay on the admin read. `paymentReady` is true only when the active gateway has the keys it needs.
+The public read returns title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `downloadUrl`, and `social`. Gateway secrets stay on the admin read. `paymentReady` is true only when the active gateway has the keys it needs.
 
 ## What is not a table
 

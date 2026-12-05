@@ -11,7 +11,7 @@ export function QrBlock({ value }: { value: string }) {
 
   useEffect(() => {
     let cancel = false;
-    QRCode.toDataURL(value, { margin: 1, width: 220, errorCorrectionLevel: "M" })
+    QRCode.toDataURL(value, { margin: 1, width: 512, errorCorrectionLevel: "M" })
       .then((url) => {
         if (!cancel) setSrc(url);
       })
@@ -24,7 +24,7 @@ export function QrBlock({ value }: { value: string }) {
   }, [value]);
 
   if (!src) return <p>Preparing the code…</p>;
-  return <img className="qr" src={src} alt="" width={220} height={220} />;
+  return <img className="qr" src={src} alt="" />;
 }
 
 export function TicketCode({
@@ -32,11 +32,13 @@ export function TicketCode({
   value,
   doorTime,
   expiresAt,
+  compact = false,
 }: {
   state: "early" | "hidden" | "live" | "redeemed" | "past";
   value?: string | null;
   doorTime?: string;
   expiresAt?: string | null;
+  compact?: boolean;
 }) {
   if (state === "hidden") return null;
   if (state === "live") {
@@ -44,8 +46,12 @@ export function TicketCode({
     return (
       <div className="qr-frame">
         <QrBlock value={value} />
-        <p>{value}</p>
-        <p>This code changes every 30 seconds. A shared picture stops working at {when(expiresAt ?? "")}.</p>
+        {compact ? null : (
+          <>
+            <p>{value}</p>
+            <p>This code changes every 30 seconds. A shared picture stops working at {when(expiresAt ?? "")}.</p>
+          </>
+        )}
       </div>
     );
   }
