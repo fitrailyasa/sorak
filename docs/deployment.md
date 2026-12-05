@@ -68,7 +68,7 @@ Removed and not read: `SITE_NAME`, `SITE_TAGLINE`, `SITE_INTRO`, `GOOGLE_CLIENT_
 
 Start MySQL, then the API from `server/` with `cargo run`, then `npm run dev` from `web/`. The web app proxies `/api` to `API_URL`. Start the API before the site. `REDIS_URL` stays empty. The default database URL is `mysql://root@127.0.0.1:3306/sorak`.
 
-An empty database is filled with the demo events, those tickets are minted on the in-process ledger, and four logins are inserted if the email is missing. Each password is `password`: `admin@admin.com`, `organizer@admin.com`, `door@admin.com`, `user@user.com`. Existing rows are not overwritten.
+A database with no events and no people is filled with the demo events, those tickets are minted on the in-process ledger, and four logins are inserted if the email is missing. Each password is `password`: `admin@admin.com`, `organizer@admin.com`, `door@admin.com`, `user@user.com`. Accounts that are already there are left as they are, and the demo catalog is not put back when the last event is gone.
 
 ## What a sale needs up
 

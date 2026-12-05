@@ -178,8 +178,9 @@ impl Store {
 
     pub fn seed_if_empty(&self) -> ApiResult<()> {
         self.with(|conn| {
-            let count: i64 = conn.query_row("SELECT COUNT(*) FROM events", params![], |row| row.get(0)).map_err(db_err)?;
-            if count == 0 {
+            let events: i64 = conn.query_row("SELECT COUNT(*) FROM events", params![], |row| row.get(0)).map_err(db_err)?;
+            let people: i64 = conn.query_row("SELECT COUNT(*) FROM people", params![], |row| row.get(0)).map_err(db_err)?;
+            if events == 0 && people == 0 {
                 crate::seed::apply(conn).map_err(db_err)?;
             } else {
                 crate::seed::logins(conn).map_err(db_err)?;
@@ -5328,6 +5329,28 @@ mod tests {
         let after = store.admin_transactions(&admin, "", "", "sandbox", "1", "100").unwrap();
         assert!(after["transactions"].as_array().unwrap().iter().all(|row| row["id"] != "tx-sand"));
         assert_eq!(store.admin_transactions(&admin, "", "", "production", "1", "10").unwrap()["total"], 1);
+    }
+
+    #[test]
+    fn seed_leaves_a_used_database_empty_of_events() {
+        let (store, _inbox, _guard) = store_at();
+        store.with(|conn| {
+            conn.execute(
+                "INSERT INTO people (id, phone, display_name, identity_verified, step_up, roles) VALUES ('p-keep', '081299900099', 'Keep', 1, 0, 'buyer')",
+                params![],
+            ).map_err(db_err)?;
+            Ok(())
+        }).unwrap();
+        store.seed_if_empty().unwrap();
+        store.with(|conn| {
+            let events: i64 = conn.query_row("SELECT COUNT(*) FROM events", params![], |row| row.get(0)).map_err(db_err)?;
+            let tickets: i64 = conn.query_row("SELECT COUNT(*) FROM tickets", params![], |row| row.get(0)).map_err(db_err)?;
+            let kept: i64 = conn.query_row("SELECT COUNT(*) FROM people WHERE id = 'p-keep'", params![], |row| row.get(0)).map_err(db_err)?;
+            assert_eq!(events, 0);
+            assert_eq!(tickets, 0);
+            assert_eq!(kept, 1);
+            Ok(())
+        }).unwrap();
     }
 
     #[test]
