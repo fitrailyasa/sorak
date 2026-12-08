@@ -70,6 +70,8 @@ export interface HelixRibbonHeroProps {
   onSelect?: (index: number) => void
   /** Accessible label for a grid card. */
   tileLabel?: (project: HelixProject, index: number) => string
+  /** Floating cursor badge text for a grid card (read by the site-wide CursorBadge via data-cursor). */
+  cursorFor?: (project: HelixProject, index: number) => { label: string; sub?: string }
   className?: string
 }
 
@@ -177,8 +179,6 @@ const CSS = [
   ".hrh-card-img img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;transition:transform .7s cubic-bezier(.22,1,.36,1)}",
   ".hrh-card[data-live=true]:hover .hrh-card-img,.hrh-card[data-live=true]:focus-visible .hrh-card-img{box-shadow:0 0 0 3px var(--hrh-accent),0 30px 60px -30px var(--hrh-accent)}",
   ".hrh-card[data-live=true]:hover .hrh-card-img img{transform:scale(1.06)}",
-  ".hrh-card-img::after{content:'View';position:absolute;right:12px;bottom:12px;padding:8px 14px;border-radius:999px;background:var(--hrh-accent);color:#fff;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;opacity:0;transform:translateY(8px);transition:opacity .25s,transform .35s cubic-bezier(.22,1,.36,1)}",
-  ".hrh-card[data-live=true]:hover .hrh-card-img::after,.hrh-card[data-live=true]:focus-visible .hrh-card-img::after{opacity:1;transform:none}",
   ".hrh-cap{display:flex;justify-content:space-between;gap:12px;padding-top:10px;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;line-height:1}",
   ".hrh-cap span:last-child{color:var(--hrh-accent);font-family:var(--hrh-mono);font-variant-numeric:tabular-nums;font-weight:500}",
   "@keyframes hrh-rise{from{transform:translateY(60%);filter:blur(12px);opacity:0}60%{opacity:1}to{transform:none;filter:blur(0);opacity:1}}",
@@ -219,6 +219,7 @@ export default function HelixRibbonHero({
   bodyFont = "var(--font-inter-tight), 'Inter Tight', ui-sans-serif, system-ui, sans-serif",
   onSelect,
   tileLabel,
+  cursorFor,
   className,
 }: HelixRibbonHeroProps) {
   const rootRef = React.useRef(null as HTMLElement | null)
@@ -651,6 +652,8 @@ export default function HelixRibbonHero({
               role="button"
               tabIndex={-1}
               aria-label={tileLabel ? tileLabel(pr, i) : pr.title}
+              data-cursor={cursorFor ? cursorFor(pr, i).label : undefined}
+              data-cursor-sub={cursorFor ? cursorFor(pr, i).sub : undefined}
               onClick={() => selectRef.current?.(i)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {

@@ -71,7 +71,7 @@ export function Footer({ title, social }: { title: string; social: SocialLinks }
         </div>
         <nav className="ft-col" aria-label="Fans">
           <span className="ft-head">Fans</span>
-          <Link href="/events">Concerts</Link>
+          <Link href="/events">Events</Link>
           <Link href="/my-tickets">My tickets</Link>
           <Link href="/#how-it-works">How It Works</Link>
           <Link href="/#faq">FAQ</Link>

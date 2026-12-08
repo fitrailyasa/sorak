@@ -1,6 +1,7 @@
 import { Anton, DM_Mono, Inter_Tight } from "next/font/google";
 
 import { AuthSync } from "@/components/auth-sync";
+import { CursorBadge } from "@/components/fan/cursor-badge";
 import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
 import { MotionRoot } from "@/components/motion-root";
@@ -17,6 +18,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
       <MotionRoot>
         <div className="sheet">
           <AuthSync />
+          <CursorBadge />
           <Header siteName={site.title} logo={site.hasLogo ? `/api/brand/logo?v=${site.logoVersion}` : ""} downloadUrl={site.downloadUrl} />
           <main className="wrap">{children}</main>
           <Footer title={site.title} social={site.social} />

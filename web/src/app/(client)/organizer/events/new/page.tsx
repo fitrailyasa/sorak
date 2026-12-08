@@ -51,8 +51,12 @@ export default function NewEventPage() {
   }
 
   return (
-    <div className="stack">
-      <h1>Create event</h1>
+    <div className="fan-page org">
+      <header className="fan-head">
+        <p className="fan-kicker">Organizer studio · New draft</p>
+        <h1>Create event</h1>
+        <p className="fan-lead">Fields with * are required. Nothing is public until you publish, and publishing issues a fixed set of numbered tickets once.</p>
+      </header>
       <EventForm onSubmit={onSubmit} />
     </div>
   );

@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { rememberChoice } from "@/components/auth-fields";
 import { publishAuth } from "@/components/auth-sync";
+import { AuthShell } from "@/components/fan/auth-shell";
+import { tap } from "@/components/motion/press";
 import { api } from "@/lib/api-client";
 
 export default function VerifyEmailPage() {
@@ -41,25 +44,37 @@ export default function VerifyEmailPage() {
   }
 
   return (
-    <div className="stack">
-      <h1>Verify email</h1>
-      <p>Enter the code from the registration email. It is valid for 5 minutes.</p>
-      <label>
-        Email
-        <input value={email} onChange={(event) => setEmail(event.target.value)} inputMode="email" autoComplete="email" maxLength={120} />
-      </label>
-      {sent ? <p>Code sent to {email}.</p> : null}
-      <label>
-        Email code
-        <input value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" maxLength={6} />
-      </label>
-      <button type="button" onClick={() => void verify()} disabled={busy || !email.includes("@") || code.length !== 6}>
-        Continue
-      </button>
-      {error ? <p className="banner">{error}</p> : null}
-      <p>
+    <AuthShell kicker="Check your inbox" step="Step 2 of 2" title="Verify email" intro="Enter the code from the registration email. It is valid for 5 minutes." slogan={["One code.", "One fan."]}>
+      <form
+        className="auth-fields"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy && email.includes("@") && code.length === 6) void verify();
+        }}
+      >
+        <label>
+          Email
+          <input value={email} onChange={(event) => setEmail(event.target.value)} inputMode="email" autoComplete="email" maxLength={120} />
+        </label>
+        <AnimatePresence>
+          {sent ? (
+            <m.p key="sent" className="auth-sent" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
+              Code sent to {email}.
+            </m.p>
+          ) : null}
+        </AnimatePresence>
+        <label>
+          Email code
+          <input className="otp" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" />
+        </label>
+        <m.button type="submit" className="auth-submit" disabled={busy || !email.includes("@") || code.length !== 6} {...tap}>
+          {busy ? "Checking…" : "Continue"}
+        </m.button>
+        {error ? <p className="banner">{error}</p> : null}
+      </form>
+      <p className="auth-switch">
         <Link href="/login">Login</Link>
       </p>
-    </div>
+    </AuthShell>
   );
 }

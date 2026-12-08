@@ -97,6 +97,10 @@ export function HelixHero({ events }: { events: LandingEvent[] }) {
         accent="#0055ff"
         onSelect={setOpen}
         tileLabel={(project) => `${project.title}. Open details`}
+        cursorFor={(project, index) => {
+          const event = tiles[index]?.event;
+          return { label: "View details", sub: event ? `${project.title} · ${phaseText(event.phase, event.soldOut).label}` : project.title };
+        }}
       />
       <AnimatePresence>{show ? <ConcertDrawer key={open} show={show} onClose={onClose} /> : null}</AnimatePresence>
     </div>

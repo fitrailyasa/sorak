@@ -19,15 +19,16 @@ export function Notice({ children, tone = "error" }: { children: string; tone?: 
   return null;
 }
 
+/** sorak badge tones: electric blue, stage night, and soft state colours. Dark mode variants keep contrast on #090D16. */
 const tones = [
-  "border-transparent bg-violet-600 text-white",
-  "border-transparent bg-sky-600 text-white",
-  "border-transparent bg-emerald-600 text-white",
-  "border-transparent bg-amber-500 text-black",
-  "border-transparent bg-rose-600 text-white",
-  "border-transparent bg-fuchsia-600 text-white",
-  "border-transparent bg-cyan-600 text-black",
-  "border-transparent bg-orange-500 text-black",
+  "tone-volt border-transparent bg-[#0055ff] text-white",
+  "tone-sky border-transparent bg-[#eef3ff] text-[#0044cc] dark:bg-[#0055ff]/20 dark:text-[#9ec2ff]",
+  "tone-ok border-transparent bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300",
+  "tone-warn border-transparent bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
+  "tone-bad border-transparent bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
+  "tone-night border-transparent bg-[#090d16] text-white dark:bg-white dark:text-[#090d16]",
+  "tone-mono border-transparent bg-slate-500/12 text-slate-700 dark:bg-white/10 dark:text-slate-200",
+  "tone-line border-[#0055ff]/40 bg-transparent text-[#0055ff] dark:border-[#9ec2ff]/40 dark:text-[#9ec2ff]",
 ];
 
 const named: Record<string, string> = {

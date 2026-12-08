@@ -26,9 +26,12 @@ export default function DoorHomePage() {
   }, []);
 
   return (
-    <div className="stack">
-      <h1>Door</h1>
-      <p>Pick one event. The scanner reads the ticket QR.</p>
+    <div className="fan-page door">
+      <header className="fan-head">
+        <p className="fan-kicker"><span className="num">{String(events?.length ?? 0).padStart(2, "0")}</span> Gate crew</p>
+        <h1>Door</h1>
+        <p className="fan-lead">Pick one event. The scanner reads the ticket QR, which changes every 30 seconds and admits once.</p>
+      </header>
       {error ? <p className="banner">{error}</p> : null}
       {events === null ? <ClientLoading title={false} /> : null}
       {events?.length === 0 && !error ? <p>No events yet.</p> : null}

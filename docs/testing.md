@@ -50,8 +50,8 @@ These exist in the tree. The catalog after them is the full set. A row that is n
 | `only_one_gateway_is_active_and_empty_keys_are_not_ready` | `server` | Crypto is not a gateway. Empty keys are not ready |
 | `numbered_placeholders_bind_in_order` | `server` | SQL placeholders stay numbered and bound in order |
 | `a_seller_cannot_hold_their_own_listing` | `contracts` | The seller cannot buy their own listing |
-| `e2e/site.spec.ts` | `web` | The browser pass: register, sale states, test-settlement pay, publish once, users, theme, impersonation, door admit |
-| `e2e/narrow.spec.ts` | `web` | The same buyer header and sold-out listing at 390px |
+| `e2e/site.spec.ts` | `web` | The browser pass: register, sale states, the events gallery (Grid and List, detail drawer), test-settlement pay with the `Rp` total and the 10-minute hold timer, publish once, users, theme (dark by default), impersonation, door admit |
+| `e2e/narrow.spec.ts` | `web` | The same buyer header, opened from the menu button, and the sold-out listing at 390px |
 
 ## Fixtures
 
@@ -110,7 +110,7 @@ Each case is one assertion. Error text is English on client routes and on admin 
 | Account with only `tickets.buy` opens `/admin` | Sent home |
 | Account with an admin-surface permission opens `/admin` | The admin shell. The client header is absent |
 | `/api/me` | `permissions` is `{ key, surface }[]`. The header links follow `surface`, not the role key |
-| Client page after leaving admin | `html` has no `dark` class. The client canvas is the temporary neobrutalism skin. Copy is English |
+| Client page after leaving admin | `html` has no `dark` class. The client canvas is the sorak stage skin (white paper, electric blue, night blocks). Copy is English |
 
 ### Publish
 
@@ -232,6 +232,9 @@ Do these in the running site after the API cases, on a wide window and on a narr
 7. Sign in as `admin@admin.com`. Users load a page of 10. Select two roles. The list matches either role. Open the edit dialog in dark, then in light. The dialog follows. Filters have no icons.
 8. Impersonate the organizer. The client header shows `Back to admin`. Stop returns to `/admin` as the admin.
 9. Open `/events` after that. The page is English. `html` is not `dark`.
+10. On `/events` with a mouse, hover a cover. The blue `VIEW DETAILS` badge follows the pointer; on a phone it never appears. Switch to List and back to Grid; the pill slides. Open a tile; the drawer shows the schedule, venue, and lowest price in `Rp`, and Escape closes it.
+11. On a live ticket, switch to another tab and back. The QR blurs while the tab is away and is sharp again on return. On `/wallet/[ticketId]/sell`, a price above the cap turns the panel red and keeps `List` off.
+12. Turn on reduced motion in the operating system. Pages still work; the ribbon, marquee, laser lines, and row staggers hold still.
 
 ## Deploy smoke
 

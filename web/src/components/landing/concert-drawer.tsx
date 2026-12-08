@@ -15,6 +15,8 @@ export type DrawerShow = {
   facts: DrawerFact[];
   note?: string;
   action: { label: string; href: string };
+  /** Optional quieter link, for example the full event page. */
+  secondary?: { label: string; href: string };
 };
 
 /** Side drawer (bottom sheet on phones) for a concert. Portaled into .site so the skin still applies. */
@@ -80,6 +82,7 @@ export function ConcertDrawer({ show, onClose, layoutId }: { show: DrawerShow; o
           {show.note ? <p className="lp-drawer-note">{show.note}</p> : null}
           <div className="lp-drawer-cta">
             <PressLink className="lp-btn solid lg" href={show.action.href}>{show.action.label}</PressLink>
+            {show.secondary ? <PressLink className="lp-btn ghost lg" href={show.secondary.href}>{show.secondary.label}</PressLink> : null}
           </div>
         </m.div>
       </m.aside>

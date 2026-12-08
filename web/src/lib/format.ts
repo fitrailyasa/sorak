@@ -1,11 +1,9 @@
 import type { SalePhase } from "@/lib/types";
 
+/** Rupiah as fans read it: Rp850,000. Paired with DM Mono tabular figures in the UI. */
 export function idr(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(amount);
+  const value = Math.round(Number.isFinite(amount) ? amount : 0);
+  return `${value < 0 ? "-" : ""}Rp${Math.abs(value).toLocaleString("en-US")}`;
 }
 
 export function when(iso: string): string {

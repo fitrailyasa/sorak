@@ -279,12 +279,6 @@
 .site .lp-kicker .num { display: inline-grid; place-items: center; min-width: 2rem; height: 1.5rem; padding: 0 0.4rem; border-radius: 999px; background: var(--color-volt); color: #fff; font-size: 0.72rem; }
 .site .lp .lp-h2 { font-size: clamp(2.2rem, 5vw, 4rem); letter-spacing: -0.045em; line-height: 1; }
 
-/* Tilt + press */
-.site .tilt { position: relative; transform-style: preserve-3d; will-change: transform; }
-.site .tilt-light { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; mix-blend-mode: soft-light; z-index: 3; }
-.site .press { display: inline-flex; }
-.site .press > a { flex: 1; }
-
 /* Dark block */
 .site .lp-dark { background: var(--color-night); color: #fff; position: relative; overflow: hidden; }
 .site .lp-dark::before { content: ""; position: absolute; inset: -20% -10% auto; height: 70%; background: radial-gradient(50% 60% at 50% 0%, rgb(0 85 255 / 0.35), transparent 70%); pointer-events: none; }
@@ -334,33 +328,6 @@
 .site .lp .lp-gal-row:hover .lp-gal-arrow { transform: translateX(4px); color: var(--color-volt); }
 .site .lp-gal-peek { position: absolute; left: 0; top: 0; z-index: 4; width: 13rem; aspect-ratio: 4 / 5; margin: -8rem 0 0 1.5rem; border-radius: 1rem; overflow: hidden; pointer-events: none; box-shadow: 0 30px 60px -20px rgb(9 13 22 / 0.55); }
 .site .lp-gal-more { margin-top: 2rem; display: flex; justify-content: center; }
-
-/* Detail drawer (portaled into .site, so it sits outside .lp) */
-.site .lp-drawer-root { position: fixed; inset: 0; z-index: 90; font-family: var(--font-inter-tight), ui-sans-serif, system-ui, sans-serif; color: var(--color-ink); }
-.site .lp-drawer-back { position: absolute; inset: 0; background: rgb(9 13 22 / 0.55); backdrop-filter: blur(6px); }
-.site .lp-drawer { position: absolute; top: 0.75rem; right: 0.75rem; bottom: 0.75rem; width: min(30rem, calc(100% - 1.5rem)); display: flex; flex-direction: column; background: #fff; border-radius: 1.5rem; overflow: auto; box-shadow: 0 40px 100px -30px rgb(0 0 0 / 0.6); }
-.site .lp-drawer button { font: inherit; box-shadow: none; transform: none; }
-.site .lp-drawer .lp-drawer-close { position: absolute; top: 1rem; right: 1rem; z-index: 2; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 999px; border: 0; background: rgb(255 255 255 / 0.9); color: var(--color-ink); cursor: pointer; backdrop-filter: blur(8px); }
-.site .lp-drawer .lp-drawer-close:hover:not(:disabled) { background: #fff; transform: none; box-shadow: none; }
-.site .lp-drawer-close svg { width: 1rem; height: 1rem; }
-.site .lp-drawer-poster { flex: none; aspect-ratio: 4 / 3; overflow: hidden; background: var(--color-volt-soft); }
-.site .lp-drawer-body { display: grid; gap: 1rem; padding: 1.5rem; }
-.site .lp-drawer-title { margin: 0; font-size: clamp(1.6rem, 3.5vw, 2.25rem); font-weight: 800; letter-spacing: -0.04em; line-height: 1.05; }
-.site .lp-drawer-facts { margin: 0; display: grid; border-top: 1px solid var(--color-line); }
-.site .lp-drawer-facts div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 1rem; padding: 0.85rem 0; border-bottom: 1px solid var(--color-line); }
-.site .lp-drawer-facts dt { font-family: var(--font-dm-mono), monospace; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-ink-soft); padding-top: 0.15rem; }
-.site .lp-drawer-facts dd { margin: 0; font-weight: 600; }
-.site .lp-drawer .num { font-family: var(--font-dm-mono), monospace; font-variant-numeric: tabular-nums; }
-.site .lp-drawer-price { color: var(--color-volt); font-size: 1.35rem; font-weight: 500; }
-.site .lp-drawer-note { margin: 0; color: var(--color-ink-soft); font-size: 0.92rem; line-height: 1.55; }
-.site .lp-drawer-cta .press, .site .lp-drawer-cta .lp-btn { width: 100%; }
-.site .lp-drawer .lp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: 0 1.6rem; border-radius: 999px; font-weight: 700; text-decoration: none; background: var(--color-volt); color: #fff; box-shadow: 0 14px 28px -14px rgb(0 85 255 / 0.8); }
-.site .lp-drawer .lp-btn:hover { background: var(--color-volt-deep); }
-.site .lp-drawer .lp-badge { display: inline-flex; width: fit-content; padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: var(--color-volt-soft); color: var(--color-volt); }
-.site .lp-drawer .lp-badge.tone-on { background: rgb(22 163 74 / 0.12); color: #15803d; }
-.site .lp-drawer .lp-badge.tone-soon { background: rgb(217 119 6 / 0.12); color: #b45309; }
-.site .lp-drawer .lp-badge.tone-out { background: rgb(225 29 72 / 0.1); color: #be123c; }
-.site .lp-drawer .lp-badge.tone-closed { background: #f1f5f9; color: var(--color-ink-soft); }
 
 /* 5. How it works additions */
 .site .lp-stage-count { position: relative; display: flex; align-items: baseline; gap: 0.4rem; height: 4.5rem; overflow: hidden; margin-bottom: 1rem; font-size: 4rem; line-height: 4.5rem; color: var(--color-volt); }

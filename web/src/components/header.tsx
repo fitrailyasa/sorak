@@ -70,7 +70,7 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
   }
 
   const links = [
-    { href: "/events", label: "Concerts", show: true },
+    { href: "/events", label: "Events", show: true },
     { href: "/#how-it-works", label: "How It Works", show: true },
     { href: "/#resale-rules", label: "Resale Rules", show: true },
     { href: "/my-tickets", label: "My tickets", show: client("tickets.buy") },

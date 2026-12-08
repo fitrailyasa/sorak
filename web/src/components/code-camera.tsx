@@ -85,10 +85,17 @@ export function CodeCamera({ onCode }: { onCode: (code: string) => void | Promis
 
   return (
     <div className="stack">
-      <button type="button" onClick={() => { setMessage(""); setOn((current) => !current); }}>
+      <button type="button" className={on ? "ghost scan-toggle" : "scan-toggle"} onClick={() => { setMessage(""); setOn((current) => !current); }}>
         {on ? "Stop camera" : "Start camera"}
       </button>
-      {on ? <video ref={videoRef} className={holding ? "scanner held" : "scanner"} muted playsInline autoPlay /> : null}
+      {on ? (
+        <div className="scan-view" data-held={holding || undefined}>
+          <video ref={videoRef} className={holding ? "scanner held" : "scanner"} muted playsInline autoPlay />
+          <span className="scan-corners" aria-hidden="true" />
+          <span className="scan-laser" aria-hidden="true" />
+          <span className="scan-tag" aria-hidden="true">{holding ? "Reading…" : "Point at the ticket QR"}</span>
+        </div>
+      ) : null}
       {message ? <p className="banner">{message}</p> : null}
     </div>
   );
