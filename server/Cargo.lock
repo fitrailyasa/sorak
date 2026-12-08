@@ -7888,6 +7888,7 @@ dependencies = [
  "bincode",
  "solana-program-test",
  "solana-sdk",
+ "solana-system-interface",
  "spl-token-2022",
  "tokio",
 ]

@@ -8,7 +8,7 @@ use solana_sdk::entrypoint::ProgramResult;
 use solana_sdk::instruction::{AccountMeta, Instruction};
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::{Keypair, Signer};
-use solana_sdk::system_instruction;
+use solana_system_interface::instruction as system_instruction;
 use solana_sdk::transaction::Transaction;
 use spl_token_2022::extension::StateWithExtensions;
 use spl_token_2022::state::{Account as TokenAccount, AccountState, Mint};

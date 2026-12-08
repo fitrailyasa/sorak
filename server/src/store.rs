@@ -137,7 +137,7 @@ impl Store {
     pub fn mint_saved(&self) -> ApiResult<()> {
         let Some(ledger) = self.ledger.clone() else { return Ok(()) };
         let jobs = self.with(|conn| {
-            let mut stmt = conn.prepare("SELECT id, event_id, face_price, quantity, resale_allowed, cap_percent, issued_count FROM classes WHERE issued_count > 0").map_err(db_err)?;
+            let stmt = conn.prepare("SELECT id, event_id, face_price, quantity, resale_allowed, cap_percent, issued_count FROM classes WHERE issued_count > 0").map_err(db_err)?;
             let rows = stmt.query_map(params![], |row| {
                 Ok((
                     row.get::<String>(0)?,
@@ -165,7 +165,7 @@ impl Store {
     pub fn sync_saved(&self) -> ApiResult<()> {
         let Some(ledger) = self.ledger.clone() else { return Ok(()) };
         let tickets = self.with(|conn| {
-            let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE state != 'issued'").map_err(db_err)?;
+            let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE state != 'issued'").map_err(db_err)?;
             let rows = stmt.query_map(params![], read_ticket).map_err(db_err)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
         })?;
@@ -1157,7 +1157,7 @@ impl Store {
     pub fn organizer_list(&self, session: &str) -> ApiResult<Value> {
         self.with(|conn| {
             let person = require_organizer(conn, session)?;
-            let mut stmt = conn.prepare("SELECT id, organizer_id, name, description, venue, start_at, end_at, door_time, artwork, sale_open, sale_close, status FROM events WHERE organizer_id = ?1 ORDER BY start_at").map_err(db_err)?;
+            let stmt = conn.prepare("SELECT id, organizer_id, name, description, venue, start_at, end_at, door_time, artwork, sale_open, sale_close, status FROM events WHERE organizer_id = ?1 ORDER BY start_at").map_err(db_err)?;
             let events = stmt.query_map(params![person.id], read_event_row).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
             drop(stmt);
             let cards: Vec<_> = events.into_iter().map(|event| json!({
@@ -1383,7 +1383,7 @@ impl Store {
             let mut stepped = 0;
             let mut limited = 0;
             let mut groups = std::collections::HashSet::new();
-            let mut stmt = conn.prepare("SELECT outcome, group_id FROM attempts WHERE class_id = ?1").map_err(db_err)?;
+            let stmt = conn.prepare("SELECT outcome, group_id FROM attempts WHERE class_id = ?1").map_err(db_err)?;
             for class in &classes {
                 let rows = stmt.query_map(params![class.id], |row| Ok((row.get::<String>(0)?, row.get::<Option<String>>(1)?))).map_err(db_err)?;
                 for row in rows {
@@ -2288,7 +2288,7 @@ fn release_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Le
 
 fn expire_holds(conn: &Connection, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
     let now = now_stamp();
-    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
     let holds = stmt.query_map(params![now], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     for hold in holds {
@@ -2438,7 +2438,7 @@ fn add_transaction_at(conn: &Connection, hold: &HoldRow, status: &str, summary: 
 }
 
 fn backfill_transactions(conn: &Connection) -> ApiResult<()> {
-    let mut stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds h WHERE NOT EXISTS (SELECT 1 FROM transaction_history th WHERE th.hold_id = h.id)").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds h WHERE NOT EXISTS (SELECT 1 FROM transaction_history th WHERE th.hold_id = h.id)").map_err(db_err)?;
     let holds = stmt.query_map(params![], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     for hold in holds {
@@ -2517,7 +2517,7 @@ fn in_wallet(conn: &Connection, ticket: &TicketRow, person_id: &str) -> ApiResul
 }
 
 fn wallet_tickets(conn: &Connection, person_id: &str) -> ApiResult<Vec<TicketRow>> {
-    let mut stmt = conn.prepare("SELECT id FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1").map_err(db_err)?;
     let ids = stmt.query_map(params![person_id], |row| row.get::<String>(0)).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     let mut tickets = Vec::new();
@@ -2648,7 +2648,7 @@ fn hold_view(conn: &Connection, hold: &HoldRow) -> ApiResult<Value> {
 }
 
 fn history_of(conn: &Connection, ticket_id: &str) -> ApiResult<Vec<Value>> {
-    let mut stmt = conn.prepare("SELECT type, time, summary FROM history WHERE ticket_id = ?1 ORDER BY time").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT type, time, summary FROM history WHERE ticket_id = ?1 ORDER BY time").map_err(db_err)?;
     let rows = stmt.query_map(params![ticket_id], |row| Ok(json!({ "type": row.get::<String>(0)?, "time": row.get::<String>(1)?, "summary": row.get::<String>(2)? }))).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
@@ -2739,10 +2739,6 @@ fn require_permission(conn: &Connection, session: &str, permission: &str) -> Api
         return Err(ApiError::new(StatusCode::FORBIDDEN, "You do not have permission."));
     }
     Ok(person)
-}
-
-fn require_admin(conn: &Connection, session: &str, permission: &str) -> ApiResult<Person> {
-    require_any(conn, session, &[permission])
 }
 
 fn require_any(conn: &Connection, session: &str, permissions: &[&str]) -> ApiResult<Person> {
@@ -4074,7 +4070,7 @@ fn read_event_row(row: &Row) -> db::Result<EventRow> {
 }
 
 fn load_events(conn: &Connection, sql: &str) -> ApiResult<Vec<EventRow>> {
-    let mut stmt = conn.prepare(sql).map_err(db_err)?;
+    let stmt = conn.prepare(sql).map_err(db_err)?;
     let rows = stmt.query_map(params![], read_event_row).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
@@ -4084,7 +4080,7 @@ fn load_class(conn: &Connection, id: &str) -> ApiResult<ClassRow> {
 }
 
 fn load_classes(conn: &Connection, event_id: &str) -> ApiResult<Vec<ClassRow>> {
-    let mut stmt = conn.prepare("SELECT id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count FROM classes WHERE event_id = ?1").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count FROM classes WHERE event_id = ?1").map_err(db_err)?;
     let rows = stmt.query_map(params![event_id], read_class).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
@@ -4109,13 +4105,13 @@ fn find_ticket_number(conn: &Connection, number: &str) -> ApiResult<Option<Ticke
 }
 
 fn tickets_for_event(conn: &Connection, event_id: &str) -> ApiResult<Vec<TicketRow>> {
-    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE event_id = ?1").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE event_id = ?1").map_err(db_err)?;
     let rows = stmt.query_map(params![event_id], read_ticket).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
 fn issued_tickets(conn: &Connection, class_id: &str, limit: i64) -> ApiResult<Vec<TicketRow>> {
-    let mut stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE class_id = ?1 AND state = 'issued' AND enabled = 1 ORDER BY seat LIMIT ?2 FOR UPDATE").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE class_id = ?1 AND state = 'issued' AND enabled = 1 ORDER BY seat LIMIT ?2 FOR UPDATE").map_err(db_err)?;
     let rows = stmt.query_map(params![class_id, limit], read_ticket).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
