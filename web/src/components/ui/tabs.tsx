@@ -15,7 +15,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
   return (
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
-      className={cn("px-3 py-1.5 text-sm", className)}
+      className={cn("rounded-full px-3 py-1.5 text-sm font-semibold transition-[color,background-color,transform] duration-200 active:scale-[0.97]", className)}
       {...props}
     />
   )
