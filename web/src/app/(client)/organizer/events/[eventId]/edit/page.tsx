@@ -50,12 +50,13 @@ export default function EditEventPage() {
   if (!event) return <p className="banner">{error}</p>;
 
   return (
-    <div className="stack">
-      <h1>{event.status === "published" ? "Edit event" : "Edit draft"}</h1>
-      <p>
-        <Link href={event.status === "published" ? `/organizer/events/${event.id}` : "/organizer"}>Back</Link>
-      </p>
-      {event.status === "published" ? <p>Name, schedule, quantity, and face price stay fixed. Description, the cover image, turning resale off, and a lower cap can still change.</p> : <p>A draft can still change its categories. At least one category stays.</p>}
+    <div className="fan-page org">
+      <Link className="fan-back" href={event.status === "published" ? `/organizer/events/${event.id}` : "/organizer"}>Back</Link>
+      <header className="fan-head">
+        <p className="fan-kicker">Organizer studio · {event.status === "published" ? "Published" : "Draft"}</p>
+        <h1>{event.status === "published" ? "Edit event" : "Edit draft"}</h1>
+        {event.status === "published" ? <p className="fan-lead">Name, schedule, quantity, and face price stay fixed. Description, the cover image, turning resale off, and a lower cap can still change.</p> : <p className="fan-lead">A draft can still change its categories. At least one category stays.</p>}
+      </header>
       <EventForm eventId={event.id} initial={formValuesFromEvent(event)} published={event.status === "published"} onSubmit={onSubmit} />
     </div>
   );

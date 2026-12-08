@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 import { ClientLoading } from "@/components/client-loading";
+import { Countdown, useCountdown } from "@/components/fan/countdown";
+import { tap } from "@/components/motion/press";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { idr, when } from "@/lib/format";
 import type { HoldView } from "@/lib/types";
@@ -16,6 +20,8 @@ export default function CheckoutPage() {
   const [ready, setReady] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const watching = useRef(false);
+  const left = useCountdown(hold?.expiresAt);
+  const expired = hold?.status === "open" && left === 0;
 
   useEffect(() => {
     api<{ paymentProvider?: string; paymentReady?: boolean }>("/api/settings/public")
@@ -124,43 +130,89 @@ export default function CheckoutPage() {
   const label = provider === "paymenku" ? "Paymenku" : "Midtrans";
 
   return (
-    <div className="stack">
-      <h1>Pay</h1>
-      {hold ? (
-        <section className="card">
-          <p>{hold.eventName}</p>
-          <p>
-            {hold.className} · {hold.quantity} tickets
-          </p>
-          <p>Numbers: {hold.ticketNumbers.join(", ")}</p>
-          <p>Total {idr(hold.amount)}</p>
-          <p>Valid until {when(hold.expiresAt)}</p>
-          <p>Status {hold.status}</p>
-        </section>
-      ) : null}
-      {error ? <p className="banner">{error}</p> : null}
-      {hold?.status === "open" ? (
-        <div className="stack">
-          {confirming ? (
-            <p>Confirming the payment…</p>
-          ) : ready ? (
-            <p>Pay {idr(hold.amount)} with {label}. The ticket is recorded after the gateway confirms the payment.</p>
-          ) : (
-            <p>Online payment is not configured.</p>
-          )}
-          <div className="row">
-            <button type="button" onClick={() => void pay()} disabled={busy || confirming || !ready}>
-              Pay
-            </button>
-            <button type="button" onClick={() => void cancel()} disabled={busy}>
-              Cancel
-            </button>
-          </div>
+    <div className="fan-page co">
+      <header className="fan-head">
+        <ol className="co-steps" aria-label="Checkout progress">
+          <li data-done>Quick check</li>
+          <li data-done>Seats held</li>
+          <li data-current>Pay</li>
+          <li>My tickets</li>
+        </ol>
+        <h1>Pay</h1>
+        <p className="fan-lead">Your seats are held while you pay in rupiah. The ticket is recorded after the gateway confirms the payment.</p>
+      </header>
+
+      <div className="co-grid">
+        {hold ? (
+          <m.section className="stub co-stub" initial={{ opacity: 0, y: 24, rotate: -1 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }} aria-label="Order summary">
+            <div className="stub-main">
+              <p className="fan-kicker">Order summary</p>
+              <h2 className="stub-title">{hold.eventName}</h2>
+              <p className="fan-muted">
+                {hold.className} · {hold.quantity} tickets
+              </p>
+              <div className="co-numbers">
+                <span className="stub-label">Numbers</span>
+                <ul>
+                  {hold.ticketNumbers.map((number, index) => (
+                    <m.li key={number} className="num" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.3 + index * 0.06, type: "spring", bounce: 0.3 }}>{number}</m.li>
+                  ))}
+                </ul>
+              </div>
+              <p className="co-status">Status <span className="pill">{hold.status}</span></p>
+            </div>
+            <div className="stub-tear" aria-hidden="true" />
+            <div className="stub-side co-side">
+              <Countdown left={hold.status === "open" ? left : 0} span={HOLD_MS} label="Seats held for" size="lg" />
+              <p className="co-held">{expired ? "Hold ended" : "Seats held for you"}</p>
+              <p className="fan-muted">Valid until <span className="num">{when(hold.expiresAt)}</span></p>
+            </div>
+            <div className="co-total-row">
+              <p className="co-total">Total {idr(hold.amount)}</p>
+            </div>
+          </m.section>
+        ) : null}
+
+        <div className="co-pay">
+          <AnimatePresence>
+            {error ? <m.p key="err" className="banner" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>{error}</m.p> : null}
+          </AnimatePresence>
+          {hold?.status === "open" ? (
+            <div className="card co-card">
+              {expired ? (
+                <p>The hold has ended and these seats are back on sale. You can start again from the event page.</p>
+              ) : confirming ? (
+                <p className="co-confirm"><span className="spinner" aria-hidden="true" />Confirming the payment…</p>
+              ) : ready ? (
+                <p>Pay <span className="num">{idr(hold.amount)}</span> with {label}. The ticket is recorded after the gateway confirms the payment.</p>
+              ) : (
+                <p>Online payment is not configured.</p>
+              )}
+              <div className="row co-actions">
+                <m.button type="button" className="co-pay-btn" onClick={() => void pay()} disabled={busy || confirming || !ready || expired} {...tap}>
+                  Pay
+                </m.button>
+                <m.button type="button" className="ghost" onClick={() => void cancel()} disabled={busy} {...tap}>
+                  Cancel
+                </m.button>
+              </div>
+              <ul className="evd-assure">
+                <li>No charge happens before you confirm with {label}.</li>
+                <li>If payment fails, nothing is assigned and you can try again.</li>
+              </ul>
+            </div>
+          ) : null}
+          {hold && hold.status !== "open" ? (
+            <p className="fan-muted">This checkout is {hold.status}. <Link href={`/events/${hold.eventId}`}>Back to the event</Link></p>
+          ) : null}
+          {!hold && error ? <p><Link href="/events">Browse events</Link></p> : null}
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }
+
+const HOLD_MS = 10 * 60_000;
 
 function payingKey(holdId: string) {
   return `paying-${holdId}`;

@@ -1,3 +1,6 @@
+import Link from "next/link";
+
+import { BrandMark } from "@/components/brand-mark";
 import { socialKeys, socialLabels, type SocialLinks } from "@/lib/social";
 
 function Icon({ name }: { name: keyof SocialLinks }) {
@@ -48,16 +51,43 @@ export function Footer({ title, social }: { title: string; social: SocialLinks }
   const links = socialKeys.filter((key) => social[key].trim());
   return (
     <footer className="site-foot">
-      <strong>{title}</strong>
-      {links.length > 0 ? (
-        <nav aria-label="Social">
-          {links.map((key) => (
-            <a key={key} href={social[key]} target="_blank" rel="noopener noreferrer" aria-label={socialLabels[key]}>
-              <Icon name={key} />
-            </a>
-          ))}
+      <div className="ft-glow" aria-hidden="true" />
+      <div className="ft-inner">
+        <div className="ft-brand">
+          <Link href="/" className="ft-logo">
+            <BrandMark size={28} />
+            <strong>{title}</strong>
+          </Link>
+          <p>Concert and festival tickets for real fans. Numbered, capped on resale, paid in rupiah.</p>
+          {links.length > 0 ? (
+            <nav className="ft-social" aria-label="Social">
+              {links.map((key) => (
+                <a key={key} href={social[key]} target="_blank" rel="noopener noreferrer" aria-label={socialLabels[key]}>
+                  <Icon name={key} />
+                </a>
+              ))}
+            </nav>
+          ) : null}
+        </div>
+        <nav className="ft-col" aria-label="Fans">
+          <span className="ft-head">Fans</span>
+          <Link href="/events">Events</Link>
+          <Link href="/my-tickets">My tickets</Link>
+          <Link href="/#how-it-works">How It Works</Link>
+          <Link href="/#faq">FAQ</Link>
         </nav>
-      ) : null}
+        <nav className="ft-col" aria-label="Rules and hosting">
+          <span className="ft-head">Rules</span>
+          <Link href="/#resale-rules">Resale Rules</Link>
+          <Link href="/#gate">Gate QR</Link>
+          <Link href="/organizer">Host an Event</Link>
+        </nav>
+      </div>
+      <div className="ft-word" aria-hidden="true">{title}</div>
+      <div className="ft-base">
+        <span>© {new Date().getFullYear()} {title}</span>
+        <span className="ft-mono">PAID IN RUPIAH · QR REFRESHES EVERY 30s</span>
+      </div>
     </footer>
   );
 }

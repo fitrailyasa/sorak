@@ -1,9 +1,16 @@
-import Link from "next/link";
-
-import { EventCatalog } from "@/components/event-catalog";
-import { idr } from "@/lib/format";
+import { Faq, FinalCta } from "@/components/landing/faq";
+import { Checks } from "@/components/landing/gate-and-checks";
+import { HelixHero } from "@/components/landing/helix-hero";
+import { HowItWorks } from "@/components/landing/how-it-works";
+import { VelocityMarquee } from "@/components/landing/marquee";
+import { Organizers } from "@/components/landing/organizers";
+import { Rules } from "@/components/landing/rules";
+import { ScanSim } from "@/components/landing/scan-sim";
+import type { LandingEvent } from "@/components/landing/shared";
+import { Why } from "@/components/landing/why";
 import { loadPublic } from "@/lib/site";
 import type { EventCard } from "@/lib/types";
+import "./landing.css";
 
 async function loadEvents(): Promise<EventCard[]> {
   const api = process.env.API_URL || "http://127.0.0.1:8080";
@@ -19,40 +26,19 @@ async function loadEvents(): Promise<EventCard[]> {
 
 export default async function HomePage() {
   const [site, events] = await Promise.all([loadPublic(), loadEvents()]);
-  const preview = events.slice(0, 4);
+  const list: LandingEvent[] = events.map(({ id, name, venue, start, lowestFacePrice, soldOut, phase, hasImage }) => ({ id, name, venue, start, lowestFacePrice, soldOut, phase, hasImage }));
   return (
-    <div className="landing">
-      <section className="hero">
-        <p className="kicker">{site.title}</p>
-        <h1>{site.description}</h1>
-        <p>Numbered tickets, a limit on how many one person can buy, and a cap on the resale price. Payment is in rupiah.</p>
-        <Link className="stamp" href="/events">See events</Link>
-      </section>
-      <section className="points">
-        <article>
-          <h2>Numbered</h2>
-          <p>Each ticket has its own number. The door reads the QR.</p>
-        </article>
-        <article>
-          <h2>A limit</h2>
-          <p>A class decides how many tickets one person can hold.</p>
-        </article>
-        <article>
-          <h2>A price cap</h2>
-          <p>A listing stays at or below the cap. The price is in rupiah.</p>
-        </article>
-      </section>
-      {preview.length > 0 ? (
-        <section className="stack">
-          <h2>Coming up</h2>
-          <EventCatalog
-            events={preview}
-            hrefFor={(event) => `/events/${event.id}`}
-            foot={(event) => ({ label: "From", value: idr(event.lowestFacePrice) })}
-          />
-          {events.length > preview.length ? <Link className="stamp" href="/events">All events</Link> : null}
-        </section>
-      ) : null}
+    <div className="lp">
+      <HelixHero events={list} />
+      <VelocityMarquee />
+      <Why />
+      <HowItWorks />
+      <Rules />
+      <ScanSim />
+      <Checks />
+      <Organizers />
+      <Faq />
+      <FinalCta downloadUrl={site.downloadUrl} />
     </div>
   );
 }

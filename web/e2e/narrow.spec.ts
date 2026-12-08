@@ -4,6 +4,8 @@ import { login } from "./helpers";
 
 test("a narrow window still shows the buyer header and a sold-out listing", async ({ page }) => {
   await login(page, "user@user.com");
+  // At 720px and narrower the header folds its links behind the menu button.
+  await page.getByRole("button", { name: "Menu" }).click();
   await expect(page.getByRole("link", { name: "Events" })).toBeVisible();
   await expect(page.getByRole("link", { name: "My tickets" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Organizer" })).toHaveCount(0);

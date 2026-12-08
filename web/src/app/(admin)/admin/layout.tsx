@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Space_Grotesk } from "next/font/google";
+import { Anton, DM_Mono, Inter_Tight } from "next/font/google";
+import { m } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ReceiptIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
@@ -30,11 +31,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthSync, publishAuth } from "@/components/auth-sync";
+import { MotionRoot } from "@/components/motion-root";
 import { api } from "@/lib/api-client";
 import type { PersonView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "700"] });
+const anton = Anton({ subsets: ["latin"], weight: "400", variable: "--font-anton" });
+const interTight = Inter_Tight({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-inter-tight" });
+const dmMono = DM_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-dm-mono" });
+const fontVars = [anton.variable, interTight.variable, dmMono.variable];
 const THEME_KEY = "admin-theme";
 
 function ContentSkeleton({ path }: { path: string }) {
@@ -102,7 +107,7 @@ type Theme = "dark" | "light";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const [theme, setTheme] = useState<Theme>("light");
+  const [theme, setTheme] = useState<Theme>("dark");
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("");
   const [impersonating, setImpersonating] = useState(false);
@@ -111,10 +116,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.classList.add("admin-skin");
+    root.classList.add("admin-skin", ...fontVars);
     root.classList.toggle("dark", theme === "dark");
     return () => {
-      root.classList.remove("admin-skin");
+      root.classList.remove("admin-skin", ...fontVars);
       root.classList.remove("dark");
     };
   }, [theme]);
@@ -184,7 +189,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     localStorage.setItem(THEME_KEY, next);
   }
 
-  const shell = cn("admin min-h-svh bg-background text-foreground", grotesk.className, theme === "dark" && "dark");
+  const shell = cn("admin min-h-svh bg-background text-foreground", interTight.className, ...fontVars, theme === "dark" && "dark");
 
   if (!ready) {
     return (
@@ -235,7 +240,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <SidebarMenuItem>
                 <SidebarMenuButton size="lg" render={<Link href="/admin" />}>
                   {brand.logo ? <img className="brand-mark" src={brand.logo} alt="" /> : <span className="brand-mark">{brand.title.slice(0, 1)}</span>}
-                  <span className="font-bold">{brand.title}</span>
+                  <span className="brand-title">{brand.title}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -326,7 +331,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               {name}
             </Link>
           </header>
-          <div className="flex flex-1 flex-col gap-4 p-4 md:p-6">{children}</div>
+          <MotionRoot>
+            <m.div
+              key={path}
+              className="admin-page flex flex-1 flex-col gap-4 p-4 md:p-6"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {children}
+            </m.div>
+          </MotionRoot>
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

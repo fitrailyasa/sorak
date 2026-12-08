@@ -100,18 +100,19 @@ export function EventForm({
 
   return (
     <form
-      className="stack"
+      className="stack ef"
       onSubmit={(event) => {
         event.preventDefault();
         void submit(false);
       }}
     >
-      <div className="card">
-      <label>
+      <div className="card ef-section">
+      <p className="fan-kicker ef-wide">01 · The show</p>
+      <label className="ef-wide">
         <RequiredLabel>Name</RequiredLabel>
         <input value={name} onChange={(event) => setName(event.target.value)} disabled={published} maxLength={120} />
       </label>
-      <label>
+      <label className="ef-wide">
         Description
         <textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} />
       </label>
@@ -131,7 +132,8 @@ export function EventForm({
         <RequiredLabel>Door time</RequiredLabel>
         <input type="datetime-local" value={doorTime || defaults.doorTime} onChange={(event) => setDoorTime(event.target.value)} />
       </label>
-      <CoverField eventId={eventId} artwork={artwork} onArtwork={setArtwork} onFile={setImage} />
+      <div className="ef-wide ef-cover"><CoverField eventId={eventId} artwork={artwork} onArtwork={setArtwork} onFile={setImage} /></div>
+      <p className="fan-kicker ef-wide">02 · Sale window</p>
       <label>
         <RequiredLabel>Sale opens</RequiredLabel>
         <input type="datetime-local" value={saleOpen || defaults.saleOpen} onChange={(event) => setSaleOpen(event.target.value)} />
@@ -145,8 +147,8 @@ export function EventForm({
         const capMax = capCeiling(ticketClass);
         const ceiling = ticketClass.resaleAllowed && ticketClass.capPercent ? maxResale(ticketClass.facePrice, ticketClass.capPercent) : null;
         return (
-          <fieldset key={ticketClass.id ?? index} className="card">
-            <legend>Category {index + 1}</legend>
+          <fieldset key={ticketClass.id ?? index} className="card ef-section ef-class">
+            <legend className="fan-kicker">Category {index + 1}</legend>
             <label>
               <RequiredLabel>Category name</RequiredLabel>
               <input value={ticketClass.name} onChange={(event) => updateClass(index, { name: event.target.value })} disabled={published} maxLength={80} />
@@ -188,12 +190,12 @@ export function EventForm({
               </label>
             ) : null}
             {published && ticketClass.resaleAllowed ? <p>The cap can only go down. It is {capMax}% now.</p> : null}
-            <p>
+            <p className="ef-preview ef-wide">
               Preview: face price {idr(ticketClass.facePrice)}
               {ceiling !== null ? `, cap ${ticketClass.capPercent}%, maximum resale ${idr(ceiling)}.` : ". Resale is off."}
             </p>
             {published || classes.length < 2 ? null : (
-              <button type="button" onClick={() => setClasses((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
+              <button type="button" className="ghost ef-wide" onClick={() => setClasses((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
                 Remove category
               </button>
             )}
@@ -201,13 +203,13 @@ export function EventForm({
         );
       })}
       {published || classes.length >= 8 ? null : (
-        <button type="button" onClick={() => setClasses((current) => [...current, emptyClass()])}>
+        <button type="button" className="ghost ef-add" onClick={() => setClasses((current) => [...current, emptyClass()])}>
           Add category
         </button>
       )}
       {error ? <p className="banner">{error}</p> : null}
-      <div className="row">
-        <button type="submit" disabled={busy || !ready}>
+      <div className="row ef-actions">
+        <button type="submit" className={published ? undefined : "ghost"} disabled={busy || !ready}>
           {published ? "Save changes" : "Save draft"}
         </button>
         {published ? null : (

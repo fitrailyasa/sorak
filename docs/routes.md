@@ -4,7 +4,7 @@ This map is the pages and the API those pages call. It follows the screens in th
 
 Next.js pages proxy `/api` to the Axum API in `server/` (`API_URL`, default `http://127.0.0.1:8080`). Accounts, events, tickets, holds, payments, sessions, and site settings are stored in MySQL. When an event is published, the program mints one Token-2022 NFT per ticket on the in-process ledger. The token account stays frozen. Payment moves that NFT to the buyer, resale moves the same NFT, and door entry marks the ticket used without burning the NFT. Those transactions are not sent to a public Solana cluster.
 
-There are two layouts. The client layout is English. Its current skin is a temporary neobrutalism pass: blue canvas, black borders, hard shadows, and Space Grotesk. The admin layout is the shadcn/ui shell in [ui-admin](ui-admin.md). Which layout a page uses comes from the permission `surface` column: `client` (is-client) or `admin` (is-admin). Role names do not get their own layout or folder. The two shells do not wrap each other. The client screen contract is [ui-client](ui-client.md).
+There are two layouts. The client layout is English. Its skin is the sorak concert-stage look: white, electric blue `#0055FF`, night `#090D16`, Anton for titles, Inter Tight for the interface, and DM Mono for numbers. The admin layout is the shadcn/ui shell in [ui-admin](ui-admin.md), in the same palette and fonts. Which layout a page uses comes from the permission `surface` column: `client` (is-client) or `admin` (is-admin). Role names do not get their own layout or folder. The two shells do not wrap each other. The client screen contract is [ui-client](ui-client.md).
 
 ## Running
 
@@ -40,7 +40,7 @@ Event times in the seed data are computed when that row is written. If a door or
 ```
 web/src/app
   layout.tsx    html and body only
-  (client)      client layout: user header, English, black and white
+  (client)      client layout: user header, English, sorak stage skin
                 home, events, login, register, verify phone,
                 step-up, checkout, my tickets, wallet,
                 organizer pages, door pages
@@ -102,8 +102,8 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | Route | Who | Contents |
 | --- | --- | --- |
 | `/` | Everyone | Title, tagline, three points, a link to events, and up to four coming-up cards |
-| `/events` | Everyone | Name, date, venue, lowest price, quota or sale state. Four cards a page |
-| `/events/[eventId]` | Everyone | Schedule, classes, remaining, per-person cap, resale cap in percent and rupiah, sale window, buy, listings |
+| `/events` | Everyone | A photo gallery with a Grid or List switch and a sale-state filter. A grid tile is the cover with the name and lowest price under it. A tile or row opens a detail drawer: schedule, venue, lowest face price, and links to choose tickets or open the full page. Four events a page |
+| `/events/[eventId]` | Everyone | Cover hero, schedule, sale window, a selectable card per class (remaining, per-person cap, resale cap in percent and rupiah), an order summary with quantity, rupiah total and buy, then resale listings |
 | `/login` | Everyone | Email, password with an eye control, Remember me, and Login. Google, when its keys are set, sits below Login as Sign in with Google. No email code on this page. After a refused login, an unverified account links to `/verify-email` |
 | `/register` | Everyone | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Sign up with Google sits below Register. Submit opens `/verify-email` |
 | `/verify-email` | A manual registration waiting on the email code | Email and the code. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
@@ -121,12 +121,12 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/my-tickets` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, and a QR that is locked before the doors, rotating inside the window, and crossed out after the event or a successful scan. Sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
-| `/organizer` | `events.manage` | Their events and a create button |
+| `/organizer` | `events.manage` | Their events as cover cards with a draft or published filter, and a create button |
 | `/organizer/events/new` | `events.manage` | Draft form and publish, with a rupiah cap preview |
 | `/organizer/events/[eventId]/edit` | `events.manage` | Edit a draft, or edit the description and tighten the cap after publish |
-| `/organizer/events/[eventId]` | `events.manage` | Stock counts and an attempt summary. No phone numbers |
+| `/organizer/events/[eventId]` | `events.manage` | Totals, the per-category stock table with sell-through bars, and an attempt summary. No phone numbers |
 | `/door` | `door.scan` | Pick an event. Four cards a page |
-| `/door/[eventId]` | `door.scan` | The camera fills the page width. A popup says Scan succeeded or Scan failed. A valid ticket is admitted for its own event. The page also shows Admit, Already used, Code expired, or Not valid |
+| `/door/[eventId]` | `door.scan` | The camera fills the wide column with a viewfinder. A popup says Scan succeeded or Scan failed. A valid ticket is admitted for its own event. The result panel beside it shows Admit, Already used, Code expired, or Not valid |
 
 States that can be seen without changing data:
 

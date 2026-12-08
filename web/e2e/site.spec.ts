@@ -77,6 +77,23 @@ test("sale states and the seeded buyer header match the catalog", async ({ page 
   await expect(page.locator("img.qr")).toHaveCount(0);
 });
 
+test("the events gallery switches between grid and list and opens a detail drawer", async ({ page }) => {
+  await page.goto("/events");
+  await expect(page.getByRole("heading", { name: "Events" })).toBeVisible();
+  const list = page.getByRole("button", { name: "List", exact: true });
+  await list.click();
+  await expect(list).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".ev-list")).toBeVisible();
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await page.getByRole("button", { name: /^Konser Utara, .*Open details$/ }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", { name: "Konser Utara" })).toBeVisible();
+  await expect(drawer.getByText(/^Rp[\d,]+$/).first()).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "Full event page" })).toHaveAttribute("href", "/events/konser-utara");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+});
+
 test("an organizer can publish once and a second publish does not add tickets", async ({ page }) => {
   await login(page, "organizer@admin.com");
   await expect(page.getByRole("link", { name: "Organizer" })).toBeVisible();
@@ -117,7 +134,8 @@ test("checkout shows the rupiah total, then the ticket is recorded before the do
   const hold = await held.json();
   await page.goto(`/checkout?hold=${hold.hold.id}`);
   await expect(page.getByRole("heading", { name: "Pay" })).toBeVisible();
-  await expect(page.getByText(/^Total /).first()).toBeVisible();
+  await expect(page.getByText(/^Total Rp[\d,]+$/).first()).toBeVisible();
+  await expect(page.getByRole("timer", { name: /^Seats held for: \d{2}:\d{2}$/ })).toBeVisible();
   await expect(page.getByText(hold.hold.ticketNumbers[0])).toBeVisible();
   const paid = await page.request.post(`/api/checkout/holds/${hold.hold.id}/pay`, { data: { result: "success" } });
   expect(paid.ok(), await paid.text()).toBeTruthy();
@@ -239,7 +257,7 @@ test("opening the doors shows the rotating QR, and the camera admits it once", a
   expect(image).toBeTruthy();
   await page.evaluate((src) => {
     (window as unknown as { __qr?: string }).__qr = src;
-  }, image);
+  }, image ?? "");
   await page.getByRole("button", { name: "Start camera" }).click();
   await expect(page.getByText("Admit", { exact: true })).toBeVisible();
   await expect(page.getByText("Play Fan")).toBeVisible();

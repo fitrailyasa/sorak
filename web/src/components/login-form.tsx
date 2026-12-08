@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { m } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { GoogleLink, PasswordField } from "@/components/auth-fields";
+import { AuthShell } from "@/components/fan/auth-shell";
 import { ClientLoading } from "@/components/client-loading";
 import { publishAuth } from "@/components/auth-sync";
+import { tap } from "@/components/motion/press";
 import { ApiError, api, safeNext } from "@/lib/api-client";
 
 export function LoginForm() {
@@ -56,31 +59,42 @@ export function LoginForm() {
   if (!ready) return <ClientLoading cards={false} />;
 
   return (
-    <div className="stack">
-      <h1>Login</h1>
-      <p>Sign in with email and password. Test accounts use the password password.</p>
-      <label>
-        Email
-        <input value={email} onChange={(event) => setEmail(event.target.value)} inputMode="email" autoComplete="email" maxLength={120} />
-      </label>
-      <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" maxLength={80} />
-      <label className="check">
-        <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
-        Remember me
-      </label>
-      <button type="button" onClick={() => void enter()} disabled={busy || !email.includes("@") || password.length < 8}>
-        Login
-      </button>
+    <AuthShell kicker="Welcome back" title="Login" intro="Sign in with email and password. Test accounts use the password password.">
+      <form
+        className="auth-fields"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy && email.includes("@") && password.length >= 8) void enter();
+        }}
+      >
+        <label>
+          Email
+          <input value={email} onChange={(event) => setEmail(event.target.value)} inputMode="email" autoComplete="email" maxLength={120} placeholder="you@example.com" />
+        </label>
+        <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" maxLength={80} />
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+          Remember me
+        </label>
+        <m.button type="submit" className="auth-submit" disabled={busy || !email.includes("@") || password.length < 8} {...tap}>
+          {busy ? "Signing in…" : "Login"}
+        </m.button>
+      </form>
       {needsVerify ? (
-        <p>
-          <Link href={`/verify-email?email=${encodeURIComponent(email.trim())}`}>Verify your email</Link>
+        <p className="banner">
+          This email is not verified yet. <Link href={`/verify-email?email=${encodeURIComponent(email.trim())}`}>Verify your email</Link>
         </p>
       ) : null}
       {error ? <p className="banner">{error}</p> : null}
-      {google ? <GoogleLink href="/api/auth/google" label="Sign in with Google" remember={remember} /> : null}
-      <p>
+      {google ? (
+        <>
+          <p className="auth-or"><span>or</span></p>
+          <GoogleLink href="/api/auth/google" label="Sign in with Google" remember={remember} />
+        </>
+      ) : null}
+      <p className="auth-switch">
         No account yet? <Link href="/register">Register</Link>
       </p>
-    </div>
+    </AuthShell>
   );
 }

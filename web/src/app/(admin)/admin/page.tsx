@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { m } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { Notice, ToneBadge } from "@/app/(admin)/admin/chrome";
@@ -55,12 +56,14 @@ export default function AdminHome() {
   return (
     <div className="grid gap-4">
       <div className="page-head">
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        <h1>Dashboard</h1>
+        <p className="text-sm">Totals across the whole site. Each card opens its page.</p>
       </div>
       {grants.ready && !grants.can("view-dashboard") ? <Notice>You do not have permission.</Notice> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((item) => (
-          <Link key={item.label} href={item.href} className="dash-link">
+        {stats.map((item, index) => (
+          <m.div key={item.label} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: index * 0.05 }}>
+          <Link href={item.href} className="dash-link">
             <Card>
               <CardHeader>
                 <CardTitle className="text-sm font-medium text-muted-foreground">{item.label}</CardTitle>
@@ -69,11 +72,12 @@ export default function AdminHome() {
                 {item.badge ? (
                   <ToneBadge tone={item.value.toLowerCase()}>{item.value}</ToneBadge>
                 ) : (
-                  <strong className="text-2xl">{item.value}</strong>
+                  <strong className="dash-value">{item.value}</strong>
                 )}
               </CardContent>
             </Card>
           </Link>
+          </m.div>
         ))}
       </div>
     </div>

@@ -1,16 +1,25 @@
 "use client";
 
+import { ArrowLeftIcon, BadgeCheckIcon, TagIcon } from "lucide-react";
 import Link from "next/link";
+import { m, useReducedMotion } from "motion/react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ClientLoading } from "@/components/client-loading";
+import { EventPoster } from "@/components/event-poster";
+import { tap } from "@/components/motion/press";
+import { Tilt } from "@/components/motion/tilt";
 import { TicketCode } from "@/components/qr-block";
 import { ApiError, api, denyRole, recoverAuth } from "@/lib/api-client";
+import { eventImageSrc } from "@/lib/event-image";
 import { idr, when } from "@/lib/format";
 import type { DoorCode, TicketDetail } from "@/lib/types";
 
+const ease = [0.22, 1, 0.36, 1] as const;
+
 export default function TicketPage() {
+  const reduce = useReducedMotion();
   const params = useParams<{ ticketId: string }>();
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [code, setCode] = useState<DoorCode | null>(null);
@@ -88,53 +97,91 @@ export default function TicketPage() {
   if (!ticket && !error) return <ClientLoading cards={false} />;
   if (!ticket) return <p className="banner">{error}</p>;
 
+  const canSell = ticket.state === "owned" && ticket.resaleAllowed && ticket.codeState !== "past";
+
   return (
-    <div className="stack">
-      <p>
-        <Link href="/my-tickets">My tickets</Link>
-      </p>
-      <h1>{ticket.eventName}</h1>
-      <p>
-        {ticket.className} · {ticket.ticketNumber}
-      </p>
-      <p>Holder {ticket.holderName}</p>
-      <p>Face price {idr(ticket.facePrice)}</p>
-      <p>{ticket.authenticity}</p>
-      {ticket.confirming ? (
-        <div className="stack">
-          <p className="banner">Payment was received. Ownership is still being recorded. There is no second pay button.</p>
-          <button type="button" onClick={() => void retry()}>
-            Record again
-          </button>
+    <div className="fan-page wt">
+      <Link className="fan-back" href="/my-tickets"><ArrowLeftIcon aria-hidden="true" />My tickets</Link>
+
+      <div className="wt-grid">
+        <Tilt max={4} className="wt-tilt" light="rgba(0,85,255,0.14)">
+          <m.article
+            className="stub big"
+            data-state={ticket.codeState}
+            initial={reduce ? false : { opacity: 0, y: 30, rotateX: 12 }}
+            animate={{ opacity: 1, y: 0, rotateX: 0 }}
+            transition={{ duration: 0.8, ease }}
+          >
+            <div className="stub-banner">
+              <EventPoster src={eventImageSrc(ticket.eventId, true)} alt="" />
+              <span className="stub-brand">sorak · admit one</span>
+            </div>
+            <div className="stub-main">
+              <h1 className="stub-title">{ticket.eventName}</h1>
+              <p className="fan-muted">
+                {ticket.className} · <span className="num stub-no">{ticket.ticketNumber}</span>
+              </p>
+              <dl className="stub-facts">
+                <div><dt>Holder</dt><dd>{ticket.holderName}</dd></div>
+                <div><dt>Face price</dt><dd className="num">{idr(ticket.facePrice)}</dd></div>
+                <div><dt>Doors</dt><dd className="num">{when(ticket.doorTime)}</dd></div>
+                <div><dt>Starts</dt><dd className="num">{when(ticket.eventStart)}</dd></div>
+              </dl>
+              <p className="wt-auth"><BadgeCheckIcon aria-hidden="true" />{ticket.authenticity}</p>
+            </div>
+            <div className="stub-tear" aria-hidden="true" />
+            <div className="stub-side wide">
+              <TicketCode state={ticket.codeState} value={code?.payload} doorTime={ticket.doorTime} expiresAt={code?.expiresAt} holder={ticket.holderName} fallback={code?.fallback} />
+              {codeMessage && ticket.codeState !== "redeemed" && ticket.codeState !== "past" && ticket.codeState !== "early" ? <p className="fan-muted">{codeMessage}</p> : null}
+            </div>
+          </m.article>
+        </Tilt>
+
+        <div className="wt-side">
+          {ticket.confirming ? (
+            <div className="card wt-card">
+              <p className="banner">Payment was received. Ownership is still being recorded. There is no second pay button.</p>
+              <m.button type="button" onClick={() => void retry()} {...tap}>Record again</m.button>
+            </div>
+          ) : null}
+
+          {ticket.state === "listed" ? (
+            <div className="card wt-card">
+              <p className="fan-kicker"><TagIcon aria-hidden="true" /> On resale</p>
+              <p>Listed at <span className="num wt-price">{idr(ticket.listingPrice ?? 0)}</span>. The door code is hidden.</p>
+              <m.button type="button" className="ghost" onClick={() => void cancelListing()} {...tap}>Cancel listing</m.button>
+            </div>
+          ) : null}
+
+          {canSell ? (
+            <div className="card wt-card">
+              <p className="fan-kicker">Can&apos;t go?</p>
+              <p>Resell on sorak at or below the cap of <span className="num">{ticket.maxResalePrice !== null ? idr(ticket.maxResalePrice) : "the organizer's limit"}</span>. The same ticket number moves to the fan who buys it.</p>
+              <Link className="stamp" href={`/wallet/${ticket.id}/sell`}>Sell</Link>
+            </div>
+          ) : null}
+
+          <section className="card wt-card">
+            <h2>History</h2>
+            <ol className="timeline">
+              {ticket.history.map((item, index) => (
+                <m.li key={`${item.type}-${item.time}`} initial={reduce ? false : { opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + index * 0.06 }}>
+                  <span className="timeline-dot" aria-hidden="true" />
+                  <span className="num timeline-time">{when(item.time)}</span>
+                  <span>{item.summary}</span>
+                </m.li>
+              ))}
+            </ol>
+          </section>
+
+          <details className="card wt-details">
+            <summary>Check details</summary>
+            <p>Reference: <span className="num">{ticket.mintAddress}</span></p>
+            <p>This token account is derived by the program and frozen. This is a simulation, not a real transaction.</p>
+          </details>
+          {error ? <p className="banner">{error}</p> : null}
         </div>
-      ) : null}
-      {ticket.state === "listed" ? (
-        <div className="stack">
-          <p>Listed at {idr(ticket.listingPrice ?? 0)}. The door code is hidden.</p>
-          <button type="button" onClick={() => void cancelListing()}>
-            Cancel listing
-          </button>
-        </div>
-      ) : null}
-      <TicketCode state={ticket.codeState} value={code?.payload} doorTime={ticket.doorTime} expiresAt={code?.expiresAt} />
-      {codeMessage && ticket.codeState !== "redeemed" && ticket.codeState !== "past" && ticket.codeState !== "early" ? <p>{codeMessage}</p> : null}
-      {ticket.state === "owned" && ticket.resaleAllowed && ticket.codeState !== "past" ? (
-        <p>
-          <Link href={`/wallet/${ticket.id}/sell`}>Sell</Link>
-        </p>
-      ) : null}
-      <h2>History</h2>
-      {ticket.history.map((item) => (
-        <p key={`${item.type}-${item.time}`}>
-          {when(item.time)} — {item.summary}
-        </p>
-      ))}
-      <details>
-        <summary>Check details</summary>
-        <p>Reference: {ticket.mintAddress}</p>
-        <p>This token account is derived by the program and frozen. This is a simulation, not a real transaction.</p>
-      </details>
-      {error ? <p className="banner">{error}</p> : null}
+      </div>
     </div>
   );
 }

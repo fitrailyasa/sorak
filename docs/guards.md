@@ -153,13 +153,13 @@ The two shells do not share a component set, so a client page cannot inherit an 
 | | Client | Admin |
 | --- | --- | --- |
 | Layout | `(client)`, header, `.site` | `(admin)`, sidebar, no client header |
-| Look | Temporary neobrutalism under `.site`: blue canvas, black borders, hard shadows, Space Grotesk. CSS is unlayered | shadcn `base-nova`, Tailwind v4, Geist |
+| Look | sorak stage skin under `.site`: white, electric blue `#0055FF`, night `#090D16`; Anton, Inter Tight, DM Mono. CSS is unlayered (`globals.css`, `fan.css`, and `landing.css` on the home page) | shadcn `base-nova`, Tailwind v4, the same palette and fonts on `html.admin-skin`. Dark is `#090D16` |
 | Copy | English, including alerts. Impersonation return is `Back to admin` | English, including the page code and the API errors |
 | Theme | Light only. `dark` is removed from `html` when the admin layout unmounts | Dark by default. `admin-theme` in `localStorage` |
 | Icons | Not a chrome language. The admit word is `Admit` | Only theme, CRUD, back, impersonate, sidebar, page previous and next, and badges. The Roles mark is a key |
 | Lists | The server already filtered | One page. Filters are text, not icons |
 | Forms | The browser disables submit outside the same ranges the API checks. The API `error` string is still the result that counts | The same. Modals for users, roles, events, and categories. Settings stays on the page |
 
-A portaled admin dialog follows the theme only because `dark` is on `documentElement` while the admin layout is mounted. Keyboard use and contrast for the public site are required. The door result is one decision, then the name and class, readable at arm's length. The door has no typed code. The QR changes every 30 seconds.
+A portaled admin dialog follows the theme only because `dark` is on `documentElement` while the admin layout is mounted. Keyboard use and contrast for the public site are required. The door result is one decision, then the name and class, readable at arm's length. The door has no typed code. The QR changes every 30 seconds. On the fan's screen the live QR blurs while the tab is hidden or not focused and carries a moving watermark with the holder's name. These only discourage a casual capture; the 30-second code and the single admit are what refuse a copy. Animations follow `prefers-reduced-motion`, and the floating cursor badge never appears on touch screens.
 
 The client must not label a person "scalper". A risk outcome is a check or a lower quantity, told in plain language.
