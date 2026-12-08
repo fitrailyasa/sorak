@@ -27,6 +27,8 @@ export type HelixProject = {
   title: string
   /** Right-hand caption under the card. Defaults to "i/n". */
   meta?: string
+  /** Image for the ribbon only. The ribbon stretches its image to 3:2, so pass an exact 3:2 crop when `src` may be another shape. */
+  ribbon?: string
 }
 
 export interface HelixRibbonHeroProps {
@@ -179,8 +181,9 @@ const CSS = [
   ".hrh-card-img img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;transition:transform .7s cubic-bezier(.22,1,.36,1)}",
   ".hrh-card[data-live=true]:hover .hrh-card-img,.hrh-card[data-live=true]:focus-visible .hrh-card-img{box-shadow:0 0 0 3px var(--hrh-accent),0 30px 60px -30px var(--hrh-accent)}",
   ".hrh-card[data-live=true]:hover .hrh-card-img img{transform:scale(1.06)}",
-  ".hrh-cap{display:flex;justify-content:space-between;gap:12px;padding-top:10px;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;line-height:1}",
-  ".hrh-cap span:last-child{color:var(--hrh-accent);font-family:var(--hrh-mono);font-variant-numeric:tabular-nums;font-weight:500}",
+  ".hrh-cap{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-top:12px;font-family:var(--hrh-body);font-size:15px;font-weight:700;letter-spacing:-0.01em;line-height:1.2}",
+  ".hrh-cap span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}",
+  ".hrh-cap span:last-child{flex:none;color:var(--hrh-accent);font-family:var(--hrh-mono);font-variant-numeric:tabular-nums;font-size:13px;font-weight:500;letter-spacing:0}",
   "@keyframes hrh-rise{from{transform:translateY(60%);filter:blur(12px);opacity:0}60%{opacity:1}to{transform:none;filter:blur(0);opacity:1}}",
   "@keyframes hrh-port{from{clip-path:inset(0 0 100% 0);filter:blur(8px)}to{clip-path:inset(0 0 0 0);filter:blur(0)}}",
   "@keyframes hrh-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}",
@@ -630,7 +633,7 @@ export default function HelixRibbonHero({
               <div ref={screwRef} className="hrh-screw">
                 {ribbon.flatMap((pr, i) =>
                   Array.from({ length: HELIX.slices * 2 }, (_, j) => (
-                    <div key={i + "-" + j} className="hrh-slice" style={{ backgroundImage: "url(" + JSON.stringify(pr.src) + ")" }} />
+                    <div key={i + "-" + j} className="hrh-slice" style={{ backgroundImage: "url(" + JSON.stringify(pr.ribbon ?? pr.src) + ")" }} />
                   )),
                 )}
               </div>

@@ -4,12 +4,15 @@ import { m, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { EventPoster } from "@/components/event-poster";
 import { PressLink, tap } from "@/components/motion/press";
 
 export type DrawerFact = { label: string; value: string; mono?: boolean; accent?: boolean };
 
 export type DrawerShow = {
   image: string;
+  /** Concert photo used if `image` fails to load. */
+  fallback?: string;
   title: string;
   badge?: { label: string; tone: "on" | "soon" | "out" | "closed" };
   facts: DrawerFact[];
@@ -64,7 +67,7 @@ export function ConcertDrawer({ show, onClose, layoutId }: { show: DrawerShow; o
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
         </m.button>
         <m.div layoutId={layoutId} className="lp-drawer-poster" initial={layoutId ? false : { opacity: 0, scale: 1.06 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}>
-          <img className="poster" src={show.image} alt="" onError={(event) => { if (!event.currentTarget.src.endsWith("/event-placeholder.svg")) event.currentTarget.src = "/event-placeholder.svg"; }} />
+          <EventPoster src={show.image} alt="" fallback={show.fallback} />
         </m.div>
         <m.div className="lp-drawer-body" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12, duration: 0.4 }}>
           {show.badge ? <span className={`lp-badge tone-${show.badge.tone}`}>{show.badge.label}</span> : null}

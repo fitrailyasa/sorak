@@ -2,14 +2,29 @@
 
 import { useEffect, useState } from "react";
 
-export function EventPoster({ src, alt }: { src: string; alt: string }) {
+import { concertFallback, concertPhoto } from "@/lib/event-image";
+
+const LAST = "/event-placeholder.svg";
+
+/** A cover image. If it fails, it falls back to a concert photo (`fallback`), then to the bundled placeholder. */
+export function EventPoster({ src, alt, fallback }: { src: string; alt: string; fallback?: string }) {
+  const second = fallback ?? concertPhoto(0);
   return (
     <img
       className="poster"
       src={src}
       alt={alt}
+      decoding="async"
       onError={(event) => {
-        if (!event.currentTarget.src.endsWith("/event-placeholder.svg")) event.currentTarget.src = "/event-placeholder.svg";
+        const img = event.currentTarget;
+        if (img.dataset.fell === "2") return;
+        if (img.dataset.fell === "1" || img.src === second) {
+          img.dataset.fell = "2";
+          img.src = LAST;
+          return;
+        }
+        img.dataset.fell = "1";
+        img.src = second;
       }}
     />
   );
@@ -30,7 +45,7 @@ export function CoverField({
   useEffect(() => () => {
     if (local) URL.revokeObjectURL(local);
   }, [local]);
-  const src = local || (eventId && artwork.startsWith("image/") ? `/api/events/${eventId}/image` : "/event-placeholder.svg");
+  const src = local || (eventId && artwork.startsWith("image/") ? `/api/events/${eventId}/image` : concertFallback(eventId ?? "new"));
   return (
     <label>
       Cover image

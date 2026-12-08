@@ -12,7 +12,7 @@ import { tap } from "@/components/motion/press";
 import { Tilt } from "@/components/motion/tilt";
 import { TicketCode } from "@/components/qr-block";
 import { ApiError, api, denyRole, recoverAuth } from "@/lib/api-client";
-import { eventImageSrc } from "@/lib/event-image";
+import { concertFallback, eventImageSrc } from "@/lib/event-image";
 import { idr, when } from "@/lib/format";
 import type { DoorCode, TicketDetail } from "@/lib/types";
 
@@ -113,7 +113,7 @@ export default function TicketPage() {
             transition={{ duration: 0.8, ease }}
           >
             <div className="stub-banner">
-              <EventPoster src={eventImageSrc(ticket.eventId, true)} alt="" />
+              <EventPoster src={eventImageSrc(ticket.eventId, true)} fallback={concertFallback(ticket.eventId)} alt="" />
               <span className="stub-brand">sorak · admit one</span>
             </div>
             <div className="stub-main">
