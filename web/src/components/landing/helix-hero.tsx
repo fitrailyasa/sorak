@@ -7,23 +7,24 @@ import { ConcertDrawer, type DrawerShow } from "@/components/landing/concert-dra
 import { phaseText, rupiah, shortDate, type LandingEvent } from "@/components/landing/shared";
 import { PressLink } from "@/components/motion/press";
 import HelixRibbonHero, { type HelixProject } from "@/components/ui/helix-ribbon-hero";
+import { CONCERT_PHOTOS, concertPhoto, photoIndex } from "@/lib/event-image";
 
-const PHOTO = (id: string) => `https://images.unsplash.com/photo-${id}?w=1200&q=70&auto=format&fit=crop`;
-
-/** Stock concert photography (Unsplash) for the ribbon, and for grid tiles when fewer than six events are published. */
-const STOCK: { src: string; title: string; mood: string }[] = [
-  { src: PHOTO("1470229722913-7c0e2dbbafd3"), title: "Arena nights", mood: "Stadium shows" },
-  { src: PHOTO("1459749411175-04bf5292ceea"), title: "Main stage", mood: "Headliners" },
-  { src: PHOTO("1501386761578-eac5c94b800a"), title: "Front row", mood: "Club gigs" },
-  { src: PHOTO("1493225457124-a3eb161ffa5f"), title: "Encore", mood: "Live bands" },
-  { src: PHOTO("1514525253161-7a46d19cd819"), title: "Light show", mood: "Electronic" },
-  { src: PHOTO("1506157786151-b8491531f063"), title: "Open air", mood: "Festivals" },
-  { src: PHOTO("1540039155733-5bb30b53aa14"), title: "Hands up", mood: "Pop" },
-  { src: PHOTO("1524368535928-5b5e00ddc76b"), title: "Night field", mood: "Festivals" },
-  { src: PHOTO("1429962714451-bb934ecdc4ec"), title: "Sold-out room", mood: "Rock" },
-  { src: PHOTO("1516450360452-9312f5e86fc7"), title: "Spotlight", mood: "Solo acts" },
-  { src: PHOTO("1533174072545-7a4b6ad7a6c3"), title: "Golden hour", mood: "Outdoor" },
-  { src: PHOTO("1508700115892-45ecd05ae2ad"), title: "Decks", mood: "DJ sets" },
+/** Captions for the concert photos in lib/event-image (same order). Used when fewer than twelve events are published. */
+const LABELS: { title: string; mood: string }[] = [
+  { title: "Neon night", mood: "Pop" },
+  { title: "Blue hour set", mood: "Live bands" },
+  { title: "Open-air stage", mood: "Festivals" },
+  { title: "Guitar in blue", mood: "Rock" },
+  { title: "Laser crowd", mood: "Electronic" },
+  { title: "Full house", mood: "Arena shows" },
+  { title: "Confetti drop", mood: "Pop" },
+  { title: "Hands up", mood: "Club gigs" },
+  { title: "Main stage", mood: "Festivals" },
+  { title: "Amber beams", mood: "Headliners" },
+  { title: "Spotlight", mood: "Solo acts" },
+  { title: "Final chorus", mood: "Encores" },
+  { title: "Smoke & light", mood: "Live vocals" },
+  { title: "From above", mood: "Stadium shows" },
 ];
 
 type Tile = { project: HelixProject; event?: LandingEvent; mood?: string };
@@ -35,15 +36,25 @@ export function HelixHero({ events }: { events: LandingEvent[] }) {
   // Up to four published events lead the grid (the home page contract), then stock photos fill the ribbon.
   const tiles = useMemo<Tile[]>(() => {
     const live = events.filter((event) => event.phase !== "closed").slice(0, 4);
-    const fromEvents: Tile[] = live.map((event, index) => ({
-      event,
-      project: {
-        src: event.hasImage ? `/api/events/${event.id}/image` : STOCK[index].src,
-        title: event.name,
-        meta: rupiah(event.lowestFacePrice),
-      },
-    }));
-    const rest: Tile[] = STOCK.slice(fromEvents.length).map((item) => ({ mood: item.mood, project: { src: item.src, title: item.title, meta: item.mood } }));
+    const used = new Set<number>();
+    const fromEvents: Tile[] = live.map((event) => {
+      let index = photoIndex(event.id);
+      while (used.has(index)) index = (index + 1) % CONCERT_PHOTOS.length;
+      used.add(index);
+      const photo = concertPhoto(index, "card");
+      return {
+        event,
+        project: {
+          src: event.hasImage ? `/api/events/${event.id}/image` : photo,
+          ribbon: photo,
+          title: event.name,
+          meta: rupiah(event.lowestFacePrice),
+        },
+      };
+    });
+    const rest: Tile[] = CONCERT_PHOTOS.map((_, index) => index)
+      .filter((index) => !used.has(index))
+      .map((index) => ({ mood: LABELS[index].mood, project: { src: concertPhoto(index, "card"), title: LABELS[index].title, meta: LABELS[index].mood } }));
     return [...fromEvents, ...rest].slice(0, 12);
   }, [events]);
 
@@ -56,6 +67,7 @@ export function HelixHero({ events }: { events: LandingEvent[] }) {
       const state = phaseText(event.phase, event.soldOut);
       return {
         image: tile.project.src,
+        fallback: tile.project.ribbon,
         title: event.name,
         badge: state,
         facts: [

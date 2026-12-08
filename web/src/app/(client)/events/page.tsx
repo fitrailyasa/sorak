@@ -10,7 +10,7 @@ import { ConcertDrawer, type DrawerShow } from "@/components/landing/concert-dra
 import { phaseText } from "@/components/landing/shared";
 import { Segmented } from "@/components/motion/segmented";
 import { api } from "@/lib/api-client";
-import { eventImageSrc } from "@/lib/event-image";
+import { concertFallback, eventImageSrc } from "@/lib/event-image";
 import { idr, when } from "@/lib/format";
 import type { EventCard } from "@/lib/types";
 
@@ -66,7 +66,8 @@ export default function EventsPage() {
     if (!open) return null;
     const state = phaseText(open.phase, open.soldOut);
     return {
-      image: eventImageSrc(open.id, Boolean(open.hasImage)),
+      image: eventImageSrc(open.id, Boolean(open.hasImage), "card"),
+      fallback: concertFallback(open.id, "card"),
       title: open.name,
       badge: state,
       facts: [
@@ -127,13 +128,16 @@ export default function EventsPage() {
                           <span className="ev-frame ghost" />
                         ) : (
                           <m.span layoutId={`ev-poster-${event.id}`} className="ev-frame" transition={spring}>
-                            <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage))} alt="" />
+                            <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage), "poster")} fallback={concertFallback(event.id, "poster")} alt="" />
                             <span className={`ev-dot tone-${state.tone}`} aria-hidden="true" />
                           </m.span>
                         )}
                         <span className="ev-cap">
                           <span className="ev-cap-name">{event.name}</span>
-                          <span className="ev-cap-price num">{idr(event.lowestFacePrice)}</span>
+                          <span className="ev-cap-row">
+                            <span className="ev-cap-date num">{when(event.start)}</span>
+                            <span className="ev-cap-price num">{idr(event.lowestFacePrice)}</span>
+                          </span>
                         </span>
                       </button>
                     </m.li>
@@ -151,7 +155,7 @@ export default function EventsPage() {
                         <span className="ev-row-thumb">
                           {openId === event.id ? null : (
                             <m.span layoutId={`ev-poster-${event.id}`} className="ev-frame mini" transition={spring}>
-                              <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage))} alt="" />
+                              <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage), "poster")} fallback={concertFallback(event.id, "poster")} alt="" />
                             </m.span>
                           )}
                         </span>

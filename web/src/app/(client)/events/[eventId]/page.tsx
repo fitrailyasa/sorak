@@ -11,7 +11,7 @@ import { RollingNumber } from "@/components/motion/rolling-number";
 import { tap } from "@/components/motion/press";
 import { SaleBadge } from "@/components/sale-badge";
 import { ApiError, api, recoverAuth } from "@/lib/api-client";
-import { eventImageSrc } from "@/lib/event-image";
+import { concertFallback, eventImageSrc } from "@/lib/event-image";
 import { inRange } from "@/lib/checks";
 import { idr, salePhase, when } from "@/lib/format";
 import type { ClassView, ListingView, PublicEvent, ScreenResult } from "@/lib/types";
@@ -103,7 +103,7 @@ export default function EventDetailPage() {
     <div className="fan-page evd">
       <section className="evd-hero">
         <m.span className="evd-hero-art" initial={reduce ? false : { scale: 1.08, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 1, ease }}>
-          <EventPoster src={eventImageSrc(event.id, event.artwork.startsWith("image/"))} alt="" />
+          <EventPoster src={eventImageSrc(event.id, event.artwork.startsWith("image/"))} fallback={concertFallback(event.id)} alt="" />
         </m.span>
         <div className="evd-hero-copy">
           <m.div {...rise(0.1)}><SaleBadge phase={phase} /></m.div>

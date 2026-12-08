@@ -9,7 +9,7 @@ import { ClientLoading } from "@/components/client-loading";
 import { EventPoster } from "@/components/event-poster";
 import { Segmented } from "@/components/motion/segmented";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
-import { eventImageSrc } from "@/lib/event-image";
+import { concertFallback, eventImageSrc } from "@/lib/event-image";
 import { when } from "@/lib/format";
 
 type Row = { id: string; name: string; status: "draft" | "published"; start: string; venue: string; hasImage?: boolean };
@@ -81,7 +81,7 @@ export default function OrganizerHomePage() {
                   data-cursor-sub={event.name}
                 >
                   <span className="org-cover">
-                    <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage))} alt="" />
+                    <EventPoster src={eventImageSrc(event.id, Boolean(event.hasImage))} fallback={concertFallback(event.id)} alt="" />
                     <span className={`pill tone-${event.status === "draft" ? "soon" : "on"}`}>{event.status === "draft" ? "Draft" : "Published"}</span>
                   </span>
                   <span className="org-card-body">
