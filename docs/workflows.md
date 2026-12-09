@@ -379,7 +379,7 @@ If the ticket is `Listed` and not `Held`, the seller may cancel. State returns t
 - It does not leave the seller with a working copy of the code.
 - It does not accept a side contract. Off-platform extra payments are outside sorak. The recorded price is the stored listing price, and only that price can later feed a royalty.
 
-**Target.** Resale money moves into a program escrow and settlement is atomic with the ticket move. A buyer can force a refund after the deadline without platform approval. The order states and the new instructions are in [onchain](onchain.md). The current flow in this section stays as the fallback while escrow is not shipped.
+**Target.** Resale money moves into a program escrow and settlement is atomic with the ticket move. The buyer's checkout creates the order and holds the ticket; funding moves the stablecoin; anyone can settle, expire an unfunded order, or refund after the deadline without platform approval. The order states, races, fixed rate, and new instructions are in [onchain](onchain.md). The current flow in this section stays as the fallback while escrow is not shipped.
 
 ---
 
@@ -494,6 +494,19 @@ Until this ships, the full recorded resale price settles to the seller, minus an
 
 ---
 
+## WF-11. Event cancellation (target)
+
+Not part of the current release. Documented so the refund and door behavior has one owner. The program and data design are in [onchain](onchain.md).
+
+1. The organizer or an admin cancels the event with a reason. The API writes a cancellation row.
+2. The API submits `cancel_event` on-chain. The event account is marked cancelled; the program does not write every ticket.
+3. After the cancellation is confirmed, the API stops new listings, resale funding, and settlement for that event.
+4. Every ticket for the event becomes non-redeemable, including tickets already `Owned`. The ticket is not burned.
+5. A funded resale order is refunded by anyone with `refund_resale`; the stablecoin returns to the resale buyer and the ticket returns to the seller. A settled resale has no escrow left.
+6. The API submits gateway refunds to the current holder at cancellation, not automatically to the original payer. A resold ticket is not refunded twice. If the gateway cannot pay a third party, the flow uses a recorded manual credit.
+7. The public proof page shows the cancellation transaction and the ticket state. The gateway record shows the rupiah refund separately.
+8. A cancelled event cannot be reopened. A replacement event is a new event.
+
 ## Edge cases
 
 | Situation | Required behavior |
@@ -535,4 +548,4 @@ Page-level fields and the query contract are in [release](release.md) and [route
 | WF-7 | Ticket code inside the window | Redeemed counts | Scanner |
 | WF-8 | - | Event overview | - |
 
-Page-level detail is in [release](release.md). The client console is [ui-client](ui-client.md). The admin console is [ui-admin](ui-admin.md), reached through WF-10.
+Page-level detail is in [release](release.md). The client console is [ui-client](ui-client.md). The admin console is [ui-admin](ui-admin.md), reached through WF-10. WF-11 is a target flow; the current release has no cancellation page or on-chain cancellation record.

@@ -21,7 +21,7 @@ Locked in the product requirements as D3 and D11–D13.
 | On-chain program | Rust, Anchor, Solana. One Token-2022 NFT per ticket, frozen in a program-derived account between transactions. Moves only on primary sale and capped resale. |
 | Program client | Codama-generated Rust client, linked from the API |
 
-The website calls the API. The API signs and sends Solana transactions. Buyer pages do not include a connect-wallet step.
+The website calls the API. In the target, the API signs and sends Solana transactions. Buyer pages do not include a connect-wallet step. The current release runs the program in-process.
 
 ## 3. In scope
 

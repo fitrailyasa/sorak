@@ -30,13 +30,20 @@ Additional environment for that build:
 | Name | Meaning |
 | --- | --- |
 | `CHAIN_MODE` | `memory` today. The target also accepts `devnet` and `mainnet-beta` |
-| `SOLANA_RPC_URL` | Primary RPC endpoint. A second endpoint is configured beside it |
+| `SOLANA_RPC_URL` | Primary RPC endpoint |
+| `SOLANA_RPC_FALLBACK_URL` | Second RPC endpoint for failover |
+| `CHAIN_COMMITMENT` | `confirmed` for user writes. Reconciliation uses `finalized` |
+| `INDEXER_START_SLOT` | First slot to backfill. Default is the program deployment slot |
 | `PROGRAM_ID` | The deployed program. The current id is in [contracts](contracts.md) |
 | `RELAYER_KEY_REF` | KMS or HSM reference for the hot key. The secret is not an environment string |
 | `GATE_KEY_REF` | KMS or HSM reference for the gate signing key |
 | `TREASURY_ACCOUNT` | Fee recipient for resale settlement |
+| `STABLECOIN_MINT` | SPL stablecoin accepted by resale escrow |
+| `STABLECOIN_DECIMALS` | Mint decimals. Must match the mint on-chain |
+| `MAX_PRIORITY_FEE_MICROLAMPORTS` | Cap per operational transaction. Above it, the operation is not retried forever |
+| `RELAYER_MIN_BALANCE_LAMPORTS` | Alert threshold for the fee payer |
 
-`mainnet-beta` refuses to start without both key references, the production program id, and the multisig upgrade authority. The platform pays SOL fees from the relayer account; a fan never needs SOL. Alert on a low relayer balance and on failed or stuck operations.
+`mainnet-beta` refuses to start without both key references, the production program id, the stablecoin mint, the treasury account, and the multisig upgrade authority. The platform pays SOL fees from the relayer account; a fan never needs SOL. Alert on a low relayer balance, failed or stuck operations, and indexer lag. The operation states, fee policy, and bootstrap order are in [onchain](onchain.md).
 
 ## What each store is for
 

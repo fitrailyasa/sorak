@@ -195,7 +195,7 @@ Columns are number, event, category, seat, state, holder, listing price, and the
 
 `/admin/transactions` requires `view-dashboard`. The list is one page of `transaction_history`. A sandbox row has a delete button. It confirms in SweetAlert, then removes that line. A production row has no delete button.
 
-Planned for the public-chain phases: a chain operations list with pending, failed, and stuck transactions, the ticket or resale order, the signature, and a retry. The design is in [onchain](onchain.md).
+Planned for the public-chain phases: a chain operations list with pending, failed, and stuck transactions, the ticket or resale order, the signature, and a retry; a conflicts list from the reconciler; and an event cancellation record with its refund batch. Gate keys are registered and retired from the event admin. The design is in [onchain](onchain.md).
 
 | Control | Rule |
 | --- | --- |

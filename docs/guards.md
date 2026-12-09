@@ -54,7 +54,7 @@ The browser calls the API with `credentials: "include"` and `cache: "no-store"`.
 | `require_permission(..., "door.scan")` | Door routes | The same pair |
 | `require_any(..., permissions)` | Admin routes. A list allows any action for that record. A write requires the matching action, such as `create-event` or `edit-ticket` | 401 `Sign in first.` or 403 `You do not have permission.` |
 
-Planned for the public-chain phases: gate-key rotation uses `events.manage` for the owning organizer or `admin.catalog` for an admin. Reading and retrying chain operations uses `admin.settings`. They are described in [onchain](onchain.md).
+Planned for the public-chain phases: gate-key rotation and event cancellation use `events.manage` for the owning organizer or `admin.catalog` for an admin. Reading and retrying chain operations, reading conflicts, and resolving a conflict use `admin.settings`. They are described in [onchain](onchain.md).
 
 A role key is not the check. `allows` looks up `(role_name, permission)` for each role on the account. The client header shows a link only for a permission whose `surface` is `client`. The admin shell opens only when some permission has `surface` `admin`. Opening the other shell redirects home or to login. The layout folders stay `(client)` and `(admin)`.
 

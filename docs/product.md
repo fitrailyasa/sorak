@@ -44,7 +44,7 @@ What this product does not claim:
 
 - It cannot stop a private side payment on another app. It can make that deal a bad one: the recorded price is capped, the QR cannot be forwarded as a screenshot, and entry is tied to the verified holder.
 - It cannot promise the AI never inconveniences a real fan. It can promise a suspicious score leads to an extra check or a lower quantity, not a silent ban.
-- It does not claim a fully trustless primary sale. Primary money stays with the gateway and personal data stays in MySQL. The public chain owns uniqueness, ownership, the resale cap, resale escrow, and the gate record, as specified in [onchain](onchain.md).
+- It does not claim a fully trustless primary sale. Primary money stays with the gateway and personal data stays in MySQL. In the target design, the public chain owns uniqueness, ownership, the resale cap, resale escrow, and the gate record, as specified in [onchain](onchain.md). Until that ships, the current build owns those rules in-process.
 
 ## 3. A drop without a stampede
 
@@ -276,7 +276,7 @@ A buyer who is limited sees copy equivalent to: we need a quick extra check, or 
 
 ## 11. What the chain is responsible for
 
-Solana records uniqueness, ownership, and the resale cap. The API enforces the person, the phone check, and the per-person cap. The program enforces the ticket. Rupiah is settled off the chain, and the ownership write follows a successful payment. If that write fails, the wallet shows the ticket as confirming and the same write is retried. It is not a second charge.
+In the target design, Solana records uniqueness, ownership, the resale cap, the resale escrow, and the gate record. The API enforces the person, the phone check, and the per-person cap. The program enforces the ticket. Rupiah is settled off the chain, and the ownership write follows a successful payment. If that write fails, the wallet shows the ticket as confirming and the same write is retried. It is not a second charge.
 
 The instruction list, the freeze and move rules, the keys, and how this machine runs the program are in [contracts](contracts.md). Fans can ignore that document. A buyer who wants proof opens the ticket history and sees that the number was issued once and lists them as the holder.
 

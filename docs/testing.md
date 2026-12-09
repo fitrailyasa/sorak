@@ -256,14 +256,20 @@ These wait for the phases in [onchain](onchain.md). They are listed here so the 
 | Area | Check |
 | --- | --- |
 | Public program | A ticket issued on `devnet` still reads the same state after the API restarts. A second API process sees the same holder |
-| Reconciliation | A MySQL row changed behind the API is repaired from the program account, and a mismatch opens an alert |
-| Outbox | A dropped submission retries with the same operation id and does not create a second ticket |
-| Gate proof | A payload from the previous slice is rejected; a replay of the same scan id is rejected; a second device gets `already_used` |
-| Gate offline | A cached-key admit records a journal entry and reports `Verified offline`; on reconnect the chain accepts the first entry |
-| Resale escrow | A seller cannot fund or settle above the cap; a funded buyer receives the ticket or a refund without an admin action |
-| Resale refund | After the deadline, any signer can refund; the seller cannot take the money and keep the ticket |
-| Cancellation | A cancelled event marks every ticket non-redeemable and records the cancellation signature |
-| Privacy | No name, email, phone, or rupiah amount is present in any program account or event |
+| Reconciliation | A MySQL row changed behind the API is repaired from the program account, and a mismatch opens a `chain_conflicts` row and an alert |
+| Outbox | A dropped submission retries with the same operation id and does not create a second ticket. A `dead` operation opens an alert |
+| Indexer | A restart backfills from the stored cursor. A reorg drops a `confirmed` event, and the reconciler repairs the read model from `finalized` data |
+| Gate proof | A payload from the previous slice is rejected; a replay of the same scan id is rejected; a second device gets `already_used`; a retired key stops admitting |
+| Gate offline | A cached-key admit records a journal entry and reports `Verified offline`; on reconnect the chain accepts the first entry; a losing offline admit is reported |
+| Gate latency | Online redeem meets the venue target (start with 2 seconds p95); when it does not, the scanner switches to offline mode explicitly |
+| Resale escrow | A seller cannot fund or settle above the cap; a funded buyer receives the ticket or a refund without an admin action; the fiat conversion is not described as complete until the gateway confirms |
+| Resale races | Fund vs cancel, fund vs expire, settle vs refund, settle vs event cancel, and redeem vs list each resolve to one winner with no second money movement |
+| Resale math | The fixed rate, fee, royalty, and seller amount match the formula and rounding rule; a fee plus royalty above 10,000 bps is refused |
+| Resale refund | After the deadline, any signer can refund; the seller cannot take the money and keep the ticket; an event cancellation refunds immediately |
+| Cancellation | A cancelled event marks every ticket non-redeemable and records the cancellation signature; a resold ticket is not refunded twice; the current-holder rule is applied |
+| Capacity and cost | A load test at three times the expected door peak measures confirmation latency, rent, and fee spend; the ticket rent is priced into the fee or explicitly absorbed |
+| Upgrade and IDL | The deployed program hash and IDL hash match the CI artifact; an account version migration is rehearsed on devnet |
+| Privacy | No name, email, phone, or rupiah amount is present in any program account or event; a deleted account does not leave a new on-chain identifier |
 
 ## Not in this release
 

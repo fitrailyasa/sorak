@@ -112,12 +112,12 @@ Specified so the first release does not block them. Not part of the loop above.
 
 | Feature | Uses when it ships | Note |
 | --- | --- | --- |
-| Public program and proof | Every ticket has a durable program account and a public proof link. [onchain](onchain.md) phases 0 and 1 | The current build runs the program in-process |
+| Public program and proof | Every ticket has a durable program account and a public proof link. [onchain](onchain.md) phase 0 | The current build runs the program in-process |
 | Resale escrow | The money and the ticket swap in one program transaction, with a permissionless refund after the deadline. [onchain](onchain.md) phase 2 | The buyer still sees rupiah. Off-platform premiums are not covered |
 | Resale royalty | A percent of the recorded listing price, split inside settlement. WF-9 | The buyer still pays one price. Off-platform premiums are not royalty |
-| Gate key and offline journal | A signed payload and a program redemption, with a local journal when the venue has no network. [onchain](onchain.md) phases 1 and 4 | Offline admits are best-effort, not globally unique |
+| Gate key and offline journal | A signed payload and a program redemption, with a local journal when the venue has no network. [onchain](onchain.md) phase 1 | Offline admits are best-effort, not globally unique |
 | Face match at the door | The identity already on file, compared at scan | Aimed at people who sell the account. The rotating code stays |
 | Appeals and a review queue | An operator list of repeated step-ups and clusters | A score still does not close an account by itself |
-| Refunds and cancellation | A path from `Owned` to a non-redeemable state, plus a gateway refund record. [onchain](onchain.md) phase 3 | The chain proves the cancellation; the gateway proves the fiat refund |
+| Refunds and cancellation | An on-chain event cancellation flag that makes every ticket non-redeemable, plus a gateway refund record for the current holder. [onchain](onchain.md) phase 3 | The chain proves the cancellation; the gateway proves the fiat refund |
 | Seat maps and promo codes | Extra fields on the class and the event page | Allotment rules stay the same |
 | Waiting room, a draw, and a waitlist | The drop in [product](product.md): a queue with a number and an estimate, an optional draw for a large event, and a waitlist when the allotment is gone | The 10-minute hold and the remaining count already ship. These three stay on this list |

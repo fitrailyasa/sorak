@@ -296,7 +296,7 @@ A hold is refused when that account has not passed a required step-up, so the st
 | POST | `/api/tickets/[ticketId]/listing` | `{ "price" }` | A price above the cap is refused here too |
 | DELETE | `/api/tickets/[ticketId]/listing` | - | Cancel a listing that checkout does not already hold |
 
-The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. The door has no typed field. Door staff or an admin can open the doors immediately with `POST /api/door/events/[eventId]/open`. The target signed payload is `SRK2.[ticket-id].[time-slice].[gate-key-id].[signature]`, defined in [onchain](onchain.md).
+The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. The door has no typed field. Door staff or an admin can open the doors immediately with `POST /api/door/events/[eventId]/open`. The target signed payload is `SRK2.<cluster>.<program>.<event>.<ticket>.<scan_id>.<slice>.<key_id>.<signature>`, defined in [onchain](onchain.md).
 
 A listing priced above the class cap that is in force is not shown and cannot be bought. A cap that has already been lowered is the one that applies.
 
@@ -334,13 +334,19 @@ Not implemented. The full target is in [onchain](onchain.md).
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/wallet/tickets/[ticketId]/proof` | Program account, signature, explorer link, and a read-back comparison |
-| POST | `/api/tickets/[ticketId]/resale/quote` | Stablecoin amount and expiry for the rupiah display |
+| GET | `/api/wallet/tickets/[ticketId]/proof/verify` | Re-read the program account and compare with MySQL |
+| POST | `/api/tickets/[ticketId]/resale/quote` | Fixed rate, fee, royalty, and stablecoin amount for the rupiah display |
 | POST | `/api/tickets/[ticketId]/resale/fund` | Fund the resale escrow and hold the ticket for that buyer |
 | POST | `/api/tickets/[ticketId]/resale/settle` | Permissionless settlement, also used by the worker |
-| POST | `/api/tickets/[ticketId]/resale/refund` | Permissionless refund after the deadline |
+| POST | `/api/tickets/[ticketId]/resale/refund` | Permissionless refund after the deadline or a cancellation |
+| POST | `/api/tickets/[ticketId]/resale/cancel` | Seller cancels before funding |
+| POST | `/api/admin/events/[eventId]/cancel` | Write the cancellation row and submit `cancel_event` |
 | POST | `/api/admin/gate-keys` | Register or rotate a gate key for an event |
+| POST | `/api/admin/gate-keys/[keyId]/retire` | Retire a key normally, or mark it compromised to invalidate every slice |
 | GET | `/api/admin/chain/operations` | Pending and failed chain operations |
 | POST | `/api/admin/chain/operations/[operationId]/retry` | Retry one operation with the same id |
+| GET | `/api/admin/chain/conflicts` | Reconciler mismatches and their resolution |
+| POST | `/api/admin/chain/conflicts/[conflictId]/resolve` | Record an admin decision after review |
 
 ### Simulation
 

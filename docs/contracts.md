@@ -74,4 +74,4 @@ A proof link on the ticket may open the local ledger at `http://127.0.0.1:8080/r
 
 ## Target runtime
 
-`devnet` and `mainnet-beta` become real modes. The API submits signed transactions, an indexer reads program events, and a reconciler compares the chain with MySQL. The chain becomes the owner of ticket state and MySQL becomes the read model. Keys, outbox, fees, and failure handling are in [onchain](onchain.md).
+`devnet` and `mainnet-beta` become real modes. The API submits signed transactions, an indexer reads program events, and a reconciler compares the chain with MySQL. The chain becomes the owner of ticket state and MySQL becomes the read model. Account seeds, new instructions, keys, outbox, fees, failure handling, and the audit gates are in [onchain](onchain.md). The proposed account layout and resale state machine must be frozen in the IDL before phase 0.

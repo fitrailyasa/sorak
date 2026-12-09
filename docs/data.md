@@ -78,14 +78,15 @@ These rows are designed in [onchain](onchain.md) and do not exist yet. They keep
 
 | Table | Contents |
 | --- | --- |
-| `chain_operations` | One intended transaction: kind, ticket or order, payload hash, signature, status, attempts, slot, error |
-| `chain_events` | Indexed program events: signature, slot, kind, ticket, order, payload, time |
-| `resale_orders` | One open resale: ticket, seller, buyer, price, platform fee, royalty, escrow account, deadline, status |
-| `gate_keys` | Event, gate public key, active window, rotated by, retirement signature |
-| `scan_events` | Ticket, event, gate key, time slice, scan id, result, offline flag, signature |
-| `cancellations` | Event, reason, decided by, decided at, chain signature, refund batch |
+| `chain_operations` | One intended transaction: id, kind, subject, payload hash, idempotency key, signature, status, attempts, slot, error, timestamps |
+| `chain_events` | Indexed program events: signature, slot, block time, kind, ticket, order, payload, processed time |
+| `chain_conflicts` | Reconciler mismatches: subject, MySQL state, chain state, detected time, resolution |
+| `resale_orders` | One order: ticket, seller and buyer holder, `price_idr`, `escrow_amount`, mint, escrow account, fee, royalty, funding and settlement deadlines, stage, signature |
+| `gate_keys` | Event, key id, public key, active window, retired time, compromised flag, signature |
+| `scan_events` | Ticket, event, gate key, slice, scan id, result, offline flag, signature, submitted time |
+| `cancellations` | Event, reason, decided by, decided at, chain signature, refund batch, status |
 
-Planned `tickets` columns: `chain_state`, `chain_slot`, `last_signature`, `holder_pda`, `redeemed_scan_id`. Planned `classes` columns: `platform_fee_bps`, `royalty_bps`, `royalty_account`.
+Planned `tickets` columns: `chain_state`, `chain_slot`, `last_signature`, `holder_pda`, `holder_version`, `redeemed_scan_id`, `refund_status`, `rate_version`, `idr_per_token`. Planned `classes` columns: `stablecoin_mint`, `stablecoin_decimals`, `idr_per_token`, `rate_version`, `platform_fee_bps`, `royalty_bps`, `royalty_account`. Planned `events` columns: `chain_cancelled_at`, `chain_cancel_signature`.
 
 The current `tickets` and `holds` rows stay. A resale order points at the same ticket and the existing `holds.kind = resale`, so a resale does not create a second ticket or a second mint.
 
