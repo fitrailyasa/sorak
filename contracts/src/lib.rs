@@ -7,6 +7,8 @@ use anchor_spl::token_interface::{Mint, TokenAccount};
 pub mod state;
 
 #[cfg(feature = "svm")]
+pub mod devnet;
+#[cfg(feature = "svm")]
 pub mod svm;
 
 use state::*;

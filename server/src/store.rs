@@ -1156,7 +1156,7 @@ impl Store {
         }
         let matches = chain_state == Some(record.as_str());
         let previous = saved_devnet.as_deref().and_then(|text| serde_json::from_str::<Value>(text).ok());
-        let ready = previous.as_ref().is_some_and(|item| item.get("cluster").and_then(Value::as_str) == Some("devnet") && item.get("state").and_then(Value::as_str) == Some(record.as_str()) && item.get("mint").and_then(Value::as_str).is_some_and(|mint| mint.len() > 30));
+        let ready = sorak::devnet::fresh(previous.as_ref(), record.as_str());
         let devnet_on = crate::devnet::enabled();
         let devnet_payer = if devnet_on { crate::devnet::payer_public().unwrap_or_default() } else { String::new() };
         let devnet_status = if !devnet_on {

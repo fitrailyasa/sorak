@@ -66,6 +66,8 @@ The hot key may submit a legal instruction for a registered holder. It is not th
 
 `CHAIN_MODE` other than `memory` exits. `memory` runs the program in-process through solana-program-test. The ledger is new every time the API process starts. Those transactions are not sent to a public Solana cluster. Publishing, paying, resale, and redeem all use that same ledger. A second publish of the same seat is skipped.
 
+When `DEVNET_RPC` is set, `sorak::devnet` in this same crate writes one public copy. That copy is one Token-2022 mint: supply 1, decimals 0, the token account frozen, mint authority revoked in that transaction, and the freeze authority and permanent delegate set to the program delegate. The API starts the write and stores the signature. It does not build the token instructions. The copy is not the in-process ledger, and it does not move on resale.
+
 The Anchor CLI, the Solana CLI, and `cargo-build-sbf` are not required. `cargo test` in `contracts/` checks the ticket rules on this machine. It does not deploy the program.
 
 Both `contracts/Cargo.toml` and `server/Cargo.toml` patch `solana-invoke` to `contracts/invoke-host`, so the in-process invoke matches the host. The server depends on `sorak` with the `svm` feature. `solana-sysvar` stays pinned at 2.3.0.

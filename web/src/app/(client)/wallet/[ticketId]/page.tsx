@@ -220,7 +220,7 @@ export default function TicketPage() {
               </p>
             ) : null}
             {proof ? <p>{proof.matches ? `In-memory program ${shortKey(proof.programId)} matches this ticket (${proof.chainState}).` : `In-memory program ${shortKey(proof.programId)} does not match this ticket yet.`}</p> : null}
-            <p>The sale rules run in this server&apos;s in-memory program. That record is a simulation. The explorer link is the public devnet copy.</p>
+            <p>The sale rules run in this server&apos;s in-memory program. The explorer link is a frozen Token-2022 NFT on devnet.</p>
           </details>
           {error ? <p className="banner">{error}</p> : null}
         </div>
