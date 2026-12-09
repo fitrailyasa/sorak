@@ -81,9 +81,10 @@ One row, `id = site`.
 | `google_json` | `clientId`, `clientSecret`, `redirectUri` |
 | `twilio_json` | `accountSid`, `authToken`, `from` |
 | `otp_enabled` | `0` or `1`. Default `0` |
-| `payment_json` | `active` is `midtrans` or `paymenku`. Midtrans keeps `serverKey`, `clientKey`, `isProduction`, `isSanitized`, and `is3ds`. Paymenku keeps `baseUrl`, `token`, `webhookSecret`, `paymentChannel`, and `isProduction`. Only `active` is used at checkout. `isProduction` on that gateway chooses `production` or `sandbox` for new checkouts |
+| `payment_json` | `active` is `midtrans` or `paymenku`. Midtrans keeps `serverKey`, `clientKey`, `isProduction`, `isSanitized`, `is3ds`, `integration` (`snap` or `api`), `paymentType`, and `apiChannel`. Paymenku keeps `baseUrl`, `token`, `webhookSecret`, `paymentChannel`, and `isProduction`. The `active` gateway is used at checkout; for Midtrans, `integration` chooses Snap or API, and API uses `paymentType` and `apiChannel`. `isProduction` on that gateway chooses `production` or `sandbox` for new checkouts |
 | `download_url` | Optional `http` or `https` link, at most 300 characters. Empty hides the header download button |
 | `social_json` | Optional links for `instagram`, `tiktok`, `youtube`, `github`, `x`, and `facebook`. Each is empty or an `http` or `https` link of at most 300 characters. An empty value hides that footer icon |
+| `smtp_json` | Outgoing mail: `host`, `port`, `username`, `password`, `from`, and `encryption` (`none`, `starttls`, or `tls`). Defaults to port `587` and `starttls` |
 | `updated_at` | When the row was last saved |
 
 The public read returns title, description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `downloadUrl`, and `social`. Gateway secrets stay on the admin read. `paymentReady` is true only when the active gateway has the keys it needs.

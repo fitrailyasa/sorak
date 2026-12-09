@@ -119,11 +119,11 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 ## Settings
 
-`/admin/settings` requires `admin.settings`. The form is on the page, split into tabs. There is no modal. Each tab has its own Save. Save writes that tab only. Unsaved edits on the other tabs stay on the screen and are not stored. The tabs are Site, Social, Google, Payment, and Twilio.
+`/admin/settings` requires `admin.settings`. The form is on the page, split into tabs. There is no modal. Each tab has its own Save. Save writes that tab only. Unsaved edits on the other tabs stay on the screen and are not stored. The tabs are Site, Social, Google, Payment, Twilio, and SMTP.
 
-Site title and description end with *. Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, Midtrans, and Paymenku. Twilio holds the account SID, token, and sender.
+Site title and description end with *. Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, Midtrans, and Paymenku. Twilio holds the account SID, token, and sender. SMTP holds the outgoing host, port (default 587), username, password, sender email, and encryption (`none`, `starttls`, or `tls`).
 
-A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Each gateway has its own Sandbox or Production switch. A new checkout stores that environment, and the dashboard keeps the two transaction counts apart. Saving Payment turns the other gateway off for checkout. Both key sets stay on the row. The public description is English and is stored on the site row.
+A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Each gateway has its own Sandbox or Production switch. A new checkout stores that environment, and the dashboard keeps the two transaction counts apart. Saving Payment turns the other gateway off for checkout. Both key sets stay on the row. Midtrans has a Snap or API integration; API adds a payment type and, for bank transfer or convenience store, a channel. The public description is English and is stored on the site row.
 
 ## Roles
 
@@ -179,7 +179,7 @@ Create and edit open a modal. Delete sits beside edit on every row and confirms 
 
 ## Tickets
 
-`/admin/tickets` requires `admin.catalog`. The list is one page from the API. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Sale, resale, and the door still change a ticket. An admin create adds one ticket to a published category and assigns a holder. It does not mint. `issued` is only for a minted seat that has not been sold. A ticket in a checkout can be edited or deleted once that checkout window has passed. The checkout is then expired. A checkout whose window is still running cannot be edited or deleted.
+`/admin/tickets` requires `admin.catalog`. The list is one page from the API. Create and edit open a modal. Delete sits beside edit and confirms in SweetAlert. Sale, resale, and the door still change a ticket. An admin create adds one ticket to a published category and assigns a holder. It does not mint. `issued` is only for a minted seat that has not been sold. Editing, deleting, or disabling a ticket that is held by a checkout cancels that checkout first. A lapsed checkout is marked expired; a live one is marked cancelled. Held tickets without a checkout are returned to `issued`, or to `listed` when the hold came from resale.
 
 | Control | Rule |
 | --- | --- |

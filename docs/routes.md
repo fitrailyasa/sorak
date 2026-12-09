@@ -23,7 +23,7 @@ npm run dev
 
 Open `http://localhost:3000`. The API listens on port 8080. The default database is `mysql://root@127.0.0.1:3306/sorak`.
 
-Site title, description, Google keys, Twilio keys, and the one-time-code switch are read from the settings row in MySQL, not from the environment. The environment that remains is connection and process only: `HOST`, `PORT`, `DATABASE_URL`, `DATA_DIR`, `SESSION_COOKIE`, `CHAIN_MODE`, `SIM_ALLOW_RESET`, and `API_URL` in `web/`. `SITE_NAME`, `SITE_TAGLINE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN`, `ORGANIZER_PHONES`, and `DOOR_PHONES` are no longer used.
+Site title, description, Google keys, Twilio keys, SMTP, and the one-time-code switch are read from the settings row in MySQL, not from the environment. The environment that remains is connection and process only: `HOST`, `PORT`, `DATABASE_URL`, `DATA_DIR`, `SESSION_COOKIE`, `CHAIN_MODE`, `SIM_ALLOW_RESET`, and `API_URL` in `web/`. `SITE_NAME`, `SITE_TAGLINE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN`, `ORGANIZER_PHONES`, and `DOOR_PHONES` are no longer used.
 
 From the repository root, for a server:
 
@@ -90,10 +90,11 @@ One row, `id = site`.
 | `description` | Site description |
 | `google_json` | `{"clientId","clientSecret","redirectUri"}` |
 | `twilio_json` | `{"accountSid","authToken","from"}` |
+| `smtp_json` | `{"host","port","username","password","from","encryption"}` |
 | `otp_enabled` | `0` or `1`. Default `0` |
-| `payment_json` | `active` is `midtrans` or `paymenku`, plus that gateway's keys. Midtrans and Paymenku each have `isProduction`. Checkout uses only `active`, and a new hold stores `sandbox` or `production` from that gateway |
+| `payment_json` | `active` is `midtrans` or `paymenku`, plus that gateway's keys. Midtrans and Paymenku each have `isProduction`; Midtrans adds `integration` (`snap` or `api`), `paymentType`, and `apiChannel`. Checkout uses the `active` gateway and, for Midtrans, its `integration` and API fields. A new hold stores `sandbox` or `production` from that gateway |
 
-`GET /api/settings/public` returns the title, the description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `downloadUrl`, and `social`. Secrets are not included. `GET` and `PUT /api/admin/settings` require `admin.settings` and return the full Google, Twilio, and payment objects. `POST /api/admin/settings/logo` and `POST /api/admin/settings/favicon` need `edit-settings` and take a raw JPEG or PNG of at most 2 MB.
+`GET /api/settings/public` returns the title, the description, `otpEnabled`, `googleEnabled`, `paymentProvider`, `paymentReady`, `hasLogo`, `hasFavicon`, `downloadUrl`, and `social`. Secrets are not included. `GET` and `PUT /api/admin/settings` require `admin.settings` and return the full Google, Twilio, SMTP, and payment objects. `POST /api/admin/settings/logo` and `POST /api/admin/settings/favicon` need `edit-settings` and take a raw JPEG or PNG of at most 2 MB.
 
 ## Pages
 
@@ -114,7 +115,7 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Create and edit open a modal. Delete is beside edit |
 | `/admin/transactions` | `view-dashboard` | One page of checkout history. Search, status filter, the same page sizes. A sandbox row can be deleted. A production row cannot |
 | `/admin/users` | `admin.users` | One page of users from the API. Search, multi-select role filter, show 10 / 50 / 100, pagination. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert. The Verified switch activates a manual registration. Impersonate opens the site as that account |
-| `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Midtrans, Paymenku, and the one active gateway. Twilio stays on the same form. No modal |
+| `/admin/settings` | `admin.settings` | In-place form: title, description, OTP switch, Google, Midtrans, Paymenku, and the one active gateway. Midtrans has Snap or API integration. Twilio and SMTP stay on the same form. No modal |
 | `/admin/roles` | `admin.roles` | One page of roles from the API. Search, permission filter, the same page sizes, pagination. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert |
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
 | `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed. A paid or confirming hold opens My tickets |
@@ -191,7 +192,7 @@ A page past the end returns an empty list and the real `total`. Changing search,
 
 | Method | Path | Body or query | Result |
 | --- | --- | --- | --- |
-| GET | `/api/admin/settings` | - | Title, description, OTP, `downloadUrl`, `social`, `hasLogo`, `hasFavicon`, Google object, Twilio object, payment object |
+| GET | `/api/admin/settings` | - | Title, description, OTP, `downloadUrl`, `social`, `hasLogo`, `hasFavicon`, Google object, Twilio object, SMTP object, payment object |
 | PUT | `/api/admin/settings` | the same fields | The `site` row is saved from the settings page. No modal |
 | POST | `/api/admin/settings/logo` | raw JPEG or PNG, at most 2 MB | Stores a compressed WebP and returns `{ "hasLogo": true }` |
 | POST | `/api/admin/settings/favicon` | raw JPEG or PNG, at most 2 MB | Stores a compressed ICO and returns `{ "hasFavicon": true }` |
@@ -220,9 +221,9 @@ A page past the end returns an empty list and the real `total`. Changing search,
 | POST | `/api/admin/categories/bulk` | `{ "action", "ids" }` | Same shape as the user bulk route. Delete needs `delete-category`. Enable and disable need `edit-category`. A disabled category is hidden from the public event and cannot be bought |
 | GET | `/api/admin/tickets` | `q`, `event`, `category`, `state`, `page`, `pageSize` | `{ "tickets", "holders", "page", "pageSize", "total" }`. `q` matches the ticket number. `event` and `category` are empty or one id. `state` is empty or `issued`, `held`, `owned`, `listed`, `redeemed`. An unknown value is 400. Order is ticket number. Each ticket includes `id`, `holderId`, and `enabled`. `holders` is `{ "id", "name", "email" }` |
 | POST | `/api/admin/tickets` | `{ "categoryId", "state", "holderId", "listingPrice" }` | Adds a ticket to a published category. The new seat is past the minted set, so `issued` is refused. `owned`, `listed`, `held`, and `redeemed` need a holder. A listing needs a price inside the cap, and resale must be on. Does not mint |
-| PATCH | `/api/admin/tickets/[ticketId]` | `{ "state", "holderId", "listingPrice" }` | Saves the ticket modal. A ticket in an open or confirming checkout is refused while that window is still running. Once the window has passed, the checkout is expired and the ticket can be edited. `issued` is allowed only for a minted seat that has not been sold |
-| DELETE | `/api/admin/tickets/[ticketId]` | - | Deletes after confirmation from the row. Refused while its checkout window is still running. Once that window has passed, the checkout is expired and the ticket can be deleted |
-| POST | `/api/admin/tickets/bulk` | `{ "action", "ids" }` | Same shape as the user bulk route. Delete needs `delete-ticket`. Enable and disable need `edit-ticket`. A disabled ticket is not sold and does not scan. Disable is refused while the ticket is in a checkout whose window is still running |
+| PATCH | `/api/admin/tickets/[ticketId]` | `{ "state", "holderId", "listingPrice" }` | Saves the ticket modal. A held ticket cancels its checkout first: a lapsed one is marked expired, a live one cancelled. Held tickets without a checkout return to `issued`, or `listed` after a resale hold. `issued` is allowed only for a minted seat that has not been sold |
+| DELETE | `/api/admin/tickets/[ticketId]` | - | Deletes after confirmation from the row. A held ticket cancels its checkout first, lapsed or live, then the row is removed |
+| POST | `/api/admin/tickets/bulk` | `{ "action", "ids" }` | Same shape as the user bulk route. Delete needs `delete-ticket`. Enable and disable need `edit-ticket`. A disabled ticket is not sold and does not scan. Disabling a held ticket cancels its checkout first |
 | GET | `/api/admin/transactions` | `q`, `status`, `mode`, `page`, `pageSize` | Needs `view-dashboard`. `{ "transactions", "page", "pageSize", "total", "mode", "sandbox", "production" }`. `q` matches the buyer name, email, event, category, checkout id, or summary. `status` is empty or `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired`. `mode` is empty, `sandbox`, or `production`. Empty uses the active gateway's environment. An unknown status or environment is 400. `total` counts only `mode`. `sandbox` and `production` are the two counts for the same search and status, and they are not added together. Order is newest first. Each row is `{ "id", "time", "status", "kind", "amount", "summary", "holdId", "buyerName", "buyerEmail", "eventName", "categoryName", "reference", "mode" }` |
 | DELETE | `/api/admin/transactions/[transactionId]` | - | Needs `view-dashboard`. Deletes that sandbox history row. When it was the last line for that checkout, the sandbox hold and its payment row go too, and a ticket still held by it returns to stock. A production row is 409 `A production transaction stays.` |
 
@@ -269,7 +270,7 @@ When the caller is signed in, each class includes `ownedByViewer` for the per-pe
 | DELETE | `/api/checkout/holds/[holdId]` | - | Cancel. A primary ticket becomes available again. A listing goes back on sale |
 | POST | `/api/checkout/holds/[holdId]/payment` | - | Refused. Payment is in rupiah |
 | POST | `/api/checkout/holds/[holdId]/pay` | `{ "result": "success" \| "fail" \| "confirming" }` | Test settlement only. A `publicKey` or `transaction` is refused with `Payment is in rupiah.` |
-| POST | `/api/checkout/holds/[holdId]/gateway` | `{ "origin" }` | Starts the active gateway for the rupiah amount. Midtrans returns a Snap token. Paymenku returns a redirect URL. Missing keys return `Online payment is not configured.` |
+| POST | `/api/checkout/holds/[holdId]/gateway` | `{ "origin" }` | Starts the active gateway for the rupiah amount. Midtrans Snap returns a Snap token; Midtrans API returns a redirect URL. Paymenku returns a redirect URL. Missing keys return `Online payment is not configured.` |
 | POST | `/api/checkout/holds/[holdId]/confirm` | - | Asks the active gateway whether this hold is paid, then records the ticket |
 | POST | `/api/payments/midtrans` | Midtrans notification JSON | Checks the SHA-512 signature and the amount, then records the ticket |
 | POST | `/api/payments/paymenku` | Paymenku JSON, `X-PaymenKu-Timestamp`, `X-PaymenKu-Signature` | Checks the HMAC, then asks Paymenku for the status and the amount |

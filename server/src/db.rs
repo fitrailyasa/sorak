@@ -337,6 +337,7 @@ pub fn open(url: &str) -> Result<Connection> {
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN payment_json TEXT NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN download_url VARCHAR(300) NOT NULL DEFAULT ''"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN social_json TEXT NULL"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN smtp_json TEXT NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN provider_ref VARCHAR(120) NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE holds ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
@@ -576,6 +577,7 @@ CREATE TABLE IF NOT EXISTS settings (
     payment_json TEXT NULL,
     download_url VARCHAR(300) NOT NULL DEFAULT '',
     social_json TEXT NULL,
+    smtp_json TEXT NULL,
     updated_at VARCHAR(40) NOT NULL
 );
 CREATE TABLE IF NOT EXISTS permissions (

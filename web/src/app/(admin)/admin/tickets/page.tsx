@@ -151,7 +151,7 @@ export default function TicketsPage() {
   }
 
   async function remove(row: Ticket) {
-    const yes = await confirmAlert("Delete ticket", `Delete ${row.ticketNumber}? A ticket in checkout cannot be deleted. This cannot be undone.`);
+    const yes = await confirmAlert("Delete ticket", `Delete ${row.ticketNumber}? An open checkout for this ticket is cancelled first. This cannot be undone.`);
     if (!yes) return;
     setBusy(true);
     setError("");

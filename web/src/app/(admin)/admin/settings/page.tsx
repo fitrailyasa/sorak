@@ -19,9 +19,11 @@ import { emptySocial, socialFrom, socialKeys, socialLabels, type SocialLinks } f
 
 type Gateway = {
   active: "midtrans" | "paymenku";
-  midtrans: { serverKey: string; clientKey: string; isProduction: boolean; isSanitized: boolean; is3ds: boolean };
+  midtrans: { serverKey: string; clientKey: string; isProduction: boolean; isSanitized: boolean; is3ds: boolean; integration: "snap" | "api"; paymentType: string; apiChannel: string };
   paymenku: { baseUrl: string; token: string; webhookSecret: string; paymentChannel: string; isProduction: boolean };
 };
+
+type Smtp = { host: string; port: string; username: string; password: string; from: string; encryption: "none" | "starttls" | "tls" };
 
 type Settings = {
   title: string;
@@ -35,10 +37,11 @@ type Settings = {
   faviconVersion?: number;
   google: { clientId: string; clientSecret: string; redirectUri: string };
   twilio: { accountSid: string; authToken: string; from: string };
+  smtp: Smtp;
   payment: Gateway;
 };
 
-type Tab = "site" | "social" | "google" | "payment" | "twilio";
+type Tab = "site" | "social" | "google" | "payment" | "twilio" | "smtp";
 
 const tabs: { id: Tab; label: string }[] = [
   { id: "site", label: "Site" },
@@ -46,15 +49,29 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "google", label: "Google" },
   { id: "payment", label: "Payment" },
   { id: "twilio", label: "Twilio" },
+  { id: "smtp", label: "SMTP" },
 ];
 
 const channels = ["qris", "dana", "ovo", "gopay", "shopeepay", "linkaja", "bca_va", "bni_va", "bri_va", "mandiri_va", "permata_va", "cimb_va", "danamon_va", "maybank_va", "bsi_va", "muamalat_va", "alfamart", "indomaret"];
 
+const paymentTypes = ["qris", "gopay", "shopeepay", "dana", "bank_transfer", "echannel", "cstore", "credit_card"];
+const bankChannels = ["bca", "bni", "bri", "permata", "cimb", "mandiri", "danamon", "maybank", "bsi", "muamalat"];
+const storeChannels = ["alfamart", "indomaret"];
+const encryptions: Smtp["encryption"][] = ["starttls", "tls", "none"];
+
+function apiChannels(type: string): string[] {
+  if (type === "bank_transfer") return bankChannels;
+  if (type === "cstore") return storeChannels;
+  return [];
+}
+
 const emptyPayment: Gateway = {
   active: "midtrans",
-  midtrans: { serverKey: "", clientKey: "", isProduction: false, isSanitized: true, is3ds: true },
+  midtrans: { serverKey: "", clientKey: "", isProduction: false, isSanitized: true, is3ds: true, integration: "snap", paymentType: "qris", apiChannel: "" },
   paymenku: { baseUrl: "https://paymenku.com/api/v1", token: "", webhookSecret: "", paymentChannel: "qris", isProduction: false },
 };
+
+const emptySmtp: Smtp = { host: "", port: "587", username: "", password: "", from: "", encryption: "starttls" };
 
 const empty: Settings = {
   title: "",
@@ -64,6 +81,7 @@ const empty: Settings = {
   social: emptySocial(),
   google: { clientId: "", clientSecret: "", redirectUri: "" },
   twilio: { accountSid: "", authToken: "", from: "" },
+  smtp: emptySmtp,
   payment: emptyPayment,
 };
 
@@ -75,11 +93,18 @@ function normalize(body: Settings): Settings {
     social: socialFrom(body.social),
     google: { ...empty.google, ...body.google },
     twilio: { ...empty.twilio, ...body.twilio },
+    smtp: { ...emptySmtp, ...body.smtp },
     payment: {
       ...emptyPayment,
       ...body.payment,
       active: body.payment?.active === "paymenku" ? "paymenku" : "midtrans",
-      midtrans: { ...emptyPayment.midtrans, ...body.payment?.midtrans },
+      midtrans: {
+        ...emptyPayment.midtrans,
+        ...body.payment?.midtrans,
+        integration: body.payment?.midtrans?.integration === "api" ? "api" : "snap",
+        paymentType: paymentTypes.includes(body.payment?.midtrans?.paymentType ?? "") ? (body.payment?.midtrans?.paymentType ?? "qris") : "qris",
+        apiChannel: body.payment?.midtrans?.apiChannel ?? "",
+      },
       paymenku: { ...emptyPayment.paymenku, ...body.payment?.paymenku },
     },
   };
@@ -93,6 +118,10 @@ function tabReady(tab: Tab, form: Settings): boolean {
     const secrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
     return redirectOk(form.payment.paymenku.baseUrl) && secrets.every((item) => item.trim().length <= 500);
   }
+  if (tab === "smtp") {
+    const port = Number(form.smtp.port);
+    return Number.isInteger(port) && port > 0 && port <= 65535 && [form.smtp.host, form.smtp.username, form.smtp.password, form.smtp.from].every((item) => item.trim().length <= 300);
+  }
   return [form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300);
 }
 
@@ -101,6 +130,7 @@ function withTab(tab: Tab, saved: Settings, form: Settings): Settings {
   if (tab === "social") return { ...saved, social: form.social };
   if (tab === "google") return { ...saved, google: form.google };
   if (tab === "payment") return { ...saved, payment: form.payment };
+  if (tab === "smtp") return { ...saved, smtp: form.smtp };
   return { ...saved, twilio: form.twilio };
 }
 
@@ -115,6 +145,7 @@ function keepDrafts(tab: Tab, current: Settings, next: Settings): Settings {
     google: tab === "google" ? next.google : current.google,
     payment: tab === "payment" ? next.payment : current.payment,
     twilio: tab === "twilio" ? next.twilio : current.twilio,
+    smtp: tab === "smtp" ? next.smtp : current.smtp,
     logoVersion: current.logoVersion ?? next.logoVersion,
     faviconVersion: current.faviconVersion ?? next.faviconVersion,
   };
@@ -285,6 +316,43 @@ export default function SettingsPage() {
               </Label>
             </div>
             <h3 className="font-medium">Midtrans</h3>
+            <div className="grid gap-4 md:grid-cols-3">
+              <Label className="grid gap-2">
+                Integration
+                <Select value={form.payment.midtrans.integration} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, integration: value === "api" ? "api" : "snap" } } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="snap">Snap</SelectItem>
+                    <SelectItem value="api">API</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Label>
+              {form.payment.midtrans.integration === "api" ? (
+                <>
+                  <Label className="grid gap-2">
+                    API payment type
+                    <Select value={form.payment.midtrans.paymentType} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, paymentType: value && paymentTypes.includes(value) ? value : "qris", apiChannel: "" } } })}>
+                      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {paymentTypes.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </Label>
+                  {apiChannels(form.payment.midtrans.paymentType).length ? (
+                    <Label className="grid gap-2">
+                      API channel
+                      <Select value={form.payment.midtrans.apiChannel || "default"} onValueChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, apiChannel: !value || value === "default" ? "" : value } } })}>
+                        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="default">Default</SelectItem>
+                          {apiChannels(form.payment.midtrans.paymentType).map((channel) => <SelectItem key={channel} value={channel}>{channel}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </Label>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Server key
@@ -381,6 +449,41 @@ export default function SettingsPage() {
               </Label>
             </div>
             <TabSave tab="twilio" ready={Boolean(saved) && tabReady("twilio", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("twilio")} />
+          </TabsContent>
+          <TabsContent value="smtp">
+            <p className="text-sm text-muted-foreground">Outgoing mail server for account and login codes. Port defaults to 587 with STARTTLS.</p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Host
+                <Input value={form.smtp.host} maxLength={300} placeholder="smtp.example.com" onChange={(event) => setForm({ ...form, smtp: { ...form.smtp, host: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Port
+                <Input value={form.smtp.port} maxLength={5} inputMode="numeric" placeholder="587" onChange={(event) => setForm({ ...form, smtp: { ...form.smtp, port: event.target.value.replace(/\D/g, "") } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Username
+                <Input value={form.smtp.username} maxLength={300} onChange={(event) => setForm({ ...form, smtp: { ...form.smtp, username: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Password
+                <Input type="password" value={form.smtp.password} maxLength={300} onChange={(event) => setForm({ ...form, smtp: { ...form.smtp, password: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Sender email
+                <Input value={form.smtp.from} maxLength={300} placeholder="no-reply@example.com" onChange={(event) => setForm({ ...form, smtp: { ...form.smtp, from: event.target.value } })} />
+              </Label>
+              <Label className="grid gap-2">
+                Encryption
+                <Select value={form.smtp.encryption} onValueChange={(value) => setForm({ ...form, smtp: { ...form.smtp, encryption: encryptions.includes(value as Smtp["encryption"]) ? value as Smtp["encryption"] : "starttls" } })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {encryptions.map((encryption) => <SelectItem key={encryption} value={encryption}>{encryption}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Label>
+            </div>
+            <TabSave tab="smtp" ready={Boolean(saved) && tabReady("smtp", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("smtp")} />
           </TabsContent>
         </Tabs>
       </CardContent>

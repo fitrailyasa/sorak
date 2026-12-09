@@ -98,7 +98,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({ origin: window.location.origin }),
       });
       window.sessionStorage.setItem(payingKey(holdId), "1");
-      if (started.provider === "paymenku" && started.redirectUrl) {
+      if (started.redirectUrl) {
         window.location.href = started.redirectUrl;
         return;
       }

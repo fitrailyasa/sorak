@@ -10,10 +10,14 @@ const CHANNELS: &[&str] = &[
     "qris", "dana", "ovo", "gopay", "shopeepay", "linkaja", "bca_va", "bni_va", "bri_va", "mandiri_va", "permata_va", "cimb_va", "danamon_va", "maybank_va", "bsi_va", "muamalat_va", "alfamart", "indomaret",
 ];
 
+const MIDTRANS_KINDS: &[&str] = &["qris", "gopay", "shopeepay", "dana", "bank_transfer", "echannel", "cstore", "credit_card"];
+const MIDTRANS_BANKS: &[&str] = &["bca", "bni", "bri", "permata", "cimb", "mandiri", "danamon", "maybank", "bsi", "muamalat"];
+const MIDTRANS_STORES: &[&str] = &["alfamart", "indomaret"];
+
 pub fn default_payment() -> Value {
     json!({
         "active": "midtrans",
-        "midtrans": { "serverKey": "", "clientKey": "", "isProduction": false, "isSanitized": true, "is3ds": true },
+        "midtrans": { "serverKey": "", "clientKey": "", "isProduction": false, "isSanitized": true, "is3ds": true, "integration": "snap", "paymentType": "qris", "apiChannel": "" },
         "paymenku": { "baseUrl": "https://paymenku.com/api/v1", "token": "", "webhookSecret": "", "paymentChannel": "qris", "isProduction": false }
     })
 }
@@ -36,6 +40,21 @@ pub fn normalize(body: Option<&Value>) -> ApiResult<Value> {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "The payment channel is not valid."));
     }
     let base_url = if base_url.is_empty() { "https://paymenku.com/api/v1".to_string() } else { base_url.trim_end_matches('/').to_string() };
+    let integration = midtrans.and_then(|item| item.get("integration")).and_then(Value::as_str).unwrap_or("").trim();
+    let integration = if integration.is_empty() { "snap" } else { integration };
+    if integration != "snap" && integration != "api" {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Choose Midtrans Snap or API."));
+    }
+    let payment_type = midtrans.and_then(|item| item.get("paymentType")).and_then(Value::as_str).unwrap_or("").trim();
+    let payment_type = if payment_type.is_empty() { "qris" } else { payment_type };
+    if !MIDTRANS_KINDS.contains(&payment_type) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The Midtrans payment type is not valid."));
+    }
+    let api_channel = midtrans.and_then(|item| item.get("apiChannel")).and_then(Value::as_str).unwrap_or("").trim();
+    let channels: &[&str] = if payment_type == "bank_transfer" { MIDTRANS_BANKS } else if payment_type == "cstore" { MIDTRANS_STORES } else { &[] };
+    if !api_channel.is_empty() && !channels.contains(&api_channel) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The Midtrans channel is not valid."));
+    }
     Ok(json!({
         "active": active,
         "midtrans": {
@@ -43,7 +62,10 @@ pub fn normalize(body: Option<&Value>) -> ApiResult<Value> {
             "clientKey": client_key,
             "isProduction": flag(midtrans, "isProduction", false),
             "isSanitized": flag(midtrans, "isSanitized", true),
-            "is3ds": flag(midtrans, "is3ds", true)
+            "is3ds": flag(midtrans, "is3ds", true),
+            "integration": integration,
+            "paymentType": payment_type,
+            "apiChannel": api_channel
         },
         "paymenku": {
             "baseUrl": base_url,
@@ -163,6 +185,9 @@ pub fn paymenku_notice(payment: &Value, raw: &[u8], timestamp: &str, signature: 
 }
 
 fn midtrans_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, origin: &str) -> ApiResult<Value> {
+    if text(payment, &["midtrans", "integration"]) == "api" {
+        return midtrans_charge(payment, hold_id, amount, buyer);
+    }
     let production = payment["midtrans"]["isProduction"].as_bool().unwrap_or(false);
     let host = if production { "https://app.midtrans.com" } else { "https://app.sandbox.midtrans.com" };
     let mut customer = serde_json::Map::new();
@@ -196,6 +221,92 @@ fn midtrans_create(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer, o
         "clientKey": text(payment, &["midtrans", "clientKey"]),
         "snapJsUrl": format!("{host}/snap/snap.js")
     }))
+}
+
+fn midtrans_charge(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer) -> ApiResult<Value> {
+    let production = payment["midtrans"]["isProduction"].as_bool().unwrap_or(false);
+    let host = if production { "https://api.midtrans.com" } else { "https://api.sandbox.midtrans.com" };
+    let kind = text(payment, &["midtrans", "paymentType"]);
+    let kind = if kind.is_empty() { "qris".to_string() } else { kind };
+    let channel = text(payment, &["midtrans", "apiChannel"]);
+    let mut customer = serde_json::Map::new();
+    customer.insert("first_name".into(), json!(buyer.name));
+    if !buyer.email.is_empty() {
+        customer.insert("email".into(), json!(buyer.email));
+    }
+    if !buyer.phone.is_empty() {
+        customer.insert("phone".into(), json!(buyer.phone));
+    }
+    let mut payload = json!({
+        "payment_type": kind.clone(),
+        "transaction_details": { "order_id": hold_id, "gross_amount": amount },
+        "customer_details": customer
+    });
+    match kind.as_str() {
+        "bank_transfer" => {
+            let bank = if MIDTRANS_BANKS.contains(&channel.as_str()) { channel } else { "bca".to_string() };
+            payload["bank_transfer"] = json!({ "bank": bank });
+        }
+        "echannel" => payload["echannel"] = json!({ "bill_info1": "Payment", "bill_info2": "Ticket" }),
+        "cstore" => {
+            let store = if MIDTRANS_STORES.contains(&channel.as_str()) { channel } else { "indomaret".to_string() };
+            payload["cstore"] = json!({ "store": store });
+        }
+        "credit_card" => payload["credit_card"] = json!({ "secure": payment["midtrans"]["is3ds"].as_bool().unwrap_or(true) }),
+        _ => {}
+    }
+    let response = http_json(
+        "POST",
+        &format!("{host}/v2/charge"),
+        Some(&payload),
+        &[("authorization", &format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"])))))],
+        Duration::from_secs(20),
+    )?;
+    let status_code = response.get("status_code").and_then(Value::as_str).unwrap_or("");
+    if status_code.starts_with('4') || status_code.starts_with('5') || business_failure(&response) {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, midtrans_message(&response)));
+    }
+    let redirect = midtrans_redirect(&response);
+    if redirect.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, "Could not start payment. Try again."));
+    }
+    let reference = response.get("transaction_id").and_then(Value::as_str).unwrap_or("").trim();
+    Ok(json!({ "provider": "midtrans", "redirectUrl": redirect, "reference": reference, "api": true }))
+}
+
+fn midtrans_redirect(body: &Value) -> String {
+    if let Some(url) = body.get("redirect_url").and_then(Value::as_str) {
+        if url.starts_with("https://") || url.starts_with("http://") {
+            return url.to_string();
+        }
+    }
+    let actions = body.get("actions").and_then(Value::as_array);
+    if let Some(actions) = actions {
+        for action in actions {
+            let name = action.get("name").and_then(Value::as_str).unwrap_or("");
+            let url = action.get("url").and_then(Value::as_str).unwrap_or("");
+            if (name.contains("redirect") || name.contains("deeplink")) && (url.starts_with("https://") || url.starts_with("http://")) {
+                return url.to_string();
+            }
+        }
+        for action in actions {
+            if let Some(url) = action.get("url").and_then(Value::as_str) {
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    return url.to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn midtrans_message(body: &Value) -> String {
+    let message = body.get("status_message").and_then(Value::as_str).or_else(|| body.get("error_messages").and_then(|item| item.as_array()).and_then(|item| item.first()).and_then(Value::as_str)).unwrap_or("").trim();
+    if message.is_empty() || message.chars().count() > 160 {
+        "Could not start payment. Try again.".into()
+    } else {
+        format!("Midtrans: {message}")
+    }
 }
 
 fn midtrans_status(payment: &Value, hold_id: &str, amount: i64) -> ApiResult<bool> {
@@ -466,6 +577,19 @@ mod tests {
         assert_eq!(notice.hold_id, "hold-9");
         assert!(paymenku_notice(&payment, raw, &now, "00").is_err());
         assert!(paymenku_notice(&payment, raw, "1", &signature).is_err());
+    }
+
+    #[test]
+    fn midtrans_api_keeps_its_type_and_channel() {
+        let saved = normalize(Some(&json!({
+            "active": "midtrans",
+            "midtrans": { "serverKey": "server-key", "clientKey": "client-key", "integration": "api", "paymentType": "bank_transfer", "apiChannel": "bni" }
+        }))).unwrap();
+        assert_eq!(saved["midtrans"]["integration"], "api");
+        assert_eq!(saved["midtrans"]["paymentType"], "bank_transfer");
+        assert_eq!(saved["midtrans"]["apiChannel"], "bni");
+        assert!(normalize(Some(&json!({ "active": "midtrans", "midtrans": { "integration": "popup" } }))).is_err());
+        assert!(normalize(Some(&json!({ "active": "midtrans", "midtrans": { "integration": "api", "paymentType": "bank_transfer", "apiChannel": "nope" } }))).is_err());
     }
 
     #[test]

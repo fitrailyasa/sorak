@@ -483,6 +483,7 @@ impl Store {
         let otp_on = body.get("otpEnabled").and_then(Value::as_bool).unwrap_or(false);
         let google = object_text(body.get("google"), &["clientId", "clientSecret", "redirectUri"])?;
         let twilio = object_text(body.get("twilio"), &["accountSid", "authToken", "from"])?;
+        let smtp = smtp_settings(body.get("smtp"))?;
         let payment = crate::payments::normalize(body.get("payment"))?;
         let redirect = google.get("redirectUri").and_then(Value::as_str).unwrap_or("");
         if !redirect.is_empty() && (!redirect.starts_with("https://") && !redirect.starts_with("http://") || redirect.contains(' ')) {
@@ -492,8 +493,8 @@ impl Store {
             require_any(conn, session, &["edit-settings"])?;
             ensure_site(conn)?;
             conn.execute(
-                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, download_url = ?7, social_json = ?8, updated_at = ?9 WHERE id = 'site'",
-                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), payment.to_string(), download_url, social.to_string(), now_stamp()],
+                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, download_url = ?7, social_json = ?8, smtp_json = ?9, updated_at = ?10 WHERE id = 'site'",
+                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), payment.to_string(), download_url, social.to_string(), smtp.to_string(), now_stamp()],
             ).map_err(db_err)?;
             let site = ensure_site(conn)?;
             Ok(settings_view(&site))
@@ -2799,6 +2800,7 @@ struct Site {
     description: String,
     google: Value,
     twilio: Value,
+    smtp: Value,
     payment: Value,
     otp_enabled: bool,
     download_url: String,
@@ -2806,23 +2808,24 @@ struct Site {
 }
 
 fn ensure_site(conn: &Connection) -> ApiResult<Site> {
-    let found: Option<(String, String, String, String, i64, Option<String>, String, Option<String>)> = conn.query_row(
-        "SELECT title, description, google_json, twilio_json, otp_enabled, payment_json, download_url, social_json FROM settings WHERE id = 'site'",
+    let found: Option<(String, String, String, String, i64, Option<String>, String, Option<String>, Option<String>)> = conn.query_row(
+        "SELECT title, description, google_json, twilio_json, otp_enabled, payment_json, download_url, social_json, smtp_json FROM settings WHERE id = 'site'",
         params![],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?)),
     ).optional().map_err(db_err)?;
-    let Some((title, description, google_json, twilio_json, otp_flag, payment_json, download_url, social_json)) = found else {
+    let Some((title, description, google_json, twilio_json, otp_flag, payment_json, download_url, social_json, smtp_json)) = found else {
         let title = "sorak".to_string();
         let description = "Tickets for the audience, not for scalpers.".to_string();
         let google = json!({"clientId": "", "clientSecret": "", "redirectUri": "http://localhost:3000/api/auth/google/callback"});
         let twilio = json!({"accountSid": "", "authToken": "", "from": ""});
+        let smtp = empty_smtp();
         let payment = crate::payments::default_payment();
         conn.execute(
-            "INSERT INTO settings (id, title, description, google_json, twilio_json, otp_enabled, payment_json, updated_at) VALUES ('site', ?1, ?2, ?3, ?4, 0, ?5, ?6)",
-            params![title, description, google.to_string(), twilio.to_string(), payment.to_string(), now_stamp()],
+            "INSERT INTO settings (id, title, description, google_json, twilio_json, otp_enabled, payment_json, smtp_json, updated_at) VALUES ('site', ?1, ?2, ?3, ?4, 0, ?5, ?6, ?7)",
+            params![title, description, google.to_string(), twilio.to_string(), payment.to_string(), smtp.to_string(), now_stamp()],
         ).map_err(db_err)?;
         seed_permissions(conn)?;
-        return Ok(Site { title, description, google, twilio, payment, otp_enabled: false, download_url: String::new(), social: empty_social() });
+        return Ok(Site { title, description, google, twilio, smtp, payment, otp_enabled: false, download_url: String::new(), social: empty_social() });
     };
     seed_permissions(conn)?;
     Ok(Site {
@@ -2830,6 +2833,7 @@ fn ensure_site(conn: &Connection) -> ApiResult<Site> {
         description,
         google: serde_json::from_str(&google_json).unwrap_or_else(|_| json!({})),
         twilio: serde_json::from_str(&twilio_json).unwrap_or_else(|_| json!({})),
+        smtp: stored_smtp(smtp_json.as_deref()),
         payment: crate::payments::coerce(payment_json.as_deref().unwrap_or("")),
         otp_enabled: otp_flag == 1,
         download_url,
@@ -2855,6 +2859,7 @@ fn settings_view(site: &Site) -> Value {
         "faviconVersion": brand_version("favicon.ico"),
         "google": site.google,
         "twilio": site.twilio,
+        "smtp": site.smtp,
         "payment": site.payment
     })
 }
@@ -3265,26 +3270,34 @@ fn ticket_in_checkout(conn: &Connection, ticket: &TicketRow) -> ApiResult<()> {
         ).optional().map_err(db_err)?;
         if let Some(hold) = hold {
             if matches!(hold.status.as_str(), "open" | "confirming") {
-                if parse_time(&hold.expires_at)? > now_ms() {
-                    return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is in a checkout."));
-                }
                 let _ = release_hold(conn, &hold, None);
+                release_stale_hold(conn, &ticket.id)?;
+                let expired = parse_time(&hold.expires_at)? <= now_ms();
+                let (status, summary) = if expired { ("expired", transaction_summary("expired")) } else { ("cancelled", transaction_summary("cancelled")) };
                 conn.execute(
-                    "UPDATE tickets SET state = IF(hold_origin = 2, 'listed', 'issued'), holder_id = IF(hold_origin = 2, holder_id, NULL), held_for_id = NULL, hold_id = NULL, hold_origin = 0 WHERE id = ?1 AND state = 'held'",
-                    params![ticket.id],
+                    "UPDATE holds SET status = ?1 WHERE id = ?2 AND status IN ('open', 'confirming')",
+                    params![status, hold.id],
                 ).map_err(db_err)?;
-                conn.execute(
-                    "UPDATE holds SET status = 'expired' WHERE id = ?1 AND status IN ('open', 'confirming')",
-                    params![hold.id],
-                ).map_err(db_err)?;
-                add_transaction(conn, &hold, "expired", transaction_summary("expired"))?;
+                add_transaction(conn, &hold, status, summary)?;
                 return Ok(());
             }
+            if matches!(hold.status.as_str(), "failed" | "cancelled" | "expired") && ticket.state == "held" {
+                release_stale_hold(conn, &ticket.id)?;
+            }
+            return Ok(());
         }
     }
     if ticket.state == "held" {
-        return Err(ApiError::new(StatusCode::CONFLICT, "This ticket is in a checkout."));
+        release_stale_hold(conn, &ticket.id)?;
     }
+    Ok(())
+}
+
+fn release_stale_hold(conn: &Connection, ticket_id: &str) -> ApiResult<()> {
+    conn.execute(
+        "UPDATE tickets SET state = IF(hold_origin = 2, 'listed', 'issued'), holder_id = IF(hold_origin = 2, holder_id, NULL), held_for_id = NULL, hold_id = NULL, hold_origin = 0 WHERE id = ?1 AND state = 'held'",
+        params![ticket_id],
+    ).map_err(db_err)?;
     Ok(())
 }
 
@@ -3598,6 +3611,49 @@ fn download_link(value: Option<&Value>) -> ApiResult<String> {
 }
 
 const SOCIAL_KEYS: [&str; 6] = ["instagram", "tiktok", "youtube", "github", "x", "facebook"];
+const SMTP_KEYS: [&str; 6] = ["host", "port", "username", "password", "from", "encryption"];
+const SMTP_ENCRYPTIONS: [&str; 3] = ["none", "starttls", "tls"];
+
+fn empty_smtp() -> Value {
+    json!({ "host": "", "port": "587", "username": "", "password": "", "from": "", "encryption": "starttls" })
+}
+
+fn stored_smtp(raw: Option<&str>) -> Value {
+    let parsed = raw.and_then(|text| serde_json::from_str::<Value>(text).ok()).unwrap_or_else(|| json!({}));
+    let defaults = empty_smtp();
+    let mut out = serde_json::Map::new();
+    for key in SMTP_KEYS {
+        let fallback = defaults.get(key).and_then(Value::as_str).unwrap_or("");
+        let text = parsed.get(key).and_then(Value::as_str).unwrap_or(fallback).trim().to_string();
+        out.insert(key.to_string(), json!(text));
+    }
+    let encryption = out.get("encryption").and_then(Value::as_str).unwrap_or("starttls").to_string();
+    if !SMTP_ENCRYPTIONS.contains(&encryption.as_str()) {
+        out.insert("encryption".to_string(), json!("starttls"));
+    }
+    Value::Object(out)
+}
+
+fn smtp_settings(value: Option<&Value>) -> ApiResult<Value> {
+    let mut smtp = object_text(value, &SMTP_KEYS)?;
+    let port = text_field(&smtp, "port");
+    let port = if port.is_empty() { "587".to_string() } else { port };
+    if port.parse::<u16>().map(|item| item == 0).unwrap_or(true) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "SMTP port is not valid."));
+    }
+    let encryption = text_field(&smtp, "encryption");
+    let encryption = if encryption.is_empty() { "starttls".to_string() } else { encryption };
+    if !SMTP_ENCRYPTIONS.contains(&encryption.as_str()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "SMTP encryption is not valid."));
+    }
+    let from = text_field(&smtp, "from");
+    if !from.is_empty() && (!from.contains('@') || from.contains(' ')) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "SMTP sender email is not valid."));
+    }
+    smtp["port"] = json!(port);
+    smtp["encryption"] = json!(encryption);
+    Ok(smtp)
+}
 
 fn empty_social() -> Value {
     let mut out = serde_json::Map::new();
@@ -5263,32 +5319,43 @@ mod tests {
         assert!(hidden["classes"].as_array().unwrap().iter().all(|item| item["id"] != "cls-konser-reguler"));
         assert_eq!(store.admin_bulk(&admin, "categories", &json!({ "action": "enable", "ids": ["cls-konser-reguler"] })).unwrap()["done"], 1);
         let held = store.admin_bulk(&admin, "tickets", &json!({ "action": "disable", "ids": ["SRK-1007"] })).unwrap();
-        assert_eq!(held["done"], 0);
-        assert!(!held["skipped"][0]["error"].as_str().unwrap().is_empty());
+        assert_eq!(held["done"], 1);
         assert_eq!(store.admin_bulk(&admin, "users", &json!({ "action": "nope", "ids": ["x"] })).unwrap_err().status, StatusCode::BAD_REQUEST);
     }
 
     #[test]
-    fn lapsed_checkout_can_be_edited_and_deleted() {
+    fn held_checkout_is_cancelled_when_admin_edits_or_deletes() {
         let (store, _inbox, _guard) = store_at();
         store.seed_if_empty().unwrap();
         let admin = session_of(store.login("admin@admin.com", "password").unwrap());
-        assert_eq!(store.admin_save_ticket(&admin, "SRK-1007", &json!({ "state": "owned", "holderId": "p-sari" })).unwrap_err().message, "This ticket is in a checkout.");
-        assert_eq!(store.admin_delete_ticket(&admin, "SRK-1007").unwrap_err().message, "This ticket is in a checkout.");
-        store.with(|conn| {
-            conn.execute("UPDATE holds SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = 'hold-confirm-sari'", params![]).map_err(db_err)?;
-            Ok(())
-        }).unwrap();
         let saved = store.admin_save_ticket(&admin, "SRK-1007", &json!({ "state": "owned", "holderId": "p-sari" })).unwrap();
         assert_eq!(saved["state"], "owned");
         assert_eq!(saved["holderId"], "p-sari");
         store.with(|conn| {
             let status: String = conn.query_row("SELECT status FROM holds WHERE id = 'hold-confirm-sari'", params![], |row| row.get(0)).map_err(db_err)?;
-            assert_eq!(status, "expired");
+            assert_eq!(status, "cancelled");
             let held: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE id = 'SRK-1007' AND state = 'held'", params![], |row| row.get(0)).map_err(db_err)?;
             assert_eq!(held, 0);
             Ok(())
         }).unwrap();
+        assert!(store.admin_delete_ticket(&admin, "SRK-1007").unwrap()["deleted"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn held_ticket_without_checkout_can_be_edited_and_deleted() {
+        let (store, _inbox, _guard) = store_at();
+        store.seed_if_empty().unwrap();
+        let admin = session_of(store.login("admin@admin.com", "password").unwrap());
+        store.admin_save_ticket(&admin, "SRK-1007", &json!({ "state": "owned", "holderId": "p-sari" })).unwrap();
+        let held = store.admin_save_ticket(&admin, "SRK-1007", &json!({ "state": "held", "holderId": "p-login-user" })).unwrap();
+        assert_eq!(held["state"], "held");
+        store.with(|conn| {
+            let hold_id: Option<String> = conn.query_row("SELECT hold_id FROM tickets WHERE id = 'SRK-1007'", params![], |row| row.get(0)).map_err(db_err)?;
+            assert!(hold_id.is_none());
+            Ok(())
+        }).unwrap();
+        let edited = store.admin_save_ticket(&admin, "SRK-1007", &json!({ "state": "owned", "holderId": "p-login-user" })).unwrap();
+        assert_eq!(edited["state"], "owned");
         assert!(store.admin_delete_ticket(&admin, "SRK-1007").unwrap()["deleted"].as_bool().unwrap());
     }
 
