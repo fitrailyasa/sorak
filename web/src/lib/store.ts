@@ -1101,6 +1101,17 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
     if (parts.length === 3 && parts[0] === "SRK") {
       ticket = db.tickets.find((item) => item.ticketNumber === parts[1]);
       slice = Number(parts[2]);
+    } else if (/^\d{6}$/.test(code)) {
+      const live = db.tickets.filter((item) => item.state === "owned" || item.state === "redeemed");
+      const currentHit = live.filter((item) => fallbackCode(item.ticketNumber, current) === code);
+      const previousHit = live.filter((item) => fallbackCode(item.ticketNumber, current - 1) === code);
+      if (currentHit.length === 1) {
+        ticket = currentHit[0];
+        slice = current;
+      } else if (currentHit.length === 0 && previousHit.length === 1) {
+        ticket = previousHit[0];
+        slice = current - 1;
+      }
     }
 
     if (!ticket || slice === null || Number.isNaN(slice)) {

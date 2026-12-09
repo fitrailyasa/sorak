@@ -11,6 +11,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 ico = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 getrandom = "0.2"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
 mysql = "25"
 redis = { version = "0.27", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }

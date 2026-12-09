@@ -18,13 +18,39 @@ export default function VerifyEmailPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const value = new URLSearchParams(window.location.search).get("email") ?? "";
+    const params = new URLSearchParams(window.location.search);
+    const value = params.get("email") ?? "";
     setEmail(value);
     if (!value.includes("@")) return;
+    if (params.get("sent") === "1") {
+      setSent(true);
+      return;
+    }
+    let cancel = false;
     api("/api/auth/email/signup", { method: "POST", body: JSON.stringify({ email: value }) })
-      .then(() => setSent(true))
-      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Failed."));
+      .then(() => {
+        if (!cancel) setSent(true);
+      })
+      .catch((caught: unknown) => {
+        if (!cancel) setError(caught instanceof Error ? caught.message : "Failed.");
+      });
+    return () => {
+      cancel = true;
+    };
   }, []);
+
+  async function resend() {
+    setError("");
+    setBusy(true);
+    try {
+      await api("/api/auth/email/signup", { method: "POST", body: JSON.stringify({ email }) });
+      setSent(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function verify() {
     setError("");
@@ -59,10 +85,13 @@ export default function VerifyEmailPage() {
         <AnimatePresence>
           {sent ? (
             <m.p key="sent" className="auth-sent" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
-              Code sent to {email}.
+              Code sent to {email}. It is valid for 5 minutes.
             </m.p>
           ) : null}
         </AnimatePresence>
+        <m.button type="button" className="ghost" onClick={() => void resend()} disabled={busy || !email.includes("@")} {...tap}>
+          Send the code again
+        </m.button>
         <label>
           Email code
           <input className="otp" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" />

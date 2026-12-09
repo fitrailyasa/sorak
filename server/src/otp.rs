@@ -32,6 +32,52 @@ pub fn send_twilio(sid: &str, token: &str, from: &str, phone: &str, code: &str) 
     TwilioSender { client: client()?, sid: sid.to_string(), token: token.to_string(), from: from.to_string() }.send(phone, code)
 }
 
+pub struct SmtpMail {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+    pub from: String,
+    pub encryption: String,
+}
+
+pub fn send_smtp(mail: &SmtpMail, to: &str, code: &str) -> Result<(), String> {
+    use lettre::message::header::ContentType;
+    use lettre::message::Mailbox;
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::{Message, SmtpTransport, Transport};
+
+    let from: Mailbox = mail.from.parse().map_err(|_| "smtp sender is not valid".to_string())?;
+    let to: Mailbox = to.parse().map_err(|_| "email is not valid".to_string())?;
+    let body = format!("Your sorak code is {code}. It is valid for 5 minutes.");
+    let message = Message::builder()
+        .from(from)
+        .to(to)
+        .subject("Your sorak code")
+        .header(ContentType::TEXT_PLAIN)
+        .body(body)
+        .map_err(|error| error.to_string())?;
+    // Port 587 speaks plain SMTP and then upgrades. Implicit TLS is for 465.
+    let implicit = mail.encryption == "tls" && mail.port != 587;
+    let builder = if mail.encryption == "none" {
+        SmtpTransport::builder_dangerous(&mail.host)
+    } else if implicit {
+        SmtpTransport::relay(&mail.host).map_err(|error| error.to_string())?
+    } else {
+        SmtpTransport::starttls_relay(&mail.host).map_err(|error| error.to_string())?
+    };
+    let builder = builder.port(mail.port).timeout(Some(Duration::from_secs(20)));
+    let builder = if mail.username.is_empty() {
+        builder
+    } else {
+        builder.credentials(Credentials::new(mail.username.clone(), mail.password.clone()))
+    };
+    builder.build().send(&message).map(|_| ()).map_err(|error| {
+        let text = error.to_string();
+        if mail.password.is_empty() { text } else { text.replace(&mail.password, "****") }
+    })
+}
+
 impl OtpSender for TwilioSender {
     fn send(&self, phone: &str, code: &str) -> Result<(), String> {
         let url = format!("https://api.twilio.com/2010-04-01/Accounts/{}/Messages.json", self.sid);

@@ -383,8 +383,12 @@ impl Store {
             ).map_err(db_err)?;
             Ok(())
         })?;
+        let smtp = if channel == "email" { self.smtp_creds().ok().flatten() } else { None };
         let twilio = if channel == "phone" { self.twilio_creds().ok().flatten() } else { None };
-        let sent = if let Some((sid, token, from)) = twilio {
+        let sent = if let Some(mail) = smtp {
+            let send = || otp::send_smtp(&mail, target, &code);
+            if tokio::runtime::Handle::try_current().is_ok() { tokio::task::block_in_place(send) } else { send() }
+        } else if let Some((sid, token, from)) = twilio {
             let send = || otp::send_twilio(&sid, &token, &from, target, &code);
             if tokio::runtime::Handle::try_current().is_ok() { tokio::task::block_in_place(send) } else { send() }
         } else if tokio::runtime::Handle::try_current().is_ok() {
@@ -734,6 +738,29 @@ impl Store {
             require_any(conn, session, &["delete-role"])?;
             delete_role_row(conn, &role)?;
             Ok(json!({ "deleted": true }))
+        })
+    }
+
+    fn smtp_creds(&self) -> ApiResult<Option<otp::SmtpMail>> {
+        self.with(|conn| {
+            let site = ensure_site(conn)?;
+            let host = text_field(&site.smtp, "host");
+            let from = text_field(&site.smtp, "from");
+            if host.is_empty() || from.is_empty() {
+                return Ok(None);
+            }
+            let encryption = text_field(&site.smtp, "encryption");
+            let encryption = if encryption.is_empty() { "starttls".to_string() } else { encryption };
+            let parsed: u16 = text_field(&site.smtp, "port").parse().unwrap_or(0);
+            let port = if parsed == 0 { if encryption == "tls" { 465 } else { 587 } } else { parsed };
+            Ok(Some(otp::SmtpMail {
+                host,
+                port,
+                username: text_field(&site.smtp, "username"),
+                password: text_field(&site.smtp, "password"),
+                from,
+                encryption,
+            }))
         })
     }
 
@@ -1475,6 +1502,14 @@ impl Store {
             if parts.len() == 3 && parts[0] == "SRK" {
                 ticket = find_ticket_number(conn, parts[1])?;
                 slice = parts[2].parse().ok();
+            } else if code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()) {
+                if let Some(found) = find_fallback(conn, code, current)? {
+                    ticket = Some(found);
+                    slice = Some(current);
+                } else if let Some(found) = find_fallback(conn, code, current.saturating_sub(1))? {
+                    ticket = Some(found);
+                    slice = Some(current.saturating_sub(1));
+                }
             }
             let Some(ticket) = ticket else {
                 return Ok(scan_json("not_valid", None, None, None));
@@ -4160,6 +4195,22 @@ fn find_ticket_number(conn: &Connection, number: &str) -> ApiResult<Option<Ticke
     conn.query_row("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE ticket_number = ?1", params![number], read_ticket).optional().map_err(db_err)
 }
 
+fn find_fallback(conn: &Connection, code: &str, slice: i64) -> ApiResult<Option<TicketRow>> {
+    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE state IN ('owned', 'redeemed') AND enabled = 1").map_err(db_err)?;
+    let rows = stmt.query_map(params![], read_ticket).map_err(db_err)?;
+    let mut found = None;
+    for row in rows {
+        let ticket = row.map_err(db_err)?;
+        if fallback_code(&ticket.ticket_number, slice) == code {
+            if found.is_some() {
+                return Ok(None);
+            }
+            found = Some(ticket);
+        }
+    }
+    Ok(found)
+}
+
 fn tickets_for_event(conn: &Connection, event_id: &str) -> ApiResult<Vec<TicketRow>> {
     let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE event_id = ?1").map_err(db_err)?;
     let rows = stmt.query_map(params![event_id], read_ticket).map_err(db_err)?;
@@ -4292,7 +4343,7 @@ fn optional_text(value: Option<&Value>, max: usize) -> ApiResult<String> {
 fn require_name(value: Option<&Value>) -> ApiResult<String> {
     let text = clip(value);
     let len = text.chars().count();
-    if (2..=80).contains(&len) { Ok(text) } else { Err(ApiError::new(StatusCode::BAD_REQUEST, "The door name must be 2–80 characters.")) }
+    if (2..=80).contains(&len) { Ok(text) } else { Err(ApiError::new(StatusCode::BAD_REQUEST, "The name must be 2–80 characters.")) }
 }
 
 fn require_i64(value: Option<&Value>, message: &str, min: i64, max: i64) -> ApiResult<i64> {
@@ -4538,9 +4589,13 @@ mod tests {
         assert_eq!(store.wallet(&second).unwrap()["upcoming"][0]["state"], "owned");
 
         let code = store.door_code(&second, &ticket_id).unwrap();
-        let payload = code["payload"].as_str().unwrap();
+        let payload = code["payload"].as_str().unwrap().to_string();
+        let fallback = code["fallback"].as_str().unwrap().to_string();
         assert!(payload.starts_with("SRK."));
-        assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "admit");
+        assert_eq!(fallback.len(), 6);
+        let wrong = if fallback == "000000" { "000001" } else { "000000" };
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": wrong })).unwrap()["result"], "not_valid");
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": fallback })).unwrap()["result"], "admit");
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": payload })).unwrap()["result"], "already_used");
         assert!(store.scan(&buyer, &event_id, &json!({ "code": payload })).is_err());
     }

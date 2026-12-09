@@ -37,7 +37,7 @@ export default function RegisterPage() {
     try {
       await api("/api/auth/register", { method: "POST", body: JSON.stringify({ displayName: name, email, phone, password, role }) });
       storeRemember(remember);
-      window.location.href = `/verify-email?email=${encodeURIComponent(email.trim())}`;
+      window.location.href = `/verify-email?email=${encodeURIComponent(email.trim())}&sent=1`;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed.");
       setBusy(false);

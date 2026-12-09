@@ -260,6 +260,12 @@
 .site .co-actions { gap: 0.6rem; }
 .site .co-actions .co-pay-btn { flex: 1; min-height: 3.5rem; font-size: 1.05rem; }
 .site .co-confirm { display: flex; align-items: center; font-weight: 600; }
+.site .co-instructions { display: grid; gap: 0.75rem; }
+.site .co-instructions dl { display: grid; gap: 0.65rem; margin: 0; }
+.site .co-instructions div { display: grid; gap: 0.15rem; }
+.site .co-instructions dt { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.site .co-instructions dd { margin: 0; font-size: 1.15rem; word-break: break-all; }
+.site .co-qr { width: min(12rem, 100%); height: auto; border-radius: 0.75rem; background: #fff; }
 @media (max-width: 900px) {
   .site .co-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -507,6 +513,10 @@
 .site .door-live.wait { background: #d97706; box-shadow: 0 0 0 4px rgb(217 119 6 / 0.18); }
 .site .door-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
 .site .door-cam { display: grid; gap: 1rem; min-width: 0; }
+.site .door-manual { display: flex; gap: 0.75rem; align-items: end; }
+.site .door-manual label { flex: 1; min-width: 0; }
+.site .door-manual .otp { letter-spacing: 0.35em; font-size: 1.25rem; min-height: 3rem; }
+@media (max-width: 640px) { .site .door-manual { flex-direction: column; align-items: stretch; } }
 .site .door-wait { display: grid; gap: 0.75rem; justify-items: start; padding: 1.5rem; border-radius: var(--r-xl); background: var(--volt-soft); }
 .site .door-wait svg { width: 2rem; height: 2rem; color: var(--volt); }
 .site .door-side { position: sticky; top: 5.75rem; display: grid; gap: 0.75rem; }

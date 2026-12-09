@@ -255,23 +255,134 @@ fn midtrans_charge(payment: &Value, hold_id: &str, amount: i64, buyer: &Buyer) -
         "credit_card" => payload["credit_card"] = json!({ "secure": payment["midtrans"]["is3ds"].as_bool().unwrap_or(true) }),
         _ => {}
     }
-    let response = http_json(
+    let auth = format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"]))));
+    let mut response = http_json(
         "POST",
         &format!("{host}/v2/charge"),
         Some(&payload),
-        &[("authorization", &format!("Basic {}", b64(&format!("{}:", text(payment, &["midtrans", "serverKey"])))))],
+        &[("authorization", &auth)],
         Duration::from_secs(20),
     )?;
-    let status_code = response.get("status_code").and_then(Value::as_str).unwrap_or("");
-    if status_code.starts_with('4') || status_code.starts_with('5') || business_failure(&response) {
-        return Err(ApiError::new(StatusCode::BAD_GATEWAY, midtrans_message(&response)));
+    if is_conflict(&response) {
+        if let Ok(existing) = http_json(
+            "GET",
+            &format!("{host}/v2/{hold_id}/status"),
+            None,
+            &[("authorization", &auth)],
+            Duration::from_secs(20),
+        ) {
+            response = resolve_charge(response, Some(existing));
+        }
     }
-    let redirect = midtrans_redirect(&response);
-    if redirect.is_empty() {
-        return Err(ApiError::new(StatusCode::BAD_GATEWAY, "Could not start payment. Try again."));
-    }
+    finish_charge(&response)
+}
+
+fn finish_charge(response: &Value) -> ApiResult<Value> {
     let reference = response.get("transaction_id").and_then(Value::as_str).unwrap_or("").trim();
-    Ok(json!({ "provider": "midtrans", "redirectUrl": redirect, "reference": reference, "api": true }))
+    match charge_view(response) {
+        ChargeView::Redirect(redirect) => Ok(json!({ "provider": "midtrans", "redirectUrl": redirect, "reference": reference, "api": true })),
+        ChargeView::Instructions(instructions) => Ok(json!({ "provider": "midtrans", "reference": reference, "api": true, "instructions": instructions })),
+        ChargeView::Failed(message) => Err(ApiError::new(StatusCode::BAD_GATEWAY, message)),
+    }
+}
+
+enum ChargeView {
+    Redirect(String),
+    Instructions(Value),
+    Failed(String),
+}
+
+fn charge_view(body: &Value) -> ChargeView {
+    let status_code = status_code_of(body);
+    if status_code.starts_with('4') || status_code.starts_with('5') || business_failure(body) {
+        return ChargeView::Failed(midtrans_message(body));
+    }
+    let redirect = midtrans_redirect(body);
+    if !redirect.is_empty() {
+        return ChargeView::Redirect(redirect);
+    }
+    if let Some(instructions) = payment_instructions(body) {
+        return ChargeView::Instructions(instructions);
+    }
+    ChargeView::Failed("Could not start payment. Try again.".into())
+}
+
+fn payment_instructions(body: &Value) -> Option<Value> {
+    let mut lines = Vec::new();
+    if let Some(numbers) = body.get("va_numbers").and_then(Value::as_array) {
+        for item in numbers {
+            let bank = item.get("bank").and_then(Value::as_str).unwrap_or("").trim();
+            let number = item.get("va_number").and_then(Value::as_str).unwrap_or("").trim();
+            if number.is_empty() {
+                continue;
+            }
+            if !bank.is_empty() {
+                lines.push(json!({ "label": "Bank", "value": bank.to_ascii_uppercase() }));
+            }
+            lines.push(json!({ "label": "Virtual account", "value": number }));
+        }
+    }
+    if let Some(number) = body.get("permata_va_number").and_then(Value::as_str).map(str::trim).filter(|item| !item.is_empty()) {
+        lines.push(json!({ "label": "Bank", "value": "PERMATA" }));
+        lines.push(json!({ "label": "Virtual account", "value": number }));
+    }
+    let biller = body.get("biller_code").and_then(Value::as_str).unwrap_or("").trim();
+    let bill = body.get("bill_key").and_then(Value::as_str).unwrap_or("").trim();
+    if !bill.is_empty() {
+        if !biller.is_empty() {
+            lines.push(json!({ "label": "Biller code", "value": biller }));
+        }
+        lines.push(json!({ "label": "Bill key", "value": bill }));
+    }
+    if let Some(code) = body.get("payment_code").and_then(Value::as_str).map(str::trim).filter(|item| !item.is_empty()) {
+        lines.push(json!({ "label": "Payment code", "value": code }));
+    }
+    let qr = body
+        .get("actions")
+        .and_then(Value::as_array)
+        .and_then(|actions| {
+            actions.iter().find_map(|action| {
+                let name = action.get("name").and_then(Value::as_str).unwrap_or("");
+                let url = action.get("url").and_then(Value::as_str).unwrap_or("");
+                (name.contains("qr") && (url.starts_with("https://") || url.starts_with("http://"))).then(|| url.to_string())
+            })
+        })
+        .unwrap_or_default();
+    if lines.is_empty() && qr.is_empty() {
+        return None;
+    }
+    let mut value = json!({ "lines": lines });
+    if !qr.is_empty() {
+        value["qrUrl"] = json!(qr);
+    }
+    if let Some(expiry) = body.get("expiry_time").and_then(Value::as_str).map(str::trim).filter(|item| !item.is_empty()) {
+        value["expiresAt"] = json!(expiry);
+    }
+    Some(value)
+}
+
+fn status_code_of(body: &Value) -> String {
+    match body.get("status_code") {
+        Some(Value::String(text)) => text.trim().to_string(),
+        Some(Value::Number(number)) => number.as_u64().map(|item| item.to_string()).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+fn is_conflict(body: &Value) -> bool {
+    status_code_of(body) == "409"
+        || body.get("status_message").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase().contains("conflict")
+}
+
+fn resolve_charge(charge: Value, status: Option<Value>) -> Value {
+    if !is_conflict(&charge) {
+        return charge;
+    }
+    let Some(status) = status else { return charge };
+    if is_conflict(&status) || matches!(charge_view(&status), ChargeView::Failed(_)) {
+        return charge;
+    }
+    status
 }
 
 fn midtrans_redirect(body: &Value) -> String {
@@ -287,13 +398,6 @@ fn midtrans_redirect(body: &Value) -> String {
             let url = action.get("url").and_then(Value::as_str).unwrap_or("");
             if (name.contains("redirect") || name.contains("deeplink")) && (url.starts_with("https://") || url.starts_with("http://")) {
                 return url.to_string();
-            }
-        }
-        for action in actions {
-            if let Some(url) = action.get("url").and_then(Value::as_str) {
-                if url.starts_with("https://") || url.starts_with("http://") {
-                    return url.to_string();
-                }
             }
         }
     }
@@ -402,11 +506,17 @@ fn http_json(method: &str, url: &str, payload: Option<&Value>, headers: &[(&str,
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
+        request = request.header("accept", "application/json");
         let response = request.send().map_err(|error| error.to_string())?;
         let status = response.status();
         let text = response.text().unwrap_or_default();
         if !status.is_success() {
             eprintln!("payment gateway {method} {url} status {}", status.as_u16());
+            if let Ok(body) = serde_json::from_str::<Value>(&text) {
+                if body.get("status_code").is_some() || body.get("status_message").is_some() {
+                    return Ok(body);
+                }
+            }
             if method == "GET" && matches!(status.as_u16(), 404 | 202 | 409) {
                 return Ok(json!({}));
             }
@@ -577,6 +687,45 @@ mod tests {
         assert_eq!(notice.hold_id, "hold-9");
         assert!(paymenku_notice(&payment, raw, &now, "00").is_err());
         assert!(paymenku_notice(&payment, raw, "1", &signature).is_err());
+    }
+
+    #[test]
+    fn bank_transfer_shows_the_virtual_account_instead_of_a_page() {
+        let body = json!({
+            "status_code": "201",
+            "transaction_id": "tx-1",
+            "va_numbers": [{ "bank": "bca", "va_number": "1234567890" }],
+            "expiry_time": "2026-12-09 13:17:33"
+        });
+        match charge_view(&body) {
+            ChargeView::Instructions(value) => {
+                assert_eq!(value["lines"][0]["value"], "BCA");
+                assert_eq!(value["lines"][1]["label"], "Virtual account");
+                assert_eq!(value["lines"][1]["value"], "1234567890");
+                assert_eq!(value["expiresAt"], "2026-12-09 13:17:33");
+            }
+            ChargeView::Redirect(_) | ChargeView::Failed(_) => panic!("expected the virtual account"),
+        }
+        let conflict = json!({
+            "status_code": "409",
+            "status_message": "The request could not be completed due to a conflict with the current state of the target resource, please try again"
+        });
+        let open = json!({
+            "status_code": 201,
+            "va_numbers": [{ "bank": "bca", "va_number": "1234567890" }]
+        });
+        let resolved = resolve_charge(conflict, Some(open));
+        assert!(matches!(charge_view(&resolved), ChargeView::Instructions(_)));
+        assert!(matches!(charge_view(&resolve_charge(json!({"status_code":"409","status_message":"conflict"}), None)), ChargeView::Failed(_)));
+        let qr = json!({
+            "status_code": "201",
+            "actions": [{ "name": "generate-qr-code", "url": "https://api.sandbox.midtrans.com/v2/qris/qr" }]
+        });
+        match charge_view(&qr) {
+            ChargeView::Instructions(value) => assert_eq!(value["qrUrl"], "https://api.sandbox.midtrans.com/v2/qris/qr"),
+            ChargeView::Redirect(url) => panic!("qr url was treated as a page: {url}"),
+            ChargeView::Failed(message) => panic!("{message}"),
+        }
     }
 
     #[test]

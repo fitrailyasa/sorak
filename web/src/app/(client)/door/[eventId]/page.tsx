@@ -40,6 +40,7 @@ export default function ScannerPage() {
   const [error, setError] = useState("");
   const [allowed, setAllowed] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [manual, setManual] = useState("");
   const busyRef = useRef(false);
 
   useEffect(() => {
@@ -112,7 +113,7 @@ export default function ScannerPage() {
       <header className="fan-head">
         <p className="fan-kicker"><span className={`door-live${waiting && !ended ? " wait" : ""}`} aria-hidden="true" />{ended ? "Event ended" : waiting ? "Doors not open" : "Doors open"}</p>
         <h1>Scanner{name ? `: ${name}` : ""}</h1>
-        <p className="fan-lead">This event is selected. Point the camera at the ticket QR.</p>
+        <p className="fan-lead">This event is selected. Point the camera at the ticket QR, or type the 6-digit backup code.</p>
       </header>
       {error ? <p className="banner">{error}</p> : null}
 
@@ -129,6 +130,22 @@ export default function ScannerPage() {
             </div>
           ) : null}
           <CodeCamera onCode={(value) => void scan(value)} />
+          {waiting && !ended ? null : (
+            <form
+              className="door-manual"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const next = manual.trim();
+                if (next.length === 6) void scan(next);
+              }}
+            >
+              <label>
+                Backup code
+                <input className="otp" value={manual} onChange={(event) => setManual(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" />
+              </label>
+              <m.button type="submit" disabled={manual.length !== 6} {...tap}>Check code</m.button>
+            </form>
+          )}
         </div>
 
         <aside className="door-side" aria-live="polite">
@@ -146,7 +163,7 @@ export default function ScannerPage() {
               ) : (
                 <m.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                   <p className="door-ready">Ready</p>
-                  <p className="fan-muted">Each result shows here: Admit, Already used, Code expired, or Not valid.</p>
+                  <p className="fan-muted">Each result shows here: Admit, Already used, Code expired, Wrong event, or Not valid.</p>
                 </m.div>
               )}
             </AnimatePresence>

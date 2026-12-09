@@ -19,6 +19,7 @@ export default function CheckoutPage() {
   const [provider, setProvider] = useState<"midtrans" | "paymenku" | "">("");
   const [ready, setReady] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [instructions, setInstructions] = useState<PayInstructions | null>(null);
   const watching = useRef(false);
   const left = useCountdown(hold?.expiresAt);
   const expired = hold?.status === "open" && left === 0;
@@ -46,6 +47,7 @@ export default function CheckoutPage() {
           return;
         }
         setHold(body.hold);
+        setInstructions(readInstructions(id));
       })
       .catch((caught) => {
         if (recoverAuth(caught, "/events") || denyRole(caught)) return;
@@ -56,21 +58,24 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!holdId || !ready || hold?.status !== "open") return;
     if (window.sessionStorage.getItem(payingKey(holdId)) !== "1") return;
-    void watch(holdId);
+    const saved = readInstructions(holdId);
+    if (saved) setInstructions(saved);
+    void watch(holdId, saved ? Date.now() + 9 * 60_000 : undefined);
   }, [holdId, ready, hold?.status]);
 
-  async function watch(id: string) {
+  async function watch(id: string, deadline = Date.now() + 20_000) {
     if (watching.current) return;
     watching.current = true;
     setConfirming(true);
     setBusy(false);
     setError("");
     try {
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      while (Date.now() < deadline) {
         try {
           const body = await api<{ paid?: boolean }>(`/api/checkout/holds/${id}/confirm`, { method: "POST" });
           if (body.paid) {
             window.sessionStorage.removeItem(payingKey(id));
+            window.sessionStorage.removeItem(instructionKey(id));
             window.location.replace("/my-tickets");
             return;
           }
@@ -78,7 +83,8 @@ export default function CheckoutPage() {
           const message = caught instanceof Error ? caught.message : "";
           if (!message.includes("Too many attempts")) throw caught;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        const pause = deadline - Date.now() > 30_000 ? 3000 : 1000;
+        await new Promise((resolve) => window.setTimeout(resolve, pause));
       }
       setError("Payment is still pending. The ticket shows on My tickets after the gateway confirms it.");
     } catch (caught) {
@@ -93,11 +99,22 @@ export default function CheckoutPage() {
     setError("");
     setBusy(true);
     try {
-      const started = await api<{ provider: string; redirectUrl?: string; snapToken?: string; clientKey?: string; snapJsUrl?: string }>(`/api/checkout/holds/${holdId}/gateway`, {
+      const started = await api<{ provider: string; redirectUrl?: string; snapToken?: string; clientKey?: string; snapJsUrl?: string; instructions?: PayInstructions }>(`/api/checkout/holds/${holdId}/gateway`, {
         method: "POST",
         body: JSON.stringify({ origin: window.location.origin }),
       });
       window.sessionStorage.setItem(payingKey(holdId), "1");
+      if (started.instructions && (started.instructions.lines?.length || started.instructions.qrUrl)) {
+        const next = {
+          lines: Array.isArray(started.instructions.lines) ? started.instructions.lines : [],
+          qrUrl: started.instructions.qrUrl,
+          expiresAt: started.instructions.expiresAt,
+        };
+        window.sessionStorage.setItem(instructionKey(holdId), JSON.stringify(next));
+        setInstructions(next);
+        void watch(holdId, Date.now() + 9 * 60_000);
+        return;
+      }
       if (started.redirectUrl) {
         window.location.href = started.redirectUrl;
         return;
@@ -121,6 +138,8 @@ export default function CheckoutPage() {
   }
 
   async function cancel() {
+    window.sessionStorage.removeItem(payingKey(holdId));
+    window.sessionStorage.removeItem(instructionKey(holdId));
     await api(`/api/checkout/holds/${holdId}`, { method: "DELETE" });
     window.location.href = hold ? `/events/${hold.eventId}` : "/events";
   }
@@ -179,25 +198,28 @@ export default function CheckoutPage() {
           </AnimatePresence>
           {hold?.status === "open" ? (
             <div className="card co-card">
+              {instructions ? <PayDetails amount={hold.amount} instructions={instructions} /> : null}
               {expired ? (
                 <p>The hold has ended and these seats are back on sale. You can start again from the event page.</p>
               ) : confirming ? (
                 <p className="co-confirm"><span className="spinner" aria-hidden="true" />Confirming the payment…</p>
-              ) : ready ? (
+              ) : instructions ? null : ready ? (
                 <p>Pay <span className="num">{idr(hold.amount)}</span> with {label}. The ticket is recorded after the gateway confirms the payment.</p>
               ) : (
                 <p>Online payment is not configured.</p>
               )}
               <div className="row co-actions">
-                <m.button type="button" className="co-pay-btn" onClick={() => void pay()} disabled={busy || confirming || !ready || expired} {...tap}>
-                  Pay
-                </m.button>
+                {instructions ? null : (
+                  <m.button type="button" className="co-pay-btn" onClick={() => void pay()} disabled={busy || confirming || !ready || expired} {...tap}>
+                    Pay
+                  </m.button>
+                )}
                 <m.button type="button" className="ghost" onClick={() => void cancel()} disabled={busy} {...tap}>
                   Cancel
                 </m.button>
               </div>
               <ul className="evd-assure">
-                <li>No charge happens before you confirm with {label}.</li>
+                <li>{instructions ? "The ticket is recorded only after the bank confirms this transfer." : `No charge happens before you confirm with ${label}.`}</li>
                 <li>If payment fails, nothing is assigned and you can try again.</li>
               </ul>
             </div>
@@ -216,6 +238,43 @@ const HOLD_MS = 10 * 60_000;
 
 function payingKey(holdId: string) {
   return `paying-${holdId}`;
+}
+
+type PayLine = { label: string; value: string };
+type PayInstructions = { lines: PayLine[]; qrUrl?: string; expiresAt?: string };
+
+function instructionKey(holdId: string) {
+  return `pay-instructions-${holdId}`;
+}
+
+function readInstructions(holdId: string): PayInstructions | null {
+  try {
+    const raw = window.sessionStorage.getItem(instructionKey(holdId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PayInstructions;
+    const lines = Array.isArray(parsed.lines) ? parsed.lines.filter((line) => line && line.label && line.value) : [];
+    if (!lines.length && !parsed.qrUrl) return null;
+    return { lines, qrUrl: parsed.qrUrl, expiresAt: parsed.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+function PayDetails({ amount, instructions }: { amount: number; instructions: PayInstructions }) {
+  return (
+    <div className="co-instructions">
+      {instructions.qrUrl ? <img className="co-qr" src={instructions.qrUrl} alt="Payment QR code" /> : null}
+      <dl>
+        {instructions.lines.map((line) => (
+          <div key={`${line.label}-${line.value}`}>
+            <dt>{line.label}</dt>
+            <dd className="num">{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>Transfer <span className="num">{idr(amount)}</span> with these details. This page keeps the seats and records the ticket after the bank confirms it.</p>
+    </div>
+  );
 }
 
 function loadSnap(url: string, clientKey: string) {
