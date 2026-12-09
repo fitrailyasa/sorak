@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 axum = "0.8"
 bincode = "1.3.3"
+bs58 = "0.5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ico = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

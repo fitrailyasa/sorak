@@ -53,6 +53,7 @@ export function timeSlice(now = Date.now()): number {
   return Math.floor(now / SLICE_MS);
 }
 
+/** Landing preview only. The live door checks a signature, so this value does not admit. */
 export function fallbackCode(ticketNumber: string, slice: number): string {
   let hash = 0;
   const source = `${ticketNumber}:${slice}`;

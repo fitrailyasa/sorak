@@ -20,6 +20,7 @@ pub struct Store {
     organizers: Vec<String>,
     doors: Vec<String>,
     ledger: Option<std::sync::Arc<sorak::svm::Ledger>>,
+    gate: crate::gate::Gate,
 }
 
 #[derive(Clone)]
@@ -106,7 +107,7 @@ pub enum AuthFinish {
 
 impl Store {
     pub fn new(database: impl Into<String>, conn: Connection, organizers: Vec<String>, doors: Vec<String>, otp: Arc<dyn OtpSender>) -> Self {
-        Self { conn: std::sync::Mutex::new(conn), database: database.into(), otp, organizers, doors, ledger: None }
+        Self { conn: std::sync::Mutex::new(conn), database: database.into(), otp, organizers, doors, ledger: None, gate: crate::gate::Gate::open() }
     }
 
     pub fn chain_account(&self, address: &str) -> Result<Option<sorak::svm::ChainAccount>, String> {
@@ -443,10 +444,11 @@ impl Store {
     }
 
     pub fn admin_settings(&self, session: &str) -> ApiResult<Value> {
+        let fallback = self.gate.clone();
         self.with(|conn| {
             require_any(conn, session, SETTINGS_ACTIONS)?;
             let site = ensure_site(conn)?;
-            Ok(settings_view(&site))
+            Ok(settings_view(&site, &fallback))
         })
     }
 
@@ -489,19 +491,22 @@ impl Store {
         let twilio = object_text(body.get("twilio"), &["accountSid", "authToken", "from"])?;
         let smtp = smtp_settings(body.get("smtp"))?;
         let payment = crate::payments::normalize(body.get("payment"))?;
+        let chain_body = body.get("chain").cloned();
+        let fallback = self.gate.clone();
         let redirect = google.get("redirectUri").and_then(Value::as_str).unwrap_or("");
         if !redirect.is_empty() && (!redirect.starts_with("https://") && !redirect.starts_with("http://") || redirect.contains(' ')) {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "Redirect URL is not valid."));
         }
         self.with(|conn| {
             require_any(conn, session, &["edit-settings"])?;
-            ensure_site(conn)?;
+            let previous = ensure_site(conn)?;
+            let chain = chain_settings(chain_body.as_ref(), &previous.chain)?;
             conn.execute(
-                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, download_url = ?7, social_json = ?8, smtp_json = ?9, updated_at = ?10 WHERE id = 'site'",
-                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), payment.to_string(), download_url, social.to_string(), smtp.to_string(), now_stamp()],
+                "UPDATE settings SET title = ?1, description = ?2, google_json = ?3, twilio_json = ?4, otp_enabled = ?5, payment_json = ?6, download_url = ?7, social_json = ?8, smtp_json = ?9, chain_json = ?10, updated_at = ?11 WHERE id = 'site'",
+                params![title, description, google.to_string(), twilio.to_string(), i64::from(otp_on), payment.to_string(), download_url, social.to_string(), smtp.to_string(), chain.to_string(), now_stamp()],
             ).map_err(db_err)?;
             let site = ensure_site(conn)?;
-            Ok(settings_view(&site))
+            Ok(settings_view(&site, &fallback))
         })
     }
 
@@ -1056,15 +1061,17 @@ impl Store {
 
     pub fn wallet(&self, session: &str) -> ApiResult<Value> {
         let chain = self.ledger.clone();
+        let fallback = self.gate.clone();
         self.with(|conn| {
             expire_holds(conn, chain.as_deref())?;
             let person = require_buyer(conn, session)?;
             let tickets = wallet_tickets(conn, &person.id)?;
+            let gate = gate_for(conn, &fallback)?;
             let now = now_ms();
             let mut upcoming = Vec::new();
             let mut past = Vec::new();
             for ticket in tickets {
-                let view = ticket_view(conn, &ticket)?;
+                let view = ticket_view(conn, &ticket, &gate)?;
                 let ended = parse_time(view.get("eventEnd").and_then(Value::as_str).unwrap_or(""))? < now;
                 let redeemed = ticket.state == "redeemed";
                 if !redeemed && !ended { upcoming.push(view); } else { past.push(view); }
@@ -1075,13 +1082,15 @@ impl Store {
 
     pub fn ticket(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
         valid_id(ticket_id)?;
+        let fallback = self.gate.clone();
         self.with(|conn| {
             let person = require_buyer(conn, session)?;
             let ticket = load_ticket(conn, ticket_id)?;
             if !in_wallet(conn, &ticket, &person.id)? {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
             }
-            let mut view = ticket_view(conn, &ticket)?;
+            let gate = gate_for(conn, &fallback)?;
+            let mut view = ticket_view(conn, &ticket, &gate)?;
             view["authenticity"] = json!("This ticket is unique. Ownership is recorded.");
             view["history"] = json!(history_of(conn, ticket_id)?);
             Ok(view)
@@ -1090,6 +1099,7 @@ impl Store {
 
     pub fn door_code(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
         valid_id(ticket_id)?;
+        let fallback = self.gate.clone();
         self.with(|conn| {
             let person = require_buyer(conn, session)?;
             let ticket = load_ticket(conn, ticket_id)?;
@@ -1110,18 +1120,67 @@ impl Store {
             if now > parse_time(&event.end)? {
                 return Err(ApiError::code(StatusCode::CONFLICT, "The entry window has passed.", "past"));
             }
+            let gate = gate_for(conn, &fallback)?;
             let slice = now / 30_000;
+            let payload = gate.sign(&event_address(&ticket.event_id), &ticket_address(&ticket), slice)
+                .ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The code could not be signed."))?;
             Ok(json!({
-                "payload": format!("SRK.{}.{}", ticket.ticket_number, slice),
-                "fallback": fallback_code(&ticket.ticket_number, slice),
+                "payload": payload,
+                "fallback": gate.fallback(&ticket.id, slice),
+                "signer": gate.public_key(),
                 "expiresAt": DateTime::<Utc>::from_timestamp_millis((slice + 1) * 30_000).unwrap_or_else(Utc::now).to_rfc3339()
             }))
+        })
+    }
+
+    pub fn ticket_proof(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
+        valid_id(ticket_id)?;
+        let fallback = self.gate.clone();
+        let (address, mint, record, signer) = self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            let ticket = load_ticket(conn, ticket_id)?;
+            if !in_wallet(conn, &ticket, &person.id)? {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
+            }
+            let gate = gate_for(conn, &fallback)?;
+            Ok((ticket_address(&ticket), ticket.mint_address, ticket.state, gate.public_key().to_string()))
+        })?;
+        let mut chain_state: Option<&'static str> = None;
+        if let Ok(Some(account)) = self.chain_account(&address) {
+            if account.owner == sorak::ID {
+                if let Some((byte, _)) = state::stored_ticket(&account.data) {
+                    chain_state = Some(chain_state_name(byte));
+                }
+            }
+        }
+        let matches = chain_state == Some(record.as_str());
+        Ok(json!({
+            "programId": sorak::ID.to_string(),
+            "cluster": crate::gate::CLUSTER_NAME,
+            "ticketAccount": address,
+            "mint": mint,
+            "chainState": chain_state,
+            "recordState": record,
+            "matches": matches,
+            "signer": signer
+        }))
+    }
+
+    #[cfg(test)]
+    fn payload_at(&self, ticket_id: &str, slice: i64) -> ApiResult<String> {
+        let fallback = self.gate.clone();
+        self.with(|conn| {
+            let gate = gate_for(conn, &fallback)?;
+            let ticket = load_ticket(conn, ticket_id)?;
+            gate.sign(&event_address(&ticket.event_id), &ticket_address(&ticket), slice)
+                .ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The code could not be signed."))
         })
     }
 
     pub fn list_ticket(&self, session: &str, ticket_id: &str, body: &Value) -> ApiResult<Value> {
         valid_id(ticket_id)?;
         let chain = self.ledger.clone();
+        let fallback = self.gate.clone();
         self.with(|conn| {
             let tx = conn.unchecked_transaction().map_err(db_err)?;
             let person = require_buyer(&tx, session)?;
@@ -1149,7 +1208,8 @@ impl Store {
             ticket.listing_price = Some(price);
             save_ticket(&tx, &ticket)?;
             add_history(&tx, &ticket.id, "listed", &format!("Listed for resale at {price}."))?;
-            let view = ticket_view(&tx, &ticket)?;
+            let gate = gate_for(&tx, &fallback)?;
+            let view = ticket_view(&tx, &ticket, &gate)?;
             tx.commit().map_err(db_err)?;
             Ok(view)
         })
@@ -1158,6 +1218,7 @@ impl Store {
     pub fn cancel_listing(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
         valid_id(ticket_id)?;
         let chain = self.ledger.clone();
+        let fallback = self.gate.clone();
         self.with(|conn| {
             let tx = conn.unchecked_transaction().map_err(db_err)?;
             let person = require_buyer(&tx, session)?;
@@ -1176,7 +1237,8 @@ impl Store {
             ticket.state = "owned".into();
             ticket.listing_price = None;
             save_ticket(&tx, &ticket)?;
-            let view = ticket_view(&tx, &ticket)?;
+            let gate = gate_for(&tx, &fallback)?;
+            let view = ticket_view(&tx, &ticket, &gate)?;
             tx.commit().map_err(db_err)?;
             Ok(view)
         })
@@ -1487,28 +1549,35 @@ impl Store {
 
     fn scan_with(&self, session: &str, event_id: &str, body: &Value, chain: Option<std::sync::Arc<sorak::svm::Ledger>>) -> ApiResult<Value> {
         valid_id(event_id)?;
+        let fallback = self.gate.clone();
         self.with(|conn| {
             require_door(conn, session)?;
+            let gate = gate_for(conn, &fallback)?;
             let mut event = published_event(conn, event_id)?;
             let code = body.get("code").and_then(Value::as_str).unwrap_or("").trim();
-            if !(6..=80).contains(&code.len()) {
+            if !(6..=DOOR_CODE_MAX).contains(&code.len()) {
                 return Err(ApiError::new(StatusCode::BAD_REQUEST, "The code is not valid."));
             }
             let now = now_ms();
             let current = now / 30_000;
             let mut ticket: Option<TicketRow> = None;
             let mut slice: Option<i64> = None;
-            let parts: Vec<_> = code.split('.').collect();
-            if parts.len() == 3 && parts[0] == "SRK" {
-                ticket = find_ticket_number(conn, parts[1])?;
-                slice = parts[2].parse().ok();
+            if let Some(checked) = gate.verify(code) {
+                if let Some(found) = find_ticket_address(conn, &checked.ticket)? {
+                    if event_address(&found.event_id) == checked.event {
+                        ticket = Some(found);
+                        slice = Some(checked.slice);
+                    }
+                }
             } else if code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()) {
-                if let Some(found) = find_fallback(conn, code, current)? {
+                if let Some(found) = find_fallback(conn, &gate, code, current)? {
                     ticket = Some(found);
                     slice = Some(current);
-                } else if let Some(found) = find_fallback(conn, code, current.saturating_sub(1))? {
-                    ticket = Some(found);
-                    slice = Some(current.saturating_sub(1));
+                } else if now.rem_euclid(30_000) < 5_000 {
+                    if let Some(found) = find_fallback(conn, &gate, code, current.saturating_sub(1))? {
+                        ticket = Some(found);
+                        slice = Some(current.saturating_sub(1));
+                    }
                 }
             }
             let Some(ticket) = ticket else {
@@ -1526,8 +1595,11 @@ impl Store {
             if !row_on(conn, "tickets", &ticket.id)? || !row_on(conn, "classes", &ticket.class_id)? {
                 return Ok(scan_json("not_valid", None, None, Some(&ticket.ticket_number)));
             }
-            if slice != current {
-                return Ok(scan_json("expired", None, None, Some(&ticket.ticket_number)));
+            if !crate::gate::slice_is_fresh(slice, now) {
+                if slice < current {
+                    return Ok(scan_json("expired", None, None, Some(&ticket.ticket_number)));
+                }
+                return Ok(scan_json("not_valid", None, None, Some(&ticket.ticket_number)));
             }
             let class = load_class(conn, &ticket.class_id)?;
             if ticket.state == "redeemed" {
@@ -2405,6 +2477,34 @@ fn ticket_key(ticket: &TicketRow) -> Pubkey {
     state::ticket_pda(&load_class_key(&ticket.event_id, &ticket.class_id), ticket.seat).0
 }
 
+fn ticket_address(ticket: &TicketRow) -> String {
+    ticket_key(ticket).to_string()
+}
+
+fn event_address(event_id: &str) -> String {
+    state::vault_pda(&chain::id_seed("event", event_id)).0.to_string()
+}
+
+fn gate_for(conn: &Connection, fallback: &crate::gate::Gate) -> ApiResult<crate::gate::Gate> {
+    let site = ensure_site(conn)?;
+    let secret = text_field(&site.chain, "secretKey");
+    if secret.is_empty() {
+        return Ok(fallback.clone());
+    }
+    crate::gate::Gate::parse(&secret).ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The chain key is not valid."))
+}
+
+fn chain_state_name(byte: u8) -> &'static str {
+    match byte {
+        state::ISSUED => "issued",
+        state::HELD => "held",
+        state::OWNED => "owned",
+        state::LISTED => "listed",
+        state::REDEEMED => "redeemed",
+        _ => "unknown",
+    }
+}
+
 fn to_chain(ticket: &TicketRow) -> ApiResult<state::Ticket> {
     let class = load_class_key(&ticket.event_id, &ticket.class_id);
     let mint = parse_key(&ticket.mint_address)?;
@@ -2566,7 +2666,7 @@ fn wallet_tickets(conn: &Connection, person_id: &str) -> ApiResult<Vec<TicketRow
     Ok(tickets)
 }
 
-fn ticket_view(conn: &Connection, ticket: &TicketRow) -> ApiResult<Value> {
+fn ticket_view(conn: &Connection, ticket: &TicketRow, gate: &crate::gate::Gate) -> ApiResult<Value> {
     let event = load_event(conn, &ticket.event_id)?;
     let class = load_class(conn, &ticket.class_id)?;
     let holder_name = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_default();
@@ -2585,7 +2685,11 @@ fn ticket_view(conn: &Connection, ticket: &TicketRow) -> ApiResult<Value> {
         "live"
     };
     let slice = now / 30_000;
-    let code_payload = (code_state == "live").then(|| format!("SRK.{}.{}", ticket.ticket_number, slice));
+    let code_payload = if code_state == "live" {
+        Some(gate.sign(&event_address(&ticket.event_id), &ticket_address(ticket), slice).ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The code could not be signed."))?)
+    } else {
+        None
+    };
     let code_expires_at = (code_state == "live").then(|| {
         DateTime::<Utc>::from_timestamp_millis((slice + 1) * 30_000).unwrap_or_else(Utc::now).to_rfc3339()
     });
@@ -2840,15 +2944,16 @@ struct Site {
     otp_enabled: bool,
     download_url: String,
     social: Value,
+    chain: Value,
 }
 
 fn ensure_site(conn: &Connection) -> ApiResult<Site> {
-    let found: Option<(String, String, String, String, i64, Option<String>, String, Option<String>, Option<String>)> = conn.query_row(
-        "SELECT title, description, google_json, twilio_json, otp_enabled, payment_json, download_url, social_json, smtp_json FROM settings WHERE id = 'site'",
+    let found: Option<(String, String, String, String, i64, Option<String>, String, Option<String>, Option<String>, Option<String>)> = conn.query_row(
+        "SELECT title, description, google_json, twilio_json, otp_enabled, payment_json, download_url, social_json, smtp_json, chain_json FROM settings WHERE id = 'site'",
         params![],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?)),
     ).optional().map_err(db_err)?;
-    let Some((title, description, google_json, twilio_json, otp_flag, payment_json, download_url, social_json, smtp_json)) = found else {
+    let Some((title, description, google_json, twilio_json, otp_flag, payment_json, download_url, social_json, smtp_json, chain_json)) = found else {
         let title = "sorak".to_string();
         let description = "Tickets for the audience, not for scalpers.".to_string();
         let google = json!({"clientId": "", "clientSecret": "", "redirectUri": "http://localhost:3000/api/auth/google/callback"});
@@ -2860,7 +2965,7 @@ fn ensure_site(conn: &Connection) -> ApiResult<Site> {
             params![title, description, google.to_string(), twilio.to_string(), payment.to_string(), smtp.to_string(), now_stamp()],
         ).map_err(db_err)?;
         seed_permissions(conn)?;
-        return Ok(Site { title, description, google, twilio, smtp, payment, otp_enabled: false, download_url: String::new(), social: empty_social() });
+        return Ok(Site { title, description, google, twilio, smtp, payment, otp_enabled: false, download_url: String::new(), social: empty_social(), chain: stored_chain(None) });
     };
     seed_permissions(conn)?;
     Ok(Site {
@@ -2873,6 +2978,7 @@ fn ensure_site(conn: &Connection) -> ApiResult<Site> {
         otp_enabled: otp_flag == 1,
         download_url,
         social: stored_social(social_json.as_deref().unwrap_or("")),
+        chain: stored_chain(chain_json.as_deref()),
     })
 }
 
@@ -2880,8 +2986,15 @@ fn otp_enabled(conn: &Connection) -> ApiResult<bool> {
     Ok(ensure_site(conn)?.otp_enabled)
 }
 
-fn settings_view(site: &Site) -> Value {
+fn settings_view(site: &Site, fallback: &crate::gate::Gate) -> Value {
     let (has_logo, has_favicon) = brand_flags();
+    let mut chain = site.chain.clone();
+    if text_field(&chain, "publicKey").is_empty() {
+        chain["publicKey"] = json!(fallback.public_key());
+        chain["source"] = json!("local");
+    } else {
+        chain["source"] = json!("settings");
+    }
     json!({
         "title": site.title,
         "description": site.description,
@@ -2895,7 +3008,8 @@ fn settings_view(site: &Site) -> Value {
         "google": site.google,
         "twilio": site.twilio,
         "smtp": site.smtp,
-        "payment": site.payment
+        "payment": site.payment,
+        "chain": chain
     })
 }
 
@@ -3649,6 +3763,39 @@ const SOCIAL_KEYS: [&str; 6] = ["instagram", "tiktok", "youtube", "github", "x",
 const SMTP_KEYS: [&str; 6] = ["host", "port", "username", "password", "from", "encryption"];
 const SMTP_ENCRYPTIONS: [&str; 3] = ["none", "starttls", "tls"];
 
+fn stored_chain(raw: Option<&str>) -> Value {
+    let parsed = raw.and_then(|text| serde_json::from_str::<Value>(text).ok()).unwrap_or_else(|| json!({}));
+    let secret = parsed.get("secretKey").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let public = crate::gate::Gate::parse(&secret).map(|gate| gate.public_key().to_string()).unwrap_or_default();
+    json!({
+        "cluster": crate::gate::CLUSTER_NAME,
+        "programId": sorak::ID.to_string(),
+        "publicKey": public,
+        "secretKey": secret
+    })
+}
+
+fn chain_settings(value: Option<&Value>, previous: &Value) -> ApiResult<Value> {
+    let incoming = value.and_then(|item| item.get("secretKey")).and_then(Value::as_str).unwrap_or("").trim();
+    if incoming.chars().count() > 400 || incoming.chars().any(|item| item.is_control()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The chain key is not valid."));
+    }
+    let secret = if value.is_none() || incoming.is_empty() {
+        text_field(previous, "secretKey")
+    } else {
+        incoming.to_string()
+    };
+    if !secret.is_empty() && crate::gate::Gate::parse(&secret).is_none() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The chain key is not a Solana key."));
+    }
+    let mut saved = stored_chain(None);
+    saved["secretKey"] = json!(secret);
+    if !secret.is_empty() {
+        saved["publicKey"] = json!(crate::gate::Gate::parse(&secret).map(|gate| gate.public_key().to_string()).unwrap_or_default());
+    }
+    Ok(saved)
+}
+
 fn empty_smtp() -> Value {
     json!({ "host": "", "port": "587", "username": "", "password": "", "from": "", "encryption": "starttls" })
 }
@@ -4195,13 +4342,25 @@ fn find_ticket_number(conn: &Connection, number: &str) -> ApiResult<Option<Ticke
     conn.query_row("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE ticket_number = ?1", params![number], read_ticket).optional().map_err(db_err)
 }
 
-fn find_fallback(conn: &Connection, code: &str, slice: i64) -> ApiResult<Option<TicketRow>> {
+fn find_ticket_address(conn: &Connection, address: &str) -> ApiResult<Option<TicketRow>> {
+    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets").map_err(db_err)?;
+    let rows = stmt.query_map(params![], read_ticket).map_err(db_err)?;
+    for row in rows {
+        let ticket = row.map_err(db_err)?;
+        if ticket_address(&ticket) == address {
+            return Ok(Some(ticket));
+        }
+    }
+    Ok(None)
+}
+
+fn find_fallback(conn: &Connection, gate: &crate::gate::Gate, code: &str, slice: i64) -> ApiResult<Option<TicketRow>> {
     let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE state IN ('owned', 'redeemed') AND enabled = 1").map_err(db_err)?;
     let rows = stmt.query_map(params![], read_ticket).map_err(db_err)?;
     let mut found = None;
     for row in rows {
         let ticket = row.map_err(db_err)?;
-        if fallback_code(&ticket.ticket_number, slice) == code {
+        if gate.fallback(&ticket.id, slice) == code {
             if found.is_some() {
                 return Ok(None);
             }
@@ -4368,17 +4527,10 @@ fn parse_time(value: &str) -> ApiResult<i64> {
     DateTime::parse_from_rfc3339(value).map(|time| time.timestamp_millis()).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "The date is not valid."))
 }
 
+const DOOR_CODE_MAX: usize = 600;
+
 fn now_ms() -> i64 { Utc::now().timestamp_millis() }
 fn now_stamp() -> String { Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true) }
-
-fn fallback_code(ticket_number: &str, slice: i64) -> String {
-    let source = format!("{ticket_number}:{slice}");
-    let mut hash: u32 = 0;
-    for byte in source.bytes() {
-        hash = hash.wrapping_mul(33).wrapping_add(u32::from(byte));
-    }
-    format!("{:06}", hash % 1_000_000)
-}
 
 fn idr(amount: i64) -> String {
     let digits = amount.abs().to_string();
@@ -4412,6 +4564,7 @@ fn db_err(error: db::Error) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use solana_sdk::signature::Signer;
 
     struct Inbox(std::sync::Mutex<std::collections::HashMap<String, String>>);
 
@@ -4591,8 +4744,13 @@ mod tests {
         let code = store.door_code(&second, &ticket_id).unwrap();
         let payload = code["payload"].as_str().unwrap().to_string();
         let fallback = code["fallback"].as_str().unwrap().to_string();
-        assert!(payload.starts_with("SRK."));
+        assert!(payload.starts_with("SRK2."));
+        assert!(payload.len() > 80 && payload.len() <= 600);
         assert_eq!(fallback.len(), 6);
+        assert!(code["signer"].as_str().unwrap().len() > 30);
+        let number = store.ticket(&second, &ticket_id).unwrap()["ticketNumber"].as_str().unwrap().to_string();
+        let forged = format!("SRK.{number}.{}", now_ms() / 30_000);
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": forged })).unwrap()["result"], "not_valid");
         let wrong = if fallback == "000000" { "000001" } else { "000000" };
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": wrong })).unwrap()["result"], "not_valid");
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": fallback })).unwrap()["result"], "admit");
@@ -5075,9 +5233,22 @@ mod tests {
         assert_eq!(store.open_doors(&door, &event_id).unwrap()["opened"], false);
         let code = store.door_code(&buyer, &ticket_id).unwrap();
         let payload = code["payload"].as_str().unwrap().to_string();
-        assert!(payload.starts_with("SRK."));
-        let stale = format!("SRK.{}.{}", owned["ticketNumber"].as_str().unwrap(), now_ms() / 30_000 - 1);
+        assert!(payload.starts_with("SRK2."));
+        let proof = store.ticket_proof(&buyer, &ticket_id).unwrap();
+        assert_eq!(proof["cluster"], "memory");
+        assert_eq!(proof["recordState"], "owned");
+        assert_eq!(proof["matches"], false);
+        assert!(payload.contains(proof["programId"].as_str().unwrap()));
+        assert!(payload.contains(proof["ticketAccount"].as_str().unwrap()));
+        assert_eq!(store.ticket_proof(&second, &ticket_id).unwrap_err().status, StatusCode::FORBIDDEN);
+        let forged = format!("SRK.{}.{}", owned["ticketNumber"].as_str().unwrap(), now_ms() / 30_000);
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": forged })).unwrap()["result"], "not_valid");
+        let stale = store.payload_at(&ticket_id, now_ms() / 30_000 - 2).unwrap();
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": stale })).unwrap()["result"], "expired");
+        let mut tampered = payload.clone();
+        let last = tampered.pop().unwrap();
+        tampered.push(if last == '2' { '3' } else { '2' });
+        assert_eq!(store.scan(&door, &event_id, &json!({ "code": tampered })).unwrap()["result"], "not_valid");
         assert_eq!(store.scan(&door, &event_id, &json!({ "code": "SRK.NOPE.1" })).unwrap()["result"], "not_valid");
         let admitted = store.scan(&door, last_id, &json!({ "code": payload })).unwrap();
         assert_eq!(admitted["result"], "admit");
@@ -5165,6 +5336,21 @@ mod tests {
         with_link["social"] = json!({"instagram": "https://instagram.com/sorak"});
         assert_eq!(store.save_settings(&admin, &with_link).unwrap()["social"]["github"], "");
         assert_eq!(store.public_settings().unwrap()["social"]["instagram"], "https://instagram.com/sorak");
+        let mut bad_chain = saved.clone();
+        bad_chain["chain"] = json!({ "secretKey": "not-a-solana-key" });
+        assert_eq!(store.save_settings(&admin, &bad_chain).unwrap_err().message, "The chain key is not a Solana key.");
+        let key = solana_sdk::signature::Keypair::new();
+        let secret = bs58::encode(key.to_bytes()).into_string();
+        let mut with_chain = saved.clone();
+        with_chain["chain"] = json!({ "secretKey": secret });
+        let chained = store.save_settings(&admin, &with_chain).unwrap();
+        assert_eq!(chained["chain"]["publicKey"].as_str().unwrap(), key.pubkey().to_string());
+        assert_eq!(chained["chain"]["cluster"], "memory");
+        assert_eq!(chained["chain"]["programId"].as_str().unwrap(), sorak::ID.to_string());
+        assert!(!store.public_settings().unwrap().to_string().contains(&secret));
+        let mut keep_chain = chained.clone();
+        keep_chain["chain"] = json!({ "secretKey": "" });
+        assert_eq!(store.save_settings(&admin, &keep_chain).unwrap()["chain"]["publicKey"].as_str().unwrap(), key.pubkey().to_string());
         store.save_settings(&admin, &saved).unwrap();
         let events = store.admin_events(&admin, "Konser", "published", "1", "10").unwrap();
         assert!(events["events"].as_array().unwrap().iter().any(|item| item["name"] == "Konser Utara"));

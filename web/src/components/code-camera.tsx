@@ -55,7 +55,7 @@ export function CodeCamera({ onCode }: { onCode: (code: string) => void | Promis
         const frame = context.getImageData(0, 0, width, height);
         const found = jsQR(frame.data, width, height, { inversionAttempts: "dontInvert" });
         const text = found?.data.trim() ?? "";
-        if (text.length < 6 || text.length > 80) {
+        if (text.length < 6 || text.length > 600) {
           missing += 1;
           if (missing > 3) last = "";
           return;

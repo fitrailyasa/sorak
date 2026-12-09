@@ -25,6 +25,8 @@ type Gateway = {
 
 type Smtp = { host: string; port: string; username: string; password: string; from: string; encryption: "none" | "starttls" | "tls" };
 
+type Chain = { cluster: string; programId: string; publicKey: string; secretKey: string; source?: string };
+
 type Settings = {
   title: string;
   description: string;
@@ -39,9 +41,10 @@ type Settings = {
   twilio: { accountSid: string; authToken: string; from: string };
   smtp: Smtp;
   payment: Gateway;
+  chain: Chain;
 };
 
-type Tab = "site" | "social" | "google" | "payment" | "twilio" | "smtp";
+type Tab = "site" | "social" | "google" | "payment" | "twilio" | "smtp" | "chain";
 
 const tabs: { id: Tab; label: string }[] = [
   { id: "site", label: "Site" },
@@ -50,6 +53,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "payment", label: "Payment" },
   { id: "twilio", label: "Twilio" },
   { id: "smtp", label: "SMTP" },
+  { id: "chain", label: "Chain" },
 ];
 
 const channels = ["qris", "dana", "ovo", "gopay", "shopeepay", "linkaja", "bca_va", "bni_va", "bri_va", "mandiri_va", "permata_va", "cimb_va", "danamon_va", "maybank_va", "bsi_va", "muamalat_va", "alfamart", "indomaret"];
@@ -73,6 +77,8 @@ const emptyPayment: Gateway = {
 
 const emptySmtp: Smtp = { host: "", port: "587", username: "", password: "", from: "", encryption: "starttls" };
 
+const emptyChain: Chain = { cluster: "memory", programId: "", publicKey: "", secretKey: "" };
+
 const empty: Settings = {
   title: "",
   description: "",
@@ -83,6 +89,7 @@ const empty: Settings = {
   twilio: { accountSid: "", authToken: "", from: "" },
   smtp: emptySmtp,
   payment: emptyPayment,
+  chain: emptyChain,
 };
 
 function normalize(body: Settings): Settings {
@@ -94,6 +101,7 @@ function normalize(body: Settings): Settings {
     google: { ...empty.google, ...body.google },
     twilio: { ...empty.twilio, ...body.twilio },
     smtp: { ...emptySmtp, ...body.smtp },
+    chain: { ...emptyChain, ...body.chain, cluster: "memory" },
     payment: {
       ...emptyPayment,
       ...body.payment,
@@ -122,6 +130,7 @@ function tabReady(tab: Tab, form: Settings): boolean {
     const port = Number(form.smtp.port);
     return Number.isInteger(port) && port > 0 && port <= 65535 && [form.smtp.host, form.smtp.username, form.smtp.password, form.smtp.from].every((item) => item.trim().length <= 300);
   }
+  if (tab === "chain") return form.chain.secretKey.trim().length <= 400;
   return [form.twilio.accountSid, form.twilio.authToken, form.twilio.from].every((item) => item.trim().length <= 300);
 }
 
@@ -131,6 +140,7 @@ function withTab(tab: Tab, saved: Settings, form: Settings): Settings {
   if (tab === "google") return { ...saved, google: form.google };
   if (tab === "payment") return { ...saved, payment: form.payment };
   if (tab === "smtp") return { ...saved, smtp: form.smtp };
+  if (tab === "chain") return { ...saved, chain: form.chain };
   return { ...saved, twilio: form.twilio };
 }
 
@@ -146,6 +156,7 @@ function keepDrafts(tab: Tab, current: Settings, next: Settings): Settings {
     payment: tab === "payment" ? next.payment : current.payment,
     twilio: tab === "twilio" ? next.twilio : current.twilio,
     smtp: tab === "smtp" ? next.smtp : current.smtp,
+    chain: tab === "chain" ? next.chain : current.chain,
     logoVersion: current.logoVersion ?? next.logoVersion,
     faviconVersion: current.faviconVersion ?? next.faviconVersion,
   };
@@ -484,6 +495,28 @@ export default function SettingsPage() {
               </Label>
             </div>
             <TabSave tab="smtp" ready={Boolean(saved) && tabReady("smtp", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("smtp")} />
+          </TabsContent>
+          <TabsContent value="chain">
+            <p className="text-sm text-muted-foreground">The door QR is signed by this Solana key, so a copied ticket number cannot enter. The ticket account stays on the in-memory program. {form.chain.source === "settings" ? "Door codes use the saved key." : "Door codes use a local key until a secret is saved."} Leave the secret blank to keep the current key.</p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Label className="grid gap-2">
+                Cluster
+                <Input value={form.chain.cluster || "memory"} readOnly />
+              </Label>
+              <Label className="grid gap-2">
+                Program
+                <Input value={form.chain.programId} readOnly />
+              </Label>
+              <Label className="grid gap-2 md:col-span-2">
+                Public key
+                <Input value={form.chain.publicKey} readOnly placeholder="Save a Solana key" />
+              </Label>
+              <Label className="grid gap-2 md:col-span-2">
+                Secret key
+                <Input type="password" autoComplete="off" value={form.chain.secretKey} maxLength={400} onChange={(event) => setForm({ ...form, chain: { ...form.chain, secretKey: event.target.value } })} />
+              </Label>
+            </div>
+            <TabSave tab="chain" ready={Boolean(saved) && tabReady("chain", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("chain")} />
           </TabsContent>
         </Tabs>
       </CardContent>

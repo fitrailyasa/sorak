@@ -1091,7 +1091,7 @@ export function scanCode(personId: string, eventId: string, codeValue: unknown) 
     assertDoor(person);
     findEvent(db, eventId);
     const code = String(codeValue ?? "").trim();
-    if (code.length < 6 || code.length > 80) throw new StoreError(400, "The code is not valid.");
+    if (code.length < 6 || code.length > 600) throw new StoreError(400, "The code is not valid.");
     const now = Date.now();
     const current = timeSlice(now);
     let ticket: Ticket | undefined;

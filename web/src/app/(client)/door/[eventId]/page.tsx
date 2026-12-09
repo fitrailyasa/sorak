@@ -79,7 +79,7 @@ export default function ScannerPage() {
 
   async function scan(next: string) {
     const trimmed = next.trim();
-    if (trimmed.length < 6 || trimmed.length > 80 || busyRef.current) return;
+    if (trimmed.length < 6 || trimmed.length > 600 || busyRef.current) return;
     busyRef.current = true;
     setError("");
     try {

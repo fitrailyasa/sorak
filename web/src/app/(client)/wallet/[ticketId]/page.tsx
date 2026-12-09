@@ -14,15 +14,21 @@ import { TicketCode } from "@/components/qr-block";
 import { ApiError, api, denyRole, recoverAuth } from "@/lib/api-client";
 import { concertFallback, eventImageSrc } from "@/lib/event-image";
 import { idr, when } from "@/lib/format";
-import type { DoorCode, TicketDetail } from "@/lib/types";
+import type { DoorCode, TicketDetail, TicketProof } from "@/lib/types";
 
 const ease = [0.22, 1, 0.36, 1] as const;
+
+function shortKey(value: string) {
+  if (value.length <= 12) return value;
+  return `${value.slice(0, 4)}…${value.slice(-4)}`;
+}
 
 export default function TicketPage() {
   const reduce = useReducedMotion();
   const params = useParams<{ ticketId: string }>();
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [code, setCode] = useState<DoorCode | null>(null);
+  const [proof, setProof] = useState<TicketProof | null>(null);
   const [codeMessage, setCodeMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -83,6 +89,21 @@ export default function TicketPage() {
     };
   }, [codeState, params.ticketId]);
 
+  useEffect(() => {
+    if (!ticket) return;
+    let cancel = false;
+    api<TicketProof>(`/api/wallet/tickets/${params.ticketId}/proof`)
+      .then((body) => {
+        if (!cancel) setProof(body);
+      })
+      .catch(() => {
+        if (!cancel) setProof(null);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [ticket, params.ticketId]);
+
   async function cancelListing() {
     await api(`/api/tickets/${params.ticketId}/listing`, { method: "DELETE" });
     await load();
@@ -132,6 +153,7 @@ export default function TicketPage() {
             <div className="stub-tear" aria-hidden="true" />
             <div className="stub-side wide">
               <TicketCode state={ticket.codeState} value={code?.payload} doorTime={ticket.doorTime} expiresAt={code?.expiresAt} holder={ticket.holderName} fallback={code?.fallback} />
+              {code?.signer ? <p className="fan-muted">Signed by <span className="num">{shortKey(code.signer)}</span></p> : null}
               {codeMessage && ticket.codeState !== "redeemed" && ticket.codeState !== "past" && ticket.codeState !== "early" ? <p className="fan-muted">{codeMessage}</p> : null}
             </div>
           </m.article>
@@ -177,6 +199,7 @@ export default function TicketPage() {
           <details className="card wt-details">
             <summary>Check details</summary>
             <p>Reference: <span className="num">{ticket.mintAddress}</span></p>
+            {proof ? <p>{proof.matches ? `In-memory program ${shortKey(proof.programId)} matches this ticket (${proof.chainState}).` : `In-memory program ${shortKey(proof.programId)} does not match this ticket yet.`}</p> : null}
             <p>This token account is derived by the program and frozen. This is a simulation, not a real transaction.</p>
           </details>
           {error ? <p className="banner">{error}</p> : null}

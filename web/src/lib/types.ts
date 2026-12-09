@@ -240,6 +240,18 @@ export type DoorCode = {
   payload: string;
   fallback: string;
   expiresAt: string;
+  signer?: string;
+};
+
+export type TicketProof = {
+  programId: string;
+  cluster: string;
+  ticketAccount: string;
+  mint: string;
+  chainState: string | null;
+  recordState: string;
+  matches: boolean;
+  signer: string;
 };
 
 export type ScanDecision = "admit" | "already_used" | "expired" | "wrong_event" | "not_valid";

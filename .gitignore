@@ -2,6 +2,7 @@
 server/target
 contracts/target
 server/data
+/data/
 server/.env
 web/test-results
 web/playwright-report

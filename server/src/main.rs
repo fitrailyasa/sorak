@@ -1,6 +1,7 @@
 mod chain;
 mod db;
 mod error;
+mod gate;
 mod google;
 mod limit;
 mod otp;
@@ -142,6 +143,7 @@ async fn main() {
         .route("/api/wallet/tickets", get(wallet))
         .route("/api/wallet/tickets/{ticketId}", get(ticket))
         .route("/api/wallet/tickets/{ticketId}/code", get(door_code))
+        .route("/api/wallet/tickets/{ticketId}/proof", get(ticket_proof))
         .route("/api/tickets/{ticketId}/listing", post(list_ticket).delete(cancel_listing))
         .route("/api/organizer/events", get(organizer_events).post(create_event))
         .route("/api/organizer/events/{eventId}", get(organizer_event).patch(patch_event))
@@ -875,6 +877,11 @@ async fn ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path
 async fn door_code(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
     limited(&app, &headers, "door-code", "", 60, Duration::from_secs(60))?;
     Ok(Json(app.store.door_code(&require_session(&app, &headers)?, &ticket_id)?))
+}
+
+async fn ticket_proof(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.ticket_proof(&require_session(&app, &headers)?, &ticket_id)?))
 }
 
 async fn list_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
