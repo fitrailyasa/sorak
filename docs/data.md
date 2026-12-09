@@ -2,7 +2,9 @@
 
 What is stored, and where. Validation ranges are in [guards](guards.md). The program account is in [contracts](contracts.md). Which process holds which store is in [deployment](deployment.md).
 
-MySQL is the source of truth. Redis holds rate-limit counters only when `REDIS_URL` is set. The in-process ledger holds the Token-2022 accounts and is new whenever the API process starts. A browser signature does not write a ticket row.
+MySQL is the source of truth in the current build. Redis holds rate-limit counters only when `REDIS_URL` is set. The in-process ledger holds the Token-2022 accounts and is new whenever the API process starts. A browser signature does not write a ticket row.
+
+The target build splits that ownership. The program account owns ticket uniqueness, holder, state, listing price, and the cap; MySQL becomes the read model and keeps the operational rows. The target tables and fields are in [onchain](onchain.md). They do not exist in the current schema.
 
 ## People and access
 
@@ -70,6 +72,23 @@ An existing database does not gain `surface` from `CREATE TABLE IF NOT EXISTS`. 
 
 `attempts`: `person_id`, `class_id`, `requested_quantity`, `outcome` (`allow`, `step-up`, `limit`), `allowed_quantity`, `group_id`, `time`. This feeds the organizer summary. It is not shown to other buyers.
 
+## Planned chain tables
+
+These rows are designed in [onchain](onchain.md) and do not exist yet. They keep the API and the program in agreement without putting personal data on-chain.
+
+| Table | Contents |
+| --- | --- |
+| `chain_operations` | One intended transaction: kind, ticket or order, payload hash, signature, status, attempts, slot, error |
+| `chain_events` | Indexed program events: signature, slot, kind, ticket, order, payload, time |
+| `resale_orders` | One open resale: ticket, seller, buyer, price, platform fee, royalty, escrow account, deadline, status |
+| `gate_keys` | Event, gate public key, active window, rotated by, retirement signature |
+| `scan_events` | Ticket, event, gate key, time slice, scan id, result, offline flag, signature |
+| `cancellations` | Event, reason, decided by, decided at, chain signature, refund batch |
+
+Planned `tickets` columns: `chain_state`, `chain_slot`, `last_signature`, `holder_pda`, `redeemed_scan_id`. Planned `classes` columns: `platform_fee_bps`, `royalty_bps`, `royalty_account`.
+
+The current `tickets` and `holds` rows stay. A resale order points at the same ticket and the existing `holds.kind = resale`, so a resale does not create a second ticket or a second mint.
+
 ## Site
 
 One row, `id = site`.
@@ -97,6 +116,6 @@ The public read returns title, description, `otpEnabled`, `googleEnabled`, `paym
 | Admin theme | `localStorage` key `admin-theme` |
 | Sidebar open or closed | Cookie `sidebar_state` |
 | Rate-limit counts | Memory, or Redis when `REDIS_URL` is set |
-| The mint and the frozen token account | The in-process ledger |
+| The mint and the frozen token account | The in-process ledger today; a public Solana cluster in the target build |
 | One-time code plaintext when Twilio is empty | API log and `DATA_DIR/otp-outbox.log` |
 | Site logo and favicon | `DATA_DIR/brand/logo.webp` and `DATA_DIR/brand/favicon.ico` |

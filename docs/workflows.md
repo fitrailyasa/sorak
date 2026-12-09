@@ -13,7 +13,7 @@ The buyer never has to know that an NFT changed hands. Each workflow below says 
 | Door staff | Scans and admits |
 | Screening | Scores an attempt and returns allow, step-up, or limit |
 | Payments | Charges IDR and reports success or failure |
-| Ticket record | Solana program (Anchor), called only by the API. Mints one Token-2022 NFT per ticket into a frozen program-derived account, moves that NFT on primary sale and on capped resale, marks redeemed |
+| Ticket record | Solana program (Anchor), called only by the API. Mints one Token-2022 NFT per ticket into a frozen program-derived account, moves that NFT on primary sale and on capped resale, marks redeemed. The current build runs it in-process; the target public cluster is in [onchain](onchain.md) |
 
 ## Runtime
 
@@ -25,7 +25,7 @@ Three pieces share every flow. The buyer and the door staff only touch the first
 | API | Rust, Axum | Sessions, one-time codes, screening, IDR payment, holds, door-code issue and check. Holds the hot key that submits transactions. That key is not the token owner and not the upgrade authority. |
 | Ticket program | Rust, Anchor on Solana. Specified in [contracts](contracts.md) | One frozen Token-2022 NFT per ticket, ownership history, resale price check, single redeem. Moves only on primary sale and capped resale. |
 
-The API calls the program through a Rust client generated from the Anchor IDL (Codama). When a workflow below says “the ticket record,” that write is a transaction the API submits after its own checks pass. The checkout page may also ask for a signature of the rupiah transfer on the in-process ledger. That signature is not the NFT move and is not a gas prompt. The rules for where the NFT sits are in [contracts](contracts.md). The request gates are in [guards](guards.md). Records are in [data](data.md).
+The API calls the program through a Rust client generated from the Anchor IDL (Codama). When a workflow below says “the ticket record,” that write is a transaction the API submits after its own checks pass. The checkout page may also ask for a signature of the rupiah transfer on the in-process ledger. That signature is not the NFT move and is not a gas prompt. The rules for where the NFT sits are in [contracts](contracts.md). The request gates are in [guards](guards.md). Records are in [data](data.md). In the target build the same write goes to a public cluster and the API waits for the indexer before it calls the ticket final. That target is in [onchain](onchain.md).
 
 ```mermaid
 flowchart LR
@@ -379,6 +379,8 @@ If the ticket is `Listed` and not `Held`, the seller may cancel. State returns t
 - It does not leave the seller with a working copy of the code.
 - It does not accept a side contract. Off-platform extra payments are outside sorak. The recorded price is the stored listing price, and only that price can later feed a royalty.
 
+**Target.** Resale money moves into a program escrow and settlement is atomic with the ticket move. A buyer can force a refund after the deadline without platform approval. The order states and the new instructions are in [onchain](onchain.md). The current flow in this section stays as the fallback while escrow is not shipped.
+
 ---
 
 ## WF-7. Door scan with a rotating code
@@ -441,6 +443,8 @@ flowchart TD
 | Not valid for entry | Listed, held, unpaid, outside the ticket's door window, or unknown |
 
 Staff do not see a risk score at the door.
+
+**Target.** The payload is signed by a gate key that is separate from the hot key, and `redeem_with_scan` records a unique scan id on-chain. A scanner can verify the signature from a cached key when the network is down and submit a local journal on reconnect. Offline admits are best-effort and are reported as such. The payload, keys, and redemption rules are in [onchain](onchain.md).
 
 ---
 

@@ -47,6 +47,8 @@ The website calls the API. The API signs and sends Solana transactions. Buyer pa
 - Detection of listings on other platforms
 - Editing allotment or face price after publish
 
+The public program, resale escrow, gate proof, and cancellation proof are later phases, not part of this release. They are specified in [onchain](onchain.md). The current release runs the program in-process and keeps the fan custodial.
+
 ## 5. Roles
 
 | Role | Can | Cannot |

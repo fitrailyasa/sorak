@@ -8,10 +8,35 @@ Four processes serve a sale. The ticket record is not a fifth service.
 | --- | --- | --- |
 | Web | `web/Dockerfile`, Node 22 | The Next.js site. The only port published to the host, `${PORT:-3001}` |
 | API | `server/Dockerfile`, Rust build then Debian slim | Axum on 8080 inside the network. It is not published to the host |
-| MySQL 8 | `mysql:8` | Accounts, sessions, events, tickets, holds, payments, settings, permissions. This is the source of truth |
+| MySQL 8 | `mysql:8` | Accounts, sessions, events, tickets, holds, payments, settings, permissions. This is the source of truth in the current build |
 | Redis 7 | `redis:7-alpine` | Shared rate-limit counters. Not sessions, not tickets, not one-time codes |
 
-The ticket program runs inside the API process. `CHAIN_MODE=memory` is the only mode. There is no validator container and no `cargo-build-sbf` step on the server. The API image build copies `contracts/` because `sorak-server` links that crate.
+The ticket program runs inside the API process. `CHAIN_MODE=memory` is the only mode in the current build. There is no validator container and no `cargo-build-sbf` step on the server. The API image build copies `contracts/` because `sorak-server` links that crate. The target public-chain deployment, with `devnet` and `mainnet-beta`, an indexer, and KMS-backed keys, is in [onchain](onchain.md).
+
+## Target public-chain deployment
+
+Not shipped. This is the shape the current single-process build must grow into before the public-chain claim is true.
+
+| Process | What it adds |
+| --- | --- |
+| API | Relayer and read model. Submits signed transactions through an outbox |
+| Chain worker | Signs and submits `chain_operations`, retries with the same operation id, reports status |
+| Indexer | Reads program events and writes `chain_events`; updates the read model |
+| Reconciler | Reads ticket accounts and compares them with MySQL. The chain wins |
+| Solana RPC | Two providers with failover. `confirmed` for users, `finalized` for reconciliation |
+
+Additional environment for that build:
+
+| Name | Meaning |
+| --- | --- |
+| `CHAIN_MODE` | `memory` today. The target also accepts `devnet` and `mainnet-beta` |
+| `SOLANA_RPC_URL` | Primary RPC endpoint. A second endpoint is configured beside it |
+| `PROGRAM_ID` | The deployed program. The current id is in [contracts](contracts.md) |
+| `RELAYER_KEY_REF` | KMS or HSM reference for the hot key. The secret is not an environment string |
+| `GATE_KEY_REF` | KMS or HSM reference for the gate signing key |
+| `TREASURY_ACCOUNT` | Fee recipient for resale settlement |
+
+`mainnet-beta` refuses to start without both key references, the production program id, and the multisig upgrade authority. The platform pays SOL fees from the relayer account; a fan never needs SOL. Alert on a low relayer balance and on failed or stuck operations.
 
 ## What each store is for
 
@@ -20,6 +45,8 @@ MySQL holds anything that must survive a restart: people, password hashes, sessi
 Redis holds the limiter keys from [guards](guards.md), with a TTL equal to that bucket's window. Two API processes then share one count. A laptop, and any compose that runs a single API, may leave `REDIS_URL` empty. The process then uses the in-memory limiter, and the count dies when that process stops. A server that runs more than one API must set `REDIS_URL`. Redis is not a cache of ticket ownership and is not a place to put a plaintext one-time code.
 
 The ledger inside the API is new on every process start. `POST /api/sim/reset` does not clear it, so the same seats are not minted twice. Reset is off unless `SIM_ALLOW_RESET` is not `false`. The compose default is `false`.
+
+In the target build, MySQL stops being the owner of ticket state. It stays the read model and keeps the operational rows. The program account owns uniqueness, holder, state, listing price, and the cap; the reconciler repairs the read model from the chain. The current build still treats MySQL as the source of truth.
 
 ## Compose
 
@@ -58,7 +85,7 @@ Process settings only. Site title, description, Google, and Twilio are the MySQL
 | `REDIS_URL` | API | `redis://redis:6379` when more than one API runs. Empty uses the in-memory limiter |
 | `DATA_DIR` | API | `/data` in the container. One-time codes are appended to `otp-outbox.log` here when Twilio is empty |
 | `SESSION_COOKIE` | API | Default `session` |
-| `CHAIN_MODE` | API | `memory`. Any other value exits |
+| `CHAIN_MODE` | API | `memory` in the current build. Any other value exits. The target adds `devnet` and `mainnet-beta` |
 | `SIM_ALLOW_RESET` | API | `false` on a server |
 | `API_URL` | Web | `http://api:8080` in compose. `http://127.0.0.1:8080` when Next runs on the host. The `/api` proxy is fixed when the web image is built, so a change needs `docker compose up -d --build` |
 

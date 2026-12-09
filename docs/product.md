@@ -31,6 +31,8 @@ sorak is a ticketing platform where each ticket is one NFT. It cannot be copied 
 
 The buyer’s experience is an ordinary ticket app: browse an event, pay in rupiah, open a wallet, show a code at the door. Keys, gas, and chain vocabulary stay behind the interface.
 
+**Status.** The first release runs those program rules in-process. It does not send them to a public Solana cluster, and the fan has no wallet key. The public program, resale escrow, gate proof, and cancellation proof are specified in [onchain](onchain.md). Until that ships, the product may say a ticket is unique and capped by the program, but it may not say the ticket is on a public chain.
+
 What “solved” means in this product:
 
 - A ticket number exists once. Ownership has a history a buyer can check.
@@ -42,6 +44,7 @@ What this product does not claim:
 
 - It cannot stop a private side payment on another app. It can make that deal a bad one: the recorded price is capped, the QR cannot be forwarded as a screenshot, and entry is tied to the verified holder.
 - It cannot promise the AI never inconveniences a real fan. It can promise a suspicious score leads to an extra check or a lower quantity, not a silent ban.
+- It does not claim a fully trustless primary sale. Primary money stays with the gateway and personal data stays in MySQL. The public chain owns uniqueness, ownership, the resale cap, resale escrow, and the gate record, as specified in [onchain](onchain.md).
 
 ## 3. A drop without a stampede
 

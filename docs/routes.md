@@ -120,7 +120,7 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/step-up` | `tickets.buy` | Short extra check. Pass continues to pay. Fail does not charge |
 | `/checkout?hold=` | `tickets.buy` | Class, quantity, rupiah total, pay, cancel. Pay uses the active gateway, Midtrans or Paymenku. The chain records the ticket only after that rupiah payment is confirmed. A paid or confirming hold opens My tickets |
 | `/my-tickets` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button. `/wallet` opens this page |
-| `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, and a QR that is locked before the doors, rotating inside the window, and crossed out after the event or a successful scan. Sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` |
+| `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, and a QR that is locked before the doors, rotating inside the window, and crossed out after the event or a successful scan. Sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` today. The target public proof is in [onchain](onchain.md) |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
 | `/organizer` | `events.manage` | Their events as cover cards with a draft or published filter, and a create button |
 | `/organizer/events/new` | `events.manage` | Draft form and publish, with a rupiah cap preview |
@@ -296,7 +296,7 @@ A hold is refused when that account has not passed a required step-up, so the st
 | POST | `/api/tickets/[ticketId]/listing` | `{ "price" }` | A price above the cap is refused here too |
 | DELETE | `/api/tickets/[ticketId]/listing` | - | Cancel a listing that checkout does not already hold |
 
-The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. The door has no typed field. Door staff or an admin can open the doors immediately with `POST /api/door/events/[eventId]/open`.
+The QR changes every 30 seconds. Payload shape: `SRK.[ticket-number].[time-slice]`. A code from the previous slice is rejected as expired. The door has no typed field. Door staff or an admin can open the doors immediately with `POST /api/door/events/[eventId]/open`. The target signed payload is `SRK2.[ticket-id].[time-slice].[gate-key-id].[signature]`, defined in [onchain](onchain.md).
 
 A listing priced above the class cap that is in force is not shown and cannot be bought. A cap that has already been lowered is the one that applies.
 
@@ -326,6 +326,21 @@ Publish is refused when quantity is below 1, price is below 1, the resale cap is
 | POST | `/api/door/events/[eventId]/scans` | `{ "code" }` | `admit`, `already_used`, `expired`, or `not_valid`. The code is the current QR payload. A bare number is not valid. A real ticket is checked against its own event, whichever scanner page is open |
 
 `admit` returns the event, the name, and the class, then marks the ticket `redeemed`. A second scan of a code that is still showing returns `already_used`. Outside that ticket's door window the result is `not_valid`.
+
+### Planned on-chain endpoints
+
+Not implemented. The full target is in [onchain](onchain.md).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/wallet/tickets/[ticketId]/proof` | Program account, signature, explorer link, and a read-back comparison |
+| POST | `/api/tickets/[ticketId]/resale/quote` | Stablecoin amount and expiry for the rupiah display |
+| POST | `/api/tickets/[ticketId]/resale/fund` | Fund the resale escrow and hold the ticket for that buyer |
+| POST | `/api/tickets/[ticketId]/resale/settle` | Permissionless settlement, also used by the worker |
+| POST | `/api/tickets/[ticketId]/resale/refund` | Permissionless refund after the deadline |
+| POST | `/api/admin/gate-keys` | Register or rotate a gate key for an event |
+| GET | `/api/admin/chain/operations` | Pending and failed chain operations |
+| POST | `/api/admin/chain/operations/[operationId]/retry` | Retry one operation with the same id |
 
 ### Simulation
 

@@ -6,7 +6,9 @@ The program crate is `contracts/`. The folder name is `contracts`, not `programs
 
 Program id: `JBa9UsZ1istFC3GMrNr7rp1RWJWBqrAv2E5jX7sHyfHB`.
 
-Solana is the record of uniqueness, ownership, and the resale cap. The Anchor program is the only writer of those rules. The Axum API is the only component that submits those transactions. Next.js displays the result. The chain does not take rupiah and does not know who a person is.
+In the target deployment, Solana is the record of uniqueness, ownership, and the resale cap. The Anchor program is the only writer of those rules. The Axum API is the only component that submits those transactions. Next.js displays the result. The chain does not take rupiah and does not know who a person is.
+
+The current build does not send these transactions to a public cluster. It runs the same program in-process. The target modes, resale escrow, gate proof, and chain operations are in [onchain](onchain.md). This file is the current program contract.
 
 ## What one ticket is
 
@@ -23,7 +25,9 @@ States match the website: Issued, Held, Owned, Listed, Redeemed. `Redeemed` is t
 
 ## Instructions
 
-Only the API submits these. A browser signature on checkout is a System Program transfer of the hold amount. It is not one of these instructions.
+These are the instructions in the current program. Only the API submits them. A browser signature on checkout is a System Program transfer of the hold amount. It is not one of these instructions.
+
+The target escrow, gate, and cancellation instructions are listed in [onchain](onchain.md). They are not in this build.
 
 | Instruction | What it may do |
 | --- | --- |
@@ -58,7 +62,7 @@ The cap checked at resale is the price stored when the listing was created, not 
 
 The hot key may submit a legal instruction for a registered holder. It is not the token owner and not the program upgrade authority. It cannot mint a second ticket, raise the cap, leave an account thawed, or send the mint to an outside wallet. Rotate it with `rotate_hot_key` if it leaks. A leaked hot key can still request a legal sale, which is why it is not the upgrade authority.
 
-## How this machine runs it
+## Current runtime
 
 `CHAIN_MODE` other than `memory` exits. `memory` runs the program in-process through solana-program-test. The ledger is new every time the API process starts. Those transactions are not sent to a public Solana cluster. Publishing, paying, resale, and redeem all use that same ledger. A second publish of the same seat is skipped.
 
@@ -67,3 +71,7 @@ The Anchor CLI, the Solana CLI, and `cargo-build-sbf` are not required. `cargo t
 Both `contracts/Cargo.toml` and `server/Cargo.toml` patch `solana-invoke` to `contracts/invoke-host`, so the in-process invoke matches the host. The server depends on `sorak` with the `svm` feature. `solana-sysvar` stays pinned at 2.3.0.
 
 A proof link on the ticket may open the local ledger at `http://127.0.0.1:8080/rpc`. That read is not a mainnet explorer.
+
+## Target runtime
+
+`devnet` and `mainnet-beta` become real modes. The API submits signed transactions, an indexer reads program events, and a reconciler compares the chain with MySQL. The chain becomes the owner of ticket state and MySQL becomes the read model. Keys, outbox, fees, and failure handling are in [onchain](onchain.md).

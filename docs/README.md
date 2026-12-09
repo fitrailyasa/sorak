@@ -16,6 +16,7 @@ Read them in this order.
 | [ui-client](ui-client.md) | The client layout: plain CSS, English copy, header, and pages |
 | [ui-admin](ui-admin.md) | The admin layout: shadcn, icons, and the English screens |
 | [contracts](contracts.md) | The Anchor program: one frozen NFT per ticket, and the instructions |
+| [onchain](onchain.md) | The target trust model: resale escrow, gate proof, cancellation, and chain operations |
 | [deployment](deployment.md) | Docker, MySQL, Redis, and what a server must keep up |
 | [testing](testing.md) | The checks for the program, the API, the browser, and a server boot |
 

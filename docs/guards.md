@@ -54,6 +54,8 @@ The browser calls the API with `credentials: "include"` and `cache: "no-store"`.
 | `require_permission(..., "door.scan")` | Door routes | The same pair |
 | `require_any(..., permissions)` | Admin routes. A list allows any action for that record. A write requires the matching action, such as `create-event` or `edit-ticket` | 401 `Sign in first.` or 403 `You do not have permission.` |
 
+Planned for the public-chain phases: gate-key rotation uses `events.manage` for the owning organizer or `admin.catalog` for an admin. Reading and retrying chain operations uses `admin.settings`. They are described in [onchain](onchain.md).
+
 A role key is not the check. `allows` looks up `(role_name, permission)` for each role on the account. The client header shows a link only for a permission whose `surface` is `client`. The admin shell opens only when some permission has `surface` `admin`. Opening the other shell redirects home or to login. The layout folders stay `(client)` and `(admin)`.
 
 Impersonate counts as an admin write and requires `admin.users` on the actor. If `impersonator` is already set, that cookie is the actor, so a second impersonation does not nest. Stop requires that cookie to still be an admin session. The temporary session is deleted. The response never includes the token.
@@ -64,7 +66,7 @@ Public `GET /api/settings/public` returns title, description, `otpEnabled`, and 
 
 A password is stored as `salt$hash`. The digest is SHA-256 of the salt bytes, a `0xff` byte, and the password. Comparison walks both hashes and does not return early on the first differing byte. The hash is not selected into the person payload.
 
-`CHAIN_MODE` other than `memory` exits. The in-process ledger is not a public Solana submission. The hot key submits program instructions. It is not the token owner and not the upgrade authority. A browser signature on checkout, when used, is a System Program transfer of the hold amount. It does not move the NFT.
+`CHAIN_MODE` other than `memory` exits in the current build. The in-process ledger is not a public Solana submission. The hot key submits program instructions. It is not the token owner and not the upgrade authority. A browser signature on checkout, when used, is a System Program transfer of the hold amount. It does not move the NFT. The target modes and keys are in [onchain](onchain.md).
 
 ## Validation
 

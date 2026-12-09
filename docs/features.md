@@ -44,7 +44,7 @@ A holder who cannot attend lists that same ticket on sorak.
 
 Uses: `POST /api/tickets/{id}/listing` with a price in IDR, the public listing on the event page, and the same screening and checkout as a primary buy. The program stores the asking price on the ticket account and the cap on the class. The resale instruction reads those stored values.
 
-Notes: a price above the cap is refused in the form and again in the program. The seller cannot buy their own listing. While listed, that ticket has no door code. Cancel returns it to `Owned` only when checkout does not already hold it. A failed resale payment returns the ticket to `Listed`. The same mint moves. The ticket number does not change. WF-6.
+Notes: a price above the cap is refused in the form and again in the program. The seller cannot buy their own listing. While listed, that ticket has no door code. Cancel returns it to `Owned` only when checkout does not already hold it. A failed resale payment returns the ticket to `Listed`. The same mint moves. The ticket number does not change. WF-6. The target resale escrow, where the money and the ticket swap in one program transaction, is in [onchain](onchain.md). The current build still takes IDR first and moves the ticket from the server.
 
 ### Door
 
@@ -52,7 +52,7 @@ Staff admit the holder once. A photograph of an older code does not enter.
 
 Uses: the holder page inside the check-in window (door time until event end), `GET /api/wallet/tickets/{id}/code`, and `POST /api/door/events/{eventId}/scans`. The payload is `SRK.[ticket-number].[time-slice]`. It rotates every 30 seconds. The door reads it with the camera only. Door staff, or an admin with the catalog, can open the doors immediately with `POST /api/door/events/{eventId}/open` so a check does not wait for the scheduled door time. `door.scan` is the permission for the scanner.
 
-Notes: the code exists only for the owner, state `Owned`, inside that ticket's door window. Results are `admit`, `already_used`, `expired`, and `not_valid`. The admit word on the client screen is "Admit". Admit shows the event, the display name, and the class, then sets `Redeemed` on the ticket account. The scanner page does not have to be that event. The NFT stays where it is. It is not burned. A second scan does not admit. Staff do not see a risk score. WF-7.
+Notes: the code exists only for the owner, state `Owned`, inside that ticket's door window. Results are `admit`, `already_used`, `expired`, and `not_valid`. The admit word on the client screen is "Admit". Admit shows the event, the display name, and the class, then sets `Redeemed` on the ticket account. The scanner page does not have to be that event. The NFT stays where it is. It is not burned. A second scan does not admit. Staff do not see a risk score. WF-7. The target gate proof, with a gate key signature and a program redemption, is in [onchain](onchain.md). The current build verifies the code on the server.
 
 ## Additional
 
@@ -96,7 +96,7 @@ The admin chooses one gateway for checkout: Midtrans or Paymenku. Midtrans runs 
 
 Uses: `payment_json` on the `site` row. Midtrans and Paymenku each keep `isProduction`. A new checkout stores `sandbox` or `production` from the active gateway, and later history rows keep that value. `POST /api/checkout/holds/{holdId}/gateway` starts Snap, the Midtrans API charge, or the Paymenku redirect. `POST .../confirm` and the notification routes `POST /api/payments/midtrans` and `POST /api/payments/paymenku` settle the hold. Midtrans notifications are SHA-512 of the order id, status code, gross amount, and server key. Paymenku notifications are HMAC-SHA256 over the timestamp, a dot, and the raw body, accepted within five minutes. The paid amount has to match the hold.
 
-Notes: checkout does not take a crypto payment. If the active gateway has no keys, the buyer sees `Online payment is not configured.` Switching the gateway does not delete the unused keys. After the rupiah payment is confirmed, the program mints or moves the ticket on the in-process ledger. That ledger is not a public Solana cluster, and the mint is not placed in a browser wallet. A proof link may point at `http://127.0.0.1:8080/rpc`. `POST .../pay` with `{ result: success | fail | confirming }` remains for tests. A body that carries `publicKey` or `transaction` is refused with `Payment is in rupiah.`
+Notes: checkout does not take a crypto payment. If the active gateway has no keys, the buyer sees `Online payment is not configured.` Switching the gateway does not delete the unused keys. After the rupiah payment is confirmed, the program mints or moves the ticket on the in-process ledger. That ledger is not a public Solana cluster, and the mint is not placed in a browser wallet. A proof link may point at `http://127.0.0.1:8080/rpc` today. The target public proof and resale escrow are in [onchain](onchain.md). `POST .../pay` with `{ result: success | fail | confirming }` remains for tests. A body that carries `publicKey` or `transaction` is refused with `Payment is in rupiah.`
 
 ### Site copy and the demo catalog
 
@@ -112,9 +112,12 @@ Specified so the first release does not block them. Not part of the loop above.
 
 | Feature | Uses when it ships | Note |
 | --- | --- | --- |
+| Public program and proof | Every ticket has a durable program account and a public proof link. [onchain](onchain.md) phases 0 and 1 | The current build runs the program in-process |
+| Resale escrow | The money and the ticket swap in one program transaction, with a permissionless refund after the deadline. [onchain](onchain.md) phase 2 | The buyer still sees rupiah. Off-platform premiums are not covered |
 | Resale royalty | A percent of the recorded listing price, split inside settlement. WF-9 | The buyer still pays one price. Off-platform premiums are not royalty |
+| Gate key and offline journal | A signed payload and a program redemption, with a local journal when the venue has no network. [onchain](onchain.md) phases 1 and 4 | Offline admits are best-effort, not globally unique |
 | Face match at the door | The identity already on file, compared at scan | Aimed at people who sell the account. The rotating code stays |
 | Appeals and a review queue | An operator list of repeated step-ups and clusters | A score still does not close an account by itself |
-| Refunds and cancellation | A path from `Owned` to a non-redeemable state | Not a second mint |
+| Refunds and cancellation | A path from `Owned` to a non-redeemable state, plus a gateway refund record. [onchain](onchain.md) phase 3 | The chain proves the cancellation; the gateway proves the fiat refund |
 | Seat maps and promo codes | Extra fields on the class and the event page | Allotment rules stay the same |
 | Waiting room, a draw, and a waitlist | The drop in [product](product.md): a queue with a number and an estimate, an optional draw for a large event, and a waitlist when the allotment is gone | The 10-minute hold and the remaining count already ship. These three stay on this list |

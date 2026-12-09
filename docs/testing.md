@@ -249,6 +249,22 @@ After `docker compose up -d --build`:
 | Restart the web container | Ticket rows are unchanged |
 | Restart the API | The in-process ledger is new. Existing minted seats are not minted again. MySQL sessions remain until they expire |
 
+## Planned on-chain checks
+
+These wait for the phases in [onchain](onchain.md). They are listed here so the acceptance criteria do not get lost.
+
+| Area | Check |
+| --- | --- |
+| Public program | A ticket issued on `devnet` still reads the same state after the API restarts. A second API process sees the same holder |
+| Reconciliation | A MySQL row changed behind the API is repaired from the program account, and a mismatch opens an alert |
+| Outbox | A dropped submission retries with the same operation id and does not create a second ticket |
+| Gate proof | A payload from the previous slice is rejected; a replay of the same scan id is rejected; a second device gets `already_used` |
+| Gate offline | A cached-key admit records a journal entry and reports `Verified offline`; on reconnect the chain accepts the first entry |
+| Resale escrow | A seller cannot fund or settle above the cap; a funded buyer receives the ticket or a refund without an admin action |
+| Resale refund | After the deadline, any signer can refund; the seller cannot take the money and keep the ticket |
+| Cancellation | A cancelled event marks every ticket non-redeemable and records the cancellation signature |
+| Privacy | No name, email, phone, or rupiah amount is present in any program account or event |
+
 ## Not in this release
 
-Royalty, face match at the door, appeals, refunds, seat maps, promo codes, a waiting room, a draw, and waitlists have no passing test yet. A test that needs them waits until that feature leaves the later list in [features](features.md).
+Royalty, face match at the door, appeals, refunds, seat maps, promo codes, a waiting room, a draw, and waitlists have no passing test yet. A test that needs them waits until that feature leaves the later list in [features](features.md). The same applies to the public-chain phases in [onchain](onchain.md); the current release only runs the in-process ledger.
