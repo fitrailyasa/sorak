@@ -6,7 +6,7 @@ sorak is an event ticketing site for Indonesia. Buyers pay in rupiah, keep ticke
 
 There is no AI in this build. Checkout does not score a buyer, cluster accounts, or ban anyone from a model. A purchase is allowed, limited by the per-person cap and remaining stock, or — only when the phone number ends in `99` — sent to a short extra check the buyer completes before the hold. That rule is a stand-in, not a risk model.
 
-The ticket program runs inside the API. `CHAIN_MODE` other than `memory` exits. Nothing here is sent to a public Solana cluster, and a fan is never asked for a wallet or a seed phrase. The public-chain design (escrow, a durable gate record, cancellation proof) is [docs/onchain.md](docs/onchain.md). It is not what the server runs.
+The sale rules run inside the API. `CHAIN_MODE` other than `memory` exits, and a fan is never asked for a wallet or a seed phrase. When `DEVNET_RPC` is set, opening a ticket also writes a frozen supply-1 token to Solana devnet and the ticket page links to it on the explorer. That public copy is not the program that enforces the cap. The fuller public-chain design is [docs/onchain.md](docs/onchain.md). It is not what the server runs.
 
 ## What a sale does
 
@@ -117,9 +117,10 @@ Process environment only. Copy, titles, gateway keys, and the door key live in M
 | `HOST`, `PORT` | API bind. `0.0.0.0` and `8080` in compose. `PORT` on the host also selects the site port, default `3001`. |
 | `DATABASE_URL` | MySQL. Compose uses `mysql://root:sorak@mysql:3306/sorak`. |
 | `REDIS_URL` | `redis://redis:6379` when more than one API runs. Empty uses the in-memory limiter. |
-| `DATA_DIR` | `/data` in compose. Holds `gate.key`, brand images, and `otp-outbox.log`. |
+| `DATA_DIR` | `/data` in compose. Holds `gate.key`, `devnet.key`, brand images, and `otp-outbox.log`. |
 | `SESSION_COOKIE` | Default `session`. |
 | `CHAIN_MODE` | `memory`. Any other value exits. |
+| `DEVNET_RPC` | `https://api.devnet.solana.com` writes the public ticket copy. Empty leaves the explorer link off. The fee payer is `DATA_DIR/devnet.key`. The public devnet faucet no longer airdrops over RPC, so that address needs test SOL from [faucet.solana.com](https://faucet.solana.com) before the first token can be created. |
 | `SIM_ALLOW_RESET` | `false` on a server. The laptop example allows reset. |
 | `API_URL` | Where the Next server proxies `/api`. |
 | `SECURE_COOKIE` | Set `true` to mark the session cookie `Secure`. |

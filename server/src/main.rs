@@ -1,5 +1,6 @@
 mod chain;
 mod db;
+mod devnet;
 mod error;
 mod gate;
 mod google;
@@ -67,6 +68,19 @@ async fn main() {
     });
     let mut store = Store::new(database.clone(), conn, organizers, doors, otp);
     store.seed_if_empty().expect("seed");
+    if devnet::enabled() {
+        std::thread::Builder::new().name("sorak-devnet".into()).spawn(|| {
+            match devnet::prepare() {
+                Ok(payer) => println!("devnet payer {payer}"),
+                Err(error) => {
+                    if let Ok(payer) = devnet::payer_public() {
+                        println!("devnet payer {payer}");
+                    }
+                    eprintln!("devnet: {error}");
+                }
+            }
+        }).ok();
+    }
     println!("starting the mint ledger");
     let ledger = std::sync::Arc::new(sorak::svm::Ledger::start().expect("mint ledger"));
     store.set_ledger(ledger);

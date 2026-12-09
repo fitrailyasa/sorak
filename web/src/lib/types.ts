@@ -243,6 +243,16 @@ export type DoorCode = {
   signer?: string;
 };
 
+export type DevnetCopy = {
+  cluster: string;
+  mint: string;
+  tokenAccount: string;
+  signature: string;
+  state: string;
+  explorer: string;
+  transaction: string;
+};
+
 export type TicketProof = {
   programId: string;
   cluster: string;
@@ -252,6 +262,9 @@ export type TicketProof = {
   recordState: string;
   matches: boolean;
   signer: string;
+  devnet: DevnetCopy | null;
+  devnetStatus: "off" | "pending" | "ready" | "unfunded";
+  devnetPayer: string | null;
 };
 
 export type ScanDecision = "admit" | "already_used" | "expired" | "wrong_event" | "not_valid";

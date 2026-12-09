@@ -348,6 +348,7 @@ pub fn open(url: &str) -> Result<Connection> {
     ignore_duplicate(conn.query_drop("ALTER TABLE events ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE classes ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD COLUMN devnet_json TEXT NULL"))?;
     conn.query_drop("UPDATE permissions SET surface = 'admin' WHERE permission LIKE 'admin.%'").map_err(mysql_err)?;
     conn.query_drop("ALTER TABLE events MODIFY venue VARCHAR(160) NOT NULL").map_err(mysql_err)?;
     Ok(Connection { conn: RefCell::new(conn) })

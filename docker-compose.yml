@@ -31,6 +31,7 @@ services:
       SESSION_COOKIE: ${SESSION_COOKIE:-session}
       SIM_ALLOW_RESET: ${SIM_ALLOW_RESET:-false}
       CHAIN_MODE: memory
+      DEVNET_RPC: https://api.devnet.solana.com
       DATABASE_URL: mysql://root:sorak@mysql:3306/sorak
       REDIS_URL: redis://redis:6379
     volumes:

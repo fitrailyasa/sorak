@@ -1136,14 +1136,15 @@ impl Store {
     pub fn ticket_proof(&self, session: &str, ticket_id: &str) -> ApiResult<Value> {
         valid_id(ticket_id)?;
         let fallback = self.gate.clone();
-        let (address, mint, record, signer) = self.with(|conn| {
+        let (address, mint, record, signer, number, saved_devnet) = self.with(|conn| {
             let person = require_buyer(conn, session)?;
             let ticket = load_ticket(conn, ticket_id)?;
             if !in_wallet(conn, &ticket, &person.id)? {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
             }
             let gate = gate_for(conn, &fallback)?;
-            Ok((ticket_address(&ticket), ticket.mint_address, ticket.state, gate.public_key().to_string()))
+            let saved: Option<String> = conn.query_row("SELECT devnet_json FROM tickets WHERE id = ?1", params![ticket_id], |row| row.get(0)).unwrap_or(None);
+            Ok((ticket_address(&ticket), ticket.mint_address, ticket.state, gate.public_key().to_string(), ticket.ticket_number, saved))
         })?;
         let mut chain_state: Option<&'static str> = None;
         if let Ok(Some(account)) = self.chain_account(&address) {
@@ -1154,6 +1155,18 @@ impl Store {
             }
         }
         let matches = chain_state == Some(record.as_str());
+        let previous = saved_devnet.as_deref().and_then(|text| serde_json::from_str::<Value>(text).ok());
+        let ready = previous.as_ref().is_some_and(|item| item.get("cluster").and_then(Value::as_str) == Some("devnet") && item.get("state").and_then(Value::as_str) == Some(record.as_str()) && item.get("mint").and_then(Value::as_str).is_some_and(|mint| mint.len() > 30));
+        let devnet_on = crate::devnet::enabled();
+        let devnet_payer = if devnet_on { crate::devnet::payer_public().unwrap_or_default() } else { String::new() };
+        let devnet_status = if !devnet_on {
+            "off"
+        } else if ready {
+            "ready"
+        } else {
+            crate::devnet::spawn(self.database.clone(), ticket_id.to_string(), number, record.clone(), previous.clone());
+            if crate::devnet::funding_note().contains("test SOL") { "unfunded" } else { "pending" }
+        };
         Ok(json!({
             "programId": sorak::ID.to_string(),
             "cluster": crate::gate::CLUSTER_NAME,
@@ -1162,7 +1175,10 @@ impl Store {
             "chainState": chain_state,
             "recordState": record,
             "matches": matches,
-            "signer": signer
+            "signer": signer,
+            "devnet": if ready { previous.unwrap_or(Value::Null) } else { Value::Null },
+            "devnetStatus": devnet_status,
+            "devnetPayer": if devnet_payer.is_empty() { Value::Null } else { json!(devnet_payer) }
         }))
     }
 
@@ -5238,6 +5254,8 @@ mod tests {
         assert_eq!(proof["cluster"], "memory");
         assert_eq!(proof["recordState"], "owned");
         assert_eq!(proof["matches"], false);
+        assert_eq!(proof["devnetStatus"], "off");
+        assert!(proof["devnet"].is_null());
         assert!(payload.contains(proof["programId"].as_str().unwrap()));
         assert!(payload.contains(proof["ticketAccount"].as_str().unwrap()));
         assert_eq!(store.ticket_proof(&second, &ticket_id).unwrap_err().status, StatusCode::FORBIDDEN);

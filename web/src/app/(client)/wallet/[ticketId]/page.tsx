@@ -92,15 +92,22 @@ export default function TicketPage() {
   useEffect(() => {
     if (!ticket) return;
     let cancel = false;
-    api<TicketProof>(`/api/wallet/tickets/${params.ticketId}/proof`)
-      .then((body) => {
-        if (!cancel) setProof(body);
-      })
-      .catch(() => {
-        if (!cancel) setProof(null);
-      });
+    let timer = 0;
+    const pull = () => {
+      api<TicketProof>(`/api/wallet/tickets/${params.ticketId}/proof`)
+        .then((body) => {
+          if (cancel) return;
+          setProof(body);
+          if (body.devnetStatus === "pending" || body.devnetStatus === "unfunded") timer = window.setTimeout(pull, 5000);
+        })
+        .catch(() => {
+          if (!cancel) setProof(null);
+        });
+    };
+    pull();
     return () => {
       cancel = true;
+      window.clearTimeout(timer);
     };
   }, [ticket, params.ticketId]);
 
@@ -199,8 +206,21 @@ export default function TicketPage() {
           <details className="card wt-details">
             <summary>Check details</summary>
             <p>Reference: <span className="num">{ticket.mintAddress}</span></p>
+            {proof?.devnet ? (
+              <p>
+                Solana devnet token <span className="num">{shortKey(proof.devnet.mint)}</span> is {proof.devnet.state}.{" "}
+                <a href={proof.devnet.explorer} target="_blank" rel="noreferrer">View on explorer</a>
+              </p>
+            ) : null}
+            {proof?.devnetStatus === "pending" ? <p>A public copy of this ticket is being written to Solana devnet.</p> : null}
+            {proof?.devnetStatus === "unfunded" && proof.devnetPayer ? (
+              <p>
+                The public copy needs devnet SOL on <span className="num">{proof.devnetPayer}</span>. Request it at{" "}
+                <a href="https://faucet.solana.com" target="_blank" rel="noreferrer">faucet.solana.com</a>, then open this ticket again.
+              </p>
+            ) : null}
             {proof ? <p>{proof.matches ? `In-memory program ${shortKey(proof.programId)} matches this ticket (${proof.chainState}).` : `In-memory program ${shortKey(proof.programId)} does not match this ticket yet.`}</p> : null}
-            <p>This token account is derived by the program and frozen. This is a simulation, not a real transaction.</p>
+            <p>The sale rules run in this server&apos;s in-memory program. That record is a simulation. The explorer link is the public devnet copy.</p>
           </details>
           {error ? <p className="banner">{error}</p> : null}
         </div>
