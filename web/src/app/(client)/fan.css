@@ -324,6 +324,9 @@
 .site .stub-side.wide { padding: 1.5rem; }
 .site .wt-auth { display: flex; gap: 0.5rem; align-items: flex-start; margin-top: 0.5rem; padding: 0.7rem 0.85rem; border-radius: var(--r-sm); background: var(--volt-soft); color: var(--ink); font-size: 0.85rem; line-height: 1.5; }
 .site .wt-auth svg { width: 1.1rem; height: 1.1rem; flex: none; color: var(--volt); margin-top: 0.1rem; }
+.site .wt-explorer { margin: 0.75rem 0 0; }
+.site .wt-explorer a,
+.site .wt-details a { color: var(--volt); font-weight: 700; text-decoration: underline; text-underline-offset: 0.15em; }
 .site .wt-side { display: grid; gap: 1rem; }
 .site .wt-card { gap: 0.8rem; }
 .site .wt-card .stamp { margin-top: 0.25rem; }

@@ -126,6 +126,8 @@ export default function TicketPage() {
   if (!ticket) return <p className="banner">{error}</p>;
 
   const canSell = ticket.state === "owned" && ticket.resaleAllowed && ticket.codeState !== "past";
+  const chainMint = proof?.devnet?.mint || ticket.mintAddress;
+  const chainHref = proof?.devnet?.explorer || "";
 
   return (
     <div className="fan-page wt">
@@ -156,6 +158,11 @@ export default function TicketPage() {
                 <div><dt>Starts</dt><dd className="num">{when(ticket.eventStart)}</dd></div>
               </dl>
               <p className="wt-auth"><BadgeCheckIcon aria-hidden="true" />{ticket.authenticity}</p>
+              {chainHref ? (
+                <p className="wt-explorer">
+                  <a href={chainHref} target="_blank" rel="noreferrer">View on Solana explorer</a>
+                </p>
+              ) : null}
             </div>
             <div className="stub-tear" aria-hidden="true" />
             <div className="stub-side wide">
@@ -205,11 +212,20 @@ export default function TicketPage() {
 
           <details className="card wt-details">
             <summary>Check details</summary>
-            <p>Reference: <span className="num">{ticket.mintAddress}</span></p>
+            <p>
+              Reference:{" "}
+              {chainHref ? (
+                <a className="num" href={chainHref} target="_blank" rel="noreferrer">{chainMint}</a>
+              ) : (
+                <span className="num">{ticket.mintAddress}</span>
+              )}
+            </p>
             {proof?.devnet ? (
               <p>
                 Solana devnet token <span className="num">{shortKey(proof.devnet.mint)}</span> is {proof.devnet.state}.{" "}
-                <a href={proof.devnet.explorer} target="_blank" rel="noreferrer">View on explorer</a>
+                <a href={proof.devnet.explorer} target="_blank" rel="noreferrer">Address</a>
+                {" · "}
+                <a href={proof.devnet.transaction} target="_blank" rel="noreferrer">Transaction</a>
               </p>
             ) : null}
             {proof?.devnetStatus === "pending" ? <p>A public copy of this ticket is being written to Solana devnet.</p> : null}

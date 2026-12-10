@@ -257,7 +257,12 @@ fn account_exists(account: &Pubkey) -> Result<bool, String> {
         "method": "getAccountInfo",
         "params": [account.to_string(), { "encoding": "base64" }]
     }))?;
-    Ok(!value.is_null())
+    // `result` is `{ context, value }`. A missing account has `value: null`, not a null result.
+    Ok(account_is_present(&value))
+}
+
+fn account_is_present(result: &serde_json::Value) -> bool {
+    result.get("value").is_some_and(|value| !value.is_null())
 }
 
 fn balance(account: &Pubkey) -> Result<u64, String> {
@@ -400,5 +405,13 @@ mod tests {
         ));
         assert!(revoked);
         assert!(mint_space() > 82);
+    }
+
+    #[test]
+    fn a_missing_account_info_is_not_present() {
+        let missing = serde_json::json!({ "context": { "slot": 1 }, "value": null });
+        assert!(!account_is_present(&missing));
+        let present = serde_json::json!({ "context": { "slot": 1 }, "value": { "lamports": 1 } });
+        assert!(account_is_present(&present));
     }
 }
