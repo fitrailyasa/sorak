@@ -386,16 +386,28 @@ impl Store {
         })?;
         let smtp = if channel == "email" { self.smtp_creds().ok().flatten() } else { None };
         let twilio = if channel == "phone" { self.twilio_creds().ok().flatten() } else { None };
+        let local = || {
+            if tokio::runtime::Handle::try_current().is_ok() {
+                tokio::task::block_in_place(|| deliver(self.otp.as_ref(), channel, target, &code))
+            } else {
+                deliver(self.otp.as_ref(), channel, target, &code)
+            }
+        };
         let sent = if let Some(mail) = smtp {
             let send = || otp::send_smtp(&mail, target, &code);
-            if tokio::runtime::Handle::try_current().is_ok() { tokio::task::block_in_place(send) } else { send() }
+            let mailed = if tokio::runtime::Handle::try_current().is_ok() { tokio::task::block_in_place(send) } else { send() };
+            match mailed {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    eprintln!("otp smtp failed, code kept locally: {error}");
+                    local()
+                }
+            }
         } else if let Some((sid, token, from)) = twilio {
             let send = || otp::send_twilio(&sid, &token, &from, target, &code);
             if tokio::runtime::Handle::try_current().is_ok() { tokio::task::block_in_place(send) } else { send() }
-        } else if tokio::runtime::Handle::try_current().is_ok() {
-            tokio::task::block_in_place(|| deliver(self.otp.as_ref(), channel, target, &code))
         } else {
-            deliver(self.otp.as_ref(), channel, target, &code)
+            local()
         };
         if let Err(error) = sent {
             let _ = self.with(|conn| {
@@ -762,7 +774,7 @@ impl Store {
                 host,
                 port,
                 username: text_field(&site.smtp, "username"),
-                password: text_field(&site.smtp, "password"),
+                password: compact_secret(&text_field(&site.smtp, "password")),
                 from,
                 encryption,
             }))
@@ -3850,6 +3862,7 @@ fn smtp_settings(value: Option<&Value>) -> ApiResult<Value> {
     }
     smtp["port"] = json!(port);
     smtp["encryption"] = json!(encryption);
+    smtp["password"] = json!(compact_secret(&text_field(&smtp, "password")));
     Ok(smtp)
 }
 
@@ -4143,6 +4156,10 @@ fn admin_count(conn: &Connection) -> ApiResult<i64> {
 
 fn text_field(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
+}
+
+fn compact_secret(value: &str) -> String {
+    value.chars().filter(|item| !item.is_whitespace()).collect()
 }
 
 fn object_text(value: Option<&Value>, keys: &[&str]) -> ApiResult<Value> {
