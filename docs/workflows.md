@@ -193,7 +193,7 @@ flowchart TD
 
 ## WF-4. Sale opens and AI screens the attempt
 
-**Purpose.** Decide whether this attempt may pay, must prove itself further, or must buy fewer tickets.
+**Purpose.** Decide whether this attempt may pay, must prove itself further, or must buy fewer tickets. The fan-facing step is titled Quick check. The system still analyzes the attempt for bots and scalper clusters.
 
 **Starts when.** A verified buyer chooses a class and a quantity on an event whose sale window is open.
 
@@ -201,9 +201,11 @@ flowchart TD
 
 ### What screening looks at
 
+The check still detects scalpers. It scores the attempt, it does not label the person, and it never closes the account. A matching pattern becomes step-up, a lower quantity, or both. The group id is stored for the organizer summary in WF-8. Other buyers do not see that record.
+
 - Timing of the session that is far from human behavior, including automated checkout speed
 - Several accounts sharing a device or a network
-- Repeated buy patterns from accounts that cluster
+- Repeated buy patterns from accounts that cluster, the usual shape of a scalper ring
 - Registration details that cluster with those accounts
 
 ### Outcomes
@@ -365,8 +367,10 @@ The program stores the cap on the class and the asking price on the ticket. The 
 3. On allow (and after any step-up), the ticket moves from `Listed` to `Held` for the resale buyer. The hold timer starts.
 4. Checkout shows the listing price in IDR, which is already within the cap.
 5. On payment success, the program moves the same NFT from the seller’s frozen account to the buyer’s program-derived account. State returns to `Owned`. History appends a resale line: previous holder, new holder, the stored asking price, time. The seller’s account no longer holds the token.
-6. The previous holder no longer sees a usable ticket. They see that it sold, at the recorded price.
-7. On payment failure or timeout, the ticket returns to `Listed` if the seller has not cancelled.
+6. The previous holder no longer has a usable ticket. In Past on My tickets the same ticket reads Sold, with the listing price owed or already transferred. Opening it shows that amount and a link to Payouts. The door code stays with the new holder.
+7. That same listing price is owed to the previous holder. The row keeps the payment mode of the checkout (`sandbox` or `production`). The buyer already paid that price through the active gateway into the merchant account. Until WF-9, the full recorded price is owed. There is no second charge and no disbursement call.
+8. The seller saves one bank account. An admin transfers the owed amount and records a reference. The row then reads `sent`. A payout already sent is not sent again. The same ticket and checkout cannot create a second payout. Sandbox uses the same record and does not move money at a bank. The seller and the admin each see only the active gateway mode.
+9. On payment failure or timeout, the ticket returns to `Listed` if the seller has not cancelled. No payout is written.
 
 ### Cancel
 
@@ -378,6 +382,7 @@ If the ticket is `Listed` and not `Held`, the seller may cancel. State returns t
 - It does not leave the token account thawed, and it does not send the NFT to an outside wallet.
 - It does not leave the seller with a working copy of the code.
 - It does not accept a side contract. Off-platform extra payments are outside sorak. The recorded price is the stored listing price, and only that price can later feed a royalty.
+- It does not pay the seller through the gateway. The gateway collects the listing price. The seller is paid by the recorded bank transfer above.
 
 **Target.** Resale money moves into a program escrow and settlement is atomic with the ticket move. The buyer's checkout creates the order and holds the ticket; funding moves the stablecoin; anyone can settle, expire an unfunded order, or refund after the deadline without platform approval. The order states, races, fixed rate, and new instructions are in [onchain](onchain.md). The current flow in this section stays as the fallback while escrow is not shipped.
 
@@ -490,7 +495,7 @@ flowchart TD
 4. The split base is the on-platform price only. A premium paid on another app is not visible and is not royalty-bearing.
 5. The seller sees the estimate of proceeds after royalty before they confirm the listing.
 
-Until this ships, the full recorded resale price settles to the seller, minus any platform fee the checkout already disclosed.
+Until this ships, the full recorded resale price is owed to the seller, minus any platform fee the checkout already disclosed. The seller payout in WF-6 records that amount and the admin transfer. It does not split a royalty.
 
 ---
 

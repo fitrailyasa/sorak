@@ -98,6 +98,11 @@ export default function MyTicketsPage() {
 }
 
 function stateLine(ticket: TicketView) {
+  if (ticket.state === "sold") {
+    const amount = idr(ticket.payoutAmount ?? 0);
+    if (ticket.payoutStatus === "sent") return { text: `Sold · transferred ${amount}`, tone: "on" };
+    return { text: `Sold · owed ${amount}`, tone: "soon" };
+  }
   if (ticket.confirming) return { text: "Payment received. Ownership is still being recorded.", tone: "soon" };
   if (ticket.state === "listed") return { text: `Listed ${idr(ticket.listingPrice ?? 0)}`, tone: "soon" };
   if (ticket.state === "redeemed") return { text: "Already used", tone: "closed" };

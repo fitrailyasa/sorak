@@ -5,7 +5,7 @@ import { Anton, DM_Mono, Inter_Tight } from "next/font/google";
 import { m } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ReceiptIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
+import { ArrowLeftIcon, CalendarDaysIcon, KeyIcon, LandmarkIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ReceiptIcon, SettingsIcon, SunIcon, TagsIcon, TicketIcon, UsersIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -98,6 +98,7 @@ const links = [
   { href: "/admin/categories", label: "Categories", icon: TagsIcon, any: ["view-category", "create-category", "edit-category", "delete-category", "admin.catalog"] },
   { href: "/admin/tickets", label: "Tickets", icon: TicketIcon, any: ["view-ticket", "create-ticket", "edit-ticket", "delete-ticket", "admin.catalog"] },
   { href: "/admin/transactions", label: "Transactions", icon: ReceiptIcon, any: ["view-dashboard"] },
+  { href: "/admin/payouts", label: "Payouts", icon: LandmarkIcon, any: ["view-dashboard"] },
   { href: "/admin/users", label: "Users", icon: UsersIcon, any: ["view-user", "create-user", "edit-user", "delete-user", "impersonate-user", "admin.users"] },
   { href: "/admin/settings", label: "Settings", icon: SettingsIcon, any: ["view-settings", "edit-settings", "admin.settings"] },
   { href: "/admin/roles", label: "Roles", icon: KeyIcon, any: ["view-role", "create-role", "edit-role", "delete-role", "admin.roles"] },

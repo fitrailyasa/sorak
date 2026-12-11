@@ -28,7 +28,7 @@ Every primary and resale attempt is scored before a hold starts.
 
 Uses: `POST /api/checkout/screen`. Outcomes are `allow`, `step-up`, and `limit`. The attempt row stores the outcome, the allowed quantity, and a group id when the attempt joined a cluster. The organizer overview reads those counts.
 
-Notes: there is no banned outcome. A low-risk buyer sees no risk language. The current scorer is a stand-in, in this order: over stock or over the personal cap returns `limit`; a phone ending in `99` that has not passed step-up returns `step-up`; otherwise `allow`. A hold is refused when a required step-up was skipped. WF-4 and WF-8.
+Notes: there is no banned outcome. The fan-facing name of this step is Quick check. A low-risk buyer sees no risk language. The scorer still detects scalper patterns: automated timing, many accounts on one device or network, repeated buys that cluster, and registration details that cluster with them. A match is stepped up or limited, and the group id feeds the organizer summary. The current stand-in runs in this order: over stock or over the personal cap returns `limit`; a phone ending in `99` that has not passed step-up returns `step-up`; otherwise `allow`. A hold is refused when a required step-up was skipped. WF-4 and WF-8.
 
 ### Checkout and the ticket wallet
 

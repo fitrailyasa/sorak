@@ -139,6 +139,8 @@ async fn main() {
         .route("/api/admin/dashboard", get(admin_dashboard))
         .route("/api/admin/transactions", get(admin_transactions))
         .route("/api/admin/transactions/{transactionId}", axum::routing::delete(delete_admin_transaction))
+        .route("/api/admin/payouts", get(admin_payouts))
+        .route("/api/admin/payouts/{payoutId}/send", post(send_payout))
         .route("/api/admin/tickets/{ticketId}", axum::routing::patch(save_admin_ticket).delete(delete_admin_ticket))
         .route("/api/step-up", post(step_up))
         .route("/api/events", get(events))
@@ -161,6 +163,7 @@ async fn main() {
         .route("/api/wallet/tickets/{ticketId}/code", get(door_code))
         .route("/api/wallet/tickets/{ticketId}/proof", get(ticket_proof))
         .route("/api/tickets/{ticketId}/listing", post(list_ticket).delete(cancel_listing))
+        .route("/api/payouts", get(payouts).put(save_payout_account))
         .route("/api/organizer/dashboard", get(organizer_dashboard))
         .route("/api/organizer/events", get(organizer_events).post(create_event))
         .route("/api/organizer/events/{eventId}", get(organizer_event).patch(patch_event))
@@ -560,6 +563,16 @@ async fn delete_admin_transaction(State(app): State<std::sync::Arc<App>>, header
     Ok(Json(app.store.admin_delete_transaction(&require_session(&app, &headers)?, &transaction_id)?))
 }
 
+async fn admin_payouts(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_payouts(&require_session(&app, &headers)?, &query.q, &query.status, &query.page, &query.page_size)?))
+}
+
+async fn send_payout(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(payout_id): Path<String>, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-write", 30)?;
+    Ok(Json(app.store.send_payout(&require_session(&app, &headers)?, &payout_id, &body)?))
+}
+
 async fn create_admin_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-write", 30)?;
     Ok(Json(app.store.admin_create_ticket(&require_session(&app, &headers)?, &body)?))
@@ -915,6 +928,16 @@ async fn list_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap,
 async fn cancel_listing(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
     limited(&app, &headers, "listing", "", 20, Duration::from_secs(600))?;
     Ok(Json(app.store.cancel_listing(&require_session(&app, &headers)?, &ticket_id)?))
+}
+
+async fn payouts(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.payouts(&require_session(&app, &headers)?)?))
+}
+
+async fn save_payout_account(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Body(body): Body) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "listing", "", 20, Duration::from_secs(600))?;
+    Ok(Json(app.store.save_payout_account(&require_session(&app, &headers)?, &body)?))
 }
 
 async fn organizer_dashboard(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {

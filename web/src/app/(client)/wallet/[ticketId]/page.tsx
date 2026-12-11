@@ -181,6 +181,19 @@ export default function TicketPage() {
             </div>
           ) : null}
 
+          {ticket.state === "sold" ? (
+            <div className="card wt-card">
+              <p className="fan-kicker">Sold</p>
+              <p>
+                This ticket has moved to the buyer.
+                {ticket.payoutStatus === "sent"
+                  ? <> The transfer of <span className="num wt-price">{idr(ticket.payoutAmount ?? 0)}</span> is recorded.</>
+                  : <> <span className="num wt-price">{idr(ticket.payoutAmount ?? 0)}</span> is owed to you.</>}
+              </p>
+              <Link className="stamp" href="/payouts">Payouts</Link>
+            </div>
+          ) : null}
+
           {ticket.state === "listed" ? (
             <div className="card wt-card">
               <p className="fan-kicker"><TagIcon aria-hidden="true" /> On resale</p>

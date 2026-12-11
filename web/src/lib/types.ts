@@ -2,7 +2,7 @@ export type Role = "buyer" | "organizer" | "door" | "admin";
 
 export type IdentityMethod = "face" | "linked-account";
 
-export type TicketState = "issued" | "held" | "owned" | "listed" | "redeemed";
+export type TicketState = "issued" | "held" | "owned" | "listed" | "redeemed" | "sold";
 
 export type HoldStatus = "open" | "paid" | "failed" | "expired" | "cancelled" | "confirming";
 
@@ -229,6 +229,9 @@ export type TicketView = {
   codeState: "early" | "hidden" | "live" | "redeemed" | "past";
   codePayload?: string | null;
   codeExpiresAt?: string | null;
+  sold?: boolean;
+  payoutStatus?: "owed" | "sent" | null;
+  payoutAmount?: number | null;
 };
 
 export type TicketDetail = TicketView & {

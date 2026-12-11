@@ -569,6 +569,27 @@ CREATE TABLE IF NOT EXISTS transaction_history (
     INDEX transaction_history_time (time),
     INDEX transaction_history_mode (mode)
 );
+CREATE TABLE IF NOT EXISTS payout_accounts (
+    person_id VARCHAR(80) PRIMARY KEY,
+    bank VARCHAR(40) NOT NULL,
+    account_name VARCHAR(80) NOT NULL,
+    account_number VARCHAR(20) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payouts (
+    id VARCHAR(80) PRIMARY KEY,
+    person_id VARCHAR(80) NOT NULL,
+    hold_id VARCHAR(80) NOT NULL,
+    ticket_id VARCHAR(80) NOT NULL,
+    amount BIGINT NOT NULL,
+    mode VARCHAR(20) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    reference VARCHAR(80) NULL,
+    time VARCHAR(40) NOT NULL,
+    sent_at VARCHAR(40) NULL,
+    UNIQUE KEY payouts_ticket_hold (ticket_id, hold_id),
+    INDEX payouts_person_mode (person_id, mode),
+    INDEX payouts_mode_status (mode, status)
+);
 CREATE TABLE IF NOT EXISTS settings (
     id VARCHAR(40) PRIMARY KEY,
     title VARCHAR(80) NOT NULL,

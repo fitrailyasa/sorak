@@ -475,6 +475,13 @@
 .site a.org-stat { text-decoration: none; color: inherit; }
 .site .org-path .org-stat em { font-style: normal; font-size: 0.75rem; color: var(--ink-soft); }
 .site .org-path .org-stat:first-child em { color: var(--ink-soft); }
+.site .org-money { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.site .org-money .org-stat:first-child { background: var(--paper); color: var(--ink); border-color: var(--line); }
+.site .org-money .org-stat:first-child > span,
+.site .org-money .org-stat:first-child em { color: var(--ink-soft); }
+.site .org-money .org-stat:first-child b .num { color: var(--ink); }
+.site .org-money .org-stat b .num { font-size: clamp(1.15rem, 2.4vw, 1.8rem); }
+.site .org-money .org-stat em { font-style: normal; font-size: 0.75rem; color: var(--ink-soft); }
 .site .org-next { margin: 0; }
 .site .org-next a { color: var(--volt); font-weight: 700; }
 .site .org-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
@@ -558,3 +565,20 @@
 .site .evd-facts dd.num { font-size: 0.95rem; }
 .site .evd-opt-facts li.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
 .site .mini-stub-main h3, .site .evd-opt-head h3 { font-family: var(--f-body); }
+
+.site .pay-money { display: grid; gap: 0.85rem; }
+.site .pay-money div { display: grid; gap: 0.2rem; }
+.site .pay-money span { color: var(--ink-soft); font-size: 0.82rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.site .pay-money b { font-size: 1.6rem; }
+.site .pay-money p, .site .pay-saved { margin: 0; color: var(--ink-soft); }
+.site .pay-form { align-items: end; }
+.site .pay-saved { grid-column: 1 / -1; color: var(--ink); font-weight: 600; }
+.site .pay-list { display: grid; gap: 0.75rem; }
+.site .pay-list h2 { font-size: 1.15rem; }
+.site .pay-row { gap: 0.35rem; }
+.site .pay-row div { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+@media (min-width: 800px) {
+  .site .pay-form { grid-template-columns: 1fr 1fr 1fr auto; }
+  .site .pay-money { grid-template-columns: 1fr 1fr; }
+  .site .pay-money p { grid-column: 1 / -1; }
+}

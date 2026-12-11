@@ -34,8 +34,6 @@ type TransactionPage = {
   transactions: Transaction[];
   total: number;
   mode?: string;
-  sandbox?: number;
-  production?: number;
 };
 
 const statuses = ["open", "confirming", "paid", "failed", "cancelled", "expired"];
@@ -47,8 +45,6 @@ export default function TransactionsPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [mode, setMode] = useState("");
-  const [sandbox, setSandbox] = useState(0);
-  const [production, setProduction] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [error, setError] = useState("");
@@ -57,11 +53,8 @@ export default function TransactionsPage() {
   const grants = useGrants();
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const statusParam = params.get("status");
-    const modeParam = params.get("mode");
+    const statusParam = new URLSearchParams(window.location.search).get("status");
     if (statusParam && statuses.includes(statusParam)) setStatus(statusParam);
-    if (modeParam === "sandbox" || modeParam === "production") setMode(modeParam);
   }, []);
 
   useEffect(() => {
@@ -79,18 +72,15 @@ export default function TransactionsPage() {
     if (!grants.ready || !grants.can("view-dashboard")) return;
     const params = new URLSearchParams({ q: search, page: String(page), pageSize: String(pageSize) });
     if (status !== "all") params.set("status", status);
-    if (mode) params.set("mode", mode);
     api<TransactionPage>(`/api/admin/transactions?${params}`)
       .then((body) => {
         setRows(body.transactions);
         setTotal(body.total);
-        setSandbox(typeof body.sandbox === "number" ? body.sandbox : body.total);
-        setProduction(typeof body.production === "number" ? body.production : 0);
-        setMode((current) => current || body.mode || "sandbox");
+        setMode(body.mode === "production" ? "production" : "sandbox");
         setError("");
       })
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
-  }, [grants.ready, search, status, mode, page, pageSize, reload]);
+  }, [grants.ready, search, status, page, pageSize, reload]);
 
   async function remove(row: Transaction) {
     const yes = await confirmAlert("Delete transaction", "Delete this sandbox transaction? This cannot be undone.");
@@ -113,6 +103,7 @@ export default function TransactionsPage() {
     <div className="grid gap-4">
       <div className="page-head">
         <h1 className="text-2xl font-semibold">Transactions</h1>
+        {mode ? <p className="text-sm capitalize text-muted-foreground">{mode}</p> : null}
       </div>
       {grants.ready && !grants.can("view-dashboard") ? <Notice>You do not have permission.</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
@@ -120,16 +111,6 @@ export default function TransactionsPage() {
         <Label className="grid min-w-0 gap-1.5">
           Search
           <Input value={draft} placeholder="Buyer, event, or checkout" onChange={(event) => setDraft(event.target.value)} />
-        </Label>
-        <Label className="grid min-w-0 gap-1.5">
-          Environment
-          <Select value={mode || "sandbox"} onValueChange={(value) => { setMode(value === "production" ? "production" : "sandbox"); setPage(1); }}>
-            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="sandbox">Sandbox ({sandbox})</SelectItem>
-              <SelectItem value="production">Production ({production})</SelectItem>
-            </SelectContent>
-          </Select>
         </Label>
         <Label className="grid min-w-0 gap-1.5">
           Status
@@ -163,7 +144,6 @@ export default function TransactionsPage() {
               <TableHead>Category</TableHead>
               <TableHead>Kind</TableHead>
               <TableHead>Amount</TableHead>
-              <TableHead>Environment</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Summary</TableHead>
               <TableHead>Reference</TableHead>
@@ -187,7 +167,6 @@ export default function TransactionsPage() {
                 <TableCell>{row.categoryName ?? "—"}</TableCell>
                 <TableCell>{row.kind}</TableCell>
                 <TableCell>{idr(row.amount)}</TableCell>
-                <TableCell>{row.mode}</TableCell>
                 <TableCell><ToneBadge tone={row.status}>{row.status}</ToneBadge></TableCell>
                 <TableCell>{row.summary}</TableCell>
                 <TableCell>{row.reference ?? "—"}</TableCell>

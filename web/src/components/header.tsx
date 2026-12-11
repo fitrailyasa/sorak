@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { DownloadIcon, MenuIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, DownloadIcon, EllipsisVerticalIcon, LandmarkIcon, LogOutIcon, MenuIcon, TicketIcon, XIcon } from "lucide-react";
 import { m, useMotionValueEvent, useScroll } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { publishAuth } from "@/components/auth-sync";
 import { BrandMark } from "@/components/brand-mark";
@@ -12,15 +12,6 @@ import { api } from "@/lib/api-client";
 import type { PersonView } from "@/lib/types";
 
 type Grant = { key: string; surface: "client" | "admin" };
-
-function DownloadLink({ href }: { href: string }) {
-  if (!href.trim()) return null;
-  return (
-    <a className="hd-icon" href={href} target="_blank" rel="noopener noreferrer" aria-label="Download">
-      <DownloadIcon aria-hidden="true" size={18} />
-    </a>
-  );
-}
 
 function NavLink({ href, label, active }: { href: string; label: string; active: boolean }) {
   return (
@@ -34,6 +25,8 @@ function NavLink({ href, label, active }: { href: string; label: string; active:
 export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: string; logo?: string; downloadUrl?: string }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLSpanElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [person, setPerson] = useState<PersonView | null | undefined>(undefined);
   const [grants, setGrants] = useState<Grant[]>([]);
@@ -56,7 +49,24 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
 
   useEffect(() => {
     setOpen(false);
+    setAccountOpen(false);
   }, [path]);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    function onPointer(event: MouseEvent) {
+      if (!accountRef.current?.contains(event.target as Node)) setAccountOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setAccountOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [accountOpen]);
 
   async function stopImpersonating() {
     await api("/api/admin/impersonate/stop", { method: "POST" });
@@ -72,11 +82,11 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
   const links = [
     { href: "/events", label: "Events", show: true },
     { href: "/#how-it-works", label: "How It Works", show: true },
+    { href: "/admin", label: "Dashboard", show: admin },
     { href: "/#resale-rules", label: "Resale Rules", show: true },
     { href: "/my-tickets", label: "My tickets", show: client("tickets.buy") },
     { href: "/organizer", label: "Organizer", show: client("events.manage") },
     { href: "/door", label: "Door", show: client("door.scan") },
-    { href: "/admin", label: "Admin", show: admin },
   ].filter((item) => item.show);
 
   return (
@@ -96,30 +106,47 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
               <NavLink key={item.href} href={item.href} label={item.label} active={path === item.href || path.startsWith(`${item.href}/`)} />
             ))}
           </nav>
-          {person ? (
-            <span className="hd-actions">
-              <span className="hd-name">{person.displayName || person.phone}</span>
-              {impersonating ? (
-                <button type="button" className="hd-btn ghost" onClick={() => void stopImpersonating()}>
-                  Back to admin
-                </button>
-              ) : null}
-              <button type="button" className="hd-btn ghost" onClick={logOut}>
-                Logout
+          {person !== undefined ? (
+            <span className="hd-actions" data-open={accountOpen || undefined} ref={accountRef}>
+              {person ? <span className="hd-name">{person.displayName || person.phone}</span> : <Link className="hd-btn ghost" href="/login">Login</Link>}
+              <button type="button" className="hd-more" aria-expanded={accountOpen} aria-controls="account-menu" onClick={() => setAccountOpen((value) => !value)}>
+                <EllipsisVerticalIcon aria-hidden="true" size={18} />
+                <span className="sr">More</span>
               </button>
-              <Link className="hd-btn solid" href="/events">Browse Concerts</Link>
-              <DownloadLink href={downloadUrl} />
-            </span>
-          ) : person === null ? (
-            <span className="hd-actions">
-              <Link className="hd-btn ghost" href="/login">Login</Link>
-              <Link className="hd-btn solid" href="/events">Browse Concerts</Link>
-              <DownloadLink href={downloadUrl} />
+              <div className="hd-account" id="account-menu">
+                {downloadUrl.trim() ? (
+                  <a href={downloadUrl} target="_blank" rel="noopener noreferrer" onClick={() => setAccountOpen(false)}>
+                    <DownloadIcon aria-hidden="true" size={16} />
+                    Download
+                  </a>
+                ) : null}
+                {person && client("tickets.buy") ? (
+                  <Link href="/payouts" onClick={() => setAccountOpen(false)}>
+                    <LandmarkIcon aria-hidden="true" size={16} />
+                    Payouts
+                  </Link>
+                ) : null}
+                {person ? (
+                  <button type="button" onClick={() => void logOut()}>
+                    <LogOutIcon aria-hidden="true" size={16} />
+                    Logout
+                  </button>
+                ) : null}
+                <Link href="/events" onClick={() => setAccountOpen(false)}>
+                  <TicketIcon aria-hidden="true" size={16} />
+                  Browse Concerts
+                </Link>
+                {impersonating ? (
+                  <button type="button" onClick={() => void stopImpersonating()}>
+                    <ArrowLeftIcon aria-hidden="true" size={16} />
+                    Back to admin
+                  </button>
+                ) : null}
+              </div>
             </span>
           ) : (
             <span className="hd-actions">
               <span className="hd-wait" aria-hidden="true" />
-              <DownloadLink href={downloadUrl} />
             </span>
           )}
         </div>

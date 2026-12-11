@@ -49,7 +49,7 @@ test("registration offers buyer or organizer and opens My tickets", async ({ pag
   await expect(page.getByRole("link", { name: "My tickets" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Organizer" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Door" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Admin" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Dashboard" })).toHaveCount(0);
 });
 
 test("sale states and the seeded buyer header match the catalog", async ({ page }) => {
@@ -193,6 +193,7 @@ test("admin users, the theme dialog, and impersonation stay on the right surface
   await page.getByRole("row", { name: /Studio Laut/ }).getByRole("button", { name: "Impersonate" }).click();
   await impersonated;
   await page.waitForURL(/\/organizer/, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await page.getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("button", { name: "Back to admin" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Organizer" })).toBeVisible();
   await page.getByRole("button", { name: "Back to admin" }).click();

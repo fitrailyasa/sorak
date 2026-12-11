@@ -85,7 +85,7 @@ function LoginSim({ active }: { active: boolean }) {
   );
 }
 
-/* 02 · Quick check: allow, step-up, or limit. Never a ban. */
+/* 02 · Quick check: allow, step-up, or limit. The check still runs. */
 function CheckSim({ active }: { active: boolean }) {
   const t = useElapsed(active);
   const lanes = [
@@ -115,7 +115,7 @@ function CheckSim({ active }: { active: boolean }) {
             </li>
           ))}
         </ul>
-        <p className="hw-note">No ban outcome. A check is never an accusation.</p>
+        <p className="hw-note">A check is never an accusation.</p>
       </div>
     </Stage>
   );
@@ -240,7 +240,7 @@ const STEPS: ElasticItem[] = [
     id: "02",
     title: "Quick check",
     category: "Before payment",
-    body: "Every purchase attempt is checked before payment. Most fans go straight through; some get one extra check or a smaller quantity. Never a ban.",
+    body: "Every purchase attempt is checked before payment. Most fans go straight through. Some get one extra check or a smaller quantity. The score never closes the account.",
     render: (active) => <CheckSim active={active} />,
   },
   {

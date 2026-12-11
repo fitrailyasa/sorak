@@ -99,7 +99,7 @@ Buyers are the primary user of the public website. Organizers are the primary us
 - Let an organizer publish an event, a fixed allotment, a face price, a per-person cap, and a resale cap.
 - Issue each seat in that allotment as a unique ticket with a recorded owner.
 - Require a registered account before purchase. The registration name is the door name.
-- Score every purchase attempt and route it to checkout, step-up, or a reduced quantity.
+- Score every purchase attempt and route it to checkout, step-up, or a reduced quantity. The fan-facing step is Quick check. The score still detects bots and scalper clusters: automated timing, shared device or network, repeated buys, and registration details that cluster. It does not close the account, and the interface does not call the person a scalper.
 - Take payment in IDR and place the ticket in the buyer’s wallet.
 - Allow resale only on sorak, at or below the cap, with ownership moving to the new buyer.
 - Admit the holder with a rotating QR and reject screenshots, wrong events, and second scans.

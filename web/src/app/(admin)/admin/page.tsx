@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Notice, ToneBadge } from "@/app/(admin)/admin/chrome";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api-client";
+import { idr } from "@/lib/format";
 import { useGrants } from "@/lib/grants";
 
 type Counts = { open: number; confirming: number; paid: number; failed: number; cancelled: number; expired: number };
@@ -23,6 +24,7 @@ type Dash = {
   tickets?: { issued: number; held: number; owned: number; listed: number; redeemed: number };
   risk?: { allowed: number; steppedUp: number; limited: number; sentence: string };
   payments?: { sandbox: Counts; production: Counts; activeMode: string };
+  revenue?: { sandbox: number; production: number; activeMode: string };
   accounts?: { total: number; unverified: number };
 };
 
@@ -59,7 +61,7 @@ export default function AdminHome() {
   }, [grants.ready]);
 
   const payments = dash?.payments;
-  const modes = payments ? (payments.activeMode === "production" ? ["production", "sandbox"] : ["sandbox", "production"]) : [];
+  const payMode = payments?.activeMode === "production" ? "production" : "sandbox";
   let card = 0;
 
   return (
@@ -108,26 +110,35 @@ export default function AdminHome() {
       {payments ? (
         <section className="grid gap-3">
           <h2 className="text-base font-semibold">Where the money and the accounts are</h2>
-          {modes.map((mode) => (
-            <div key={mode} className="grid gap-3">
-              <h3 className="text-sm font-medium capitalize text-muted-foreground">{mode}</h3>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-                {payStatuses.map((status) => {
-                  const bucket = mode === "production" ? payments.production : payments.sandbox;
-                  return (
-                    <CountLink
-                      key={`${mode}-${status}`}
-                      index={card++}
-                      href={`/admin/transactions?status=${status}&mode=${mode}`}
-                      label={status}
-                      hint="Not added across environments"
-                      value={bucket[status].toLocaleString("en-US")}
-                    />
-                  );
-                })}
+          <div className="grid gap-3">
+            <h3 className="text-sm font-medium capitalize text-muted-foreground">{payMode}</h3>
+            {dash?.revenue ? (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <CountLink
+                  index={card++}
+                  href="/admin/transactions?status=paid"
+                  label="Collected"
+                  hint="Paid checkouts in the active payment mode"
+                  value={idr(payMode === "production" ? dash.revenue.production : dash.revenue.sandbox)}
+                />
               </div>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+              {payStatuses.map((status) => {
+                const bucket = payMode === "production" ? payments.production : payments.sandbox;
+                return (
+                  <CountLink
+                    key={status}
+                    index={card++}
+                    href={`/admin/transactions?status=${status}`}
+                    label={status}
+                    hint="Active payment mode"
+                    value={bucket[status].toLocaleString("en-US")}
+                  />
+                );
+              })}
             </div>
-          ))}
+          </div>
           {dash?.accounts ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <CountLink index={card++} href="/admin/users" label="Accounts" hint="Every person" value={dash.accounts.total.toLocaleString("en-US")} />

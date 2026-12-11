@@ -194,7 +194,7 @@ impl Store {
     pub fn reset(&self) -> ApiResult<Value> {
         self.with(|conn| {
             conn.execute_batch(
-                "DELETE FROM transaction_history; DELETE FROM payments; DELETE FROM attempts; DELETE FROM history; DELETE FROM holds; DELETE FROM tickets; DELETE FROM classes; DELETE FROM events; DELETE FROM otps; DELETE FROM pending; DELETE FROM sessions; DELETE FROM people;",
+                "DELETE FROM payouts; DELETE FROM payout_accounts; DELETE FROM transaction_history; DELETE FROM payments; DELETE FROM attempts; DELETE FROM history; DELETE FROM holds; DELETE FROM tickets; DELETE FROM classes; DELETE FROM events; DELETE FROM otps; DELETE FROM pending; DELETE FROM sessions; DELETE FROM people;",
             ).map_err(db_err)?;
             crate::seed::apply(conn).map_err(db_err)?;
             Ok(json!({ "reset": true }))
@@ -1083,10 +1083,11 @@ impl Store {
             let mut upcoming = Vec::new();
             let mut past = Vec::new();
             for ticket in tickets {
-                let view = ticket_view(conn, &ticket, &gate)?;
+                let view = ticket_view(conn, &ticket, &gate, Some(&person.id))?;
                 let ended = parse_time(view.get("eventEnd").and_then(Value::as_str).unwrap_or(""))? < now;
                 let redeemed = ticket.state == "redeemed";
-                if !redeemed && !ended { upcoming.push(view); } else { past.push(view); }
+                let sold = view.get("sold").and_then(Value::as_bool).unwrap_or(false);
+                if !redeemed && !ended && !sold { upcoming.push(view); } else { past.push(view); }
             }
             Ok(json!({ "upcoming": upcoming, "past": past }))
         })
@@ -1102,7 +1103,7 @@ impl Store {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
             }
             let gate = gate_for(conn, &fallback)?;
-            let mut view = ticket_view(conn, &ticket, &gate)?;
+            let mut view = ticket_view(conn, &ticket, &gate, Some(&person.id))?;
             view["authenticity"] = json!("This ticket is unique. Ownership is recorded.");
             view["history"] = json!(history_of(conn, ticket_id)?);
             Ok(view)
@@ -1237,7 +1238,7 @@ impl Store {
             save_ticket(&tx, &ticket)?;
             add_history(&tx, &ticket.id, "listed", &format!("Listed for resale at {price}."))?;
             let gate = gate_for(&tx, &fallback)?;
-            let view = ticket_view(&tx, &ticket, &gate)?;
+            let view = ticket_view(&tx, &ticket, &gate, Some(&person.id))?;
             tx.commit().map_err(db_err)?;
             Ok(view)
         })
@@ -1266,7 +1267,7 @@ impl Store {
             ticket.listing_price = None;
             save_ticket(&tx, &ticket)?;
             let gate = gate_for(&tx, &fallback)?;
-            let view = ticket_view(&tx, &ticket, &gate)?;
+            let view = ticket_view(&tx, &ticket, &gate, Some(&person.id))?;
             tx.commit().map_err(db_err)?;
             Ok(view)
         })
@@ -1296,6 +1297,7 @@ impl Store {
                 "events": events,
                 "tickets": tickets,
                 "risk": risk,
+                "revenue": paid_revenue(conn, Some(&person.id))?,
                 "nextDoor": next_door(conn, &person.id)?
             }))
         })
@@ -1970,6 +1972,91 @@ impl Store {
         })
     }
 
+    pub fn payouts(&self, session: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            seller_payouts(conn, &person.id)
+        })
+    }
+
+    pub fn save_payout_account(&self, session: &str, body: &Value) -> ApiResult<Value> {
+        let bank = payout_bank(body.get("bank"))?;
+        let account_name = require_name(body.get("accountName"))?;
+        let account_number = payout_account_number(body.get("accountNumber"))?;
+        self.with(|conn| {
+            let person = require_buyer(conn, session)?;
+            conn.execute(
+                "INSERT INTO payout_accounts (person_id, bank, account_name, account_number) VALUES (?1, ?2, ?3, ?4) ON DUPLICATE KEY UPDATE bank = VALUES(bank), account_name = VALUES(account_name), account_number = VALUES(account_number)",
+                params![person.id, bank, account_name, account_number],
+            ).map_err(db_err)?;
+            seller_payouts(conn, &person.id)
+        })
+    }
+
+    pub fn admin_payouts(&self, session: &str, q: &str, status: &str, page: &str, page_size: &str) -> ApiResult<Value> {
+        let (q, page, page_size) = list_page(q, page, page_size)?;
+        let status = payout_status_filter(status)?;
+        self.with(|conn| {
+            require_any(conn, session, &["view-dashboard"])?;
+            let mode = active_payment_mode(conn)?;
+            let (limit, offset) = page_window(page, page_size)?;
+            let pattern = like_contains(&q);
+            let shared = "py.mode = ?1 AND (?2 = '' OR py.status = ?2) AND (LOWER(IFNULL(p.display_name, '')) LIKE ?3 OR LOWER(IFNULL(p.email, '')) LIKE ?3 OR LOWER(IFNULL(e.name, '')) LIKE ?3 OR LOWER(IFNULL(t.ticket_number, '')) LIKE ?3 OR LOWER(IFNULL(a.bank, '')) LIKE ?3 OR LOWER(IFNULL(py.reference, '')) LIKE ?3)";
+            let from_sql = format!("FROM payouts py LEFT JOIN people p ON p.id = py.person_id LEFT JOIN tickets t ON t.id = py.ticket_id LEFT JOIN events e ON e.id = t.event_id LEFT JOIN payout_accounts a ON a.person_id = py.person_id WHERE {shared}");
+            let (owed, sent): (i64, i64) = conn.query_row(
+                "SELECT COALESCE(SUM(CASE WHEN status = 'owed' THEN amount ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'sent' THEN amount ELSE 0 END), 0) FROM payouts WHERE mode = ?1",
+                params![mode],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).map_err(db_err)?;
+            let total: i64 = conn.query_row(&format!("SELECT COUNT(*) {from_sql}"), params![mode, status, pattern], |row| row.get(0)).map_err(db_err)?;
+            let stmt = conn.prepare(&format!(
+                "SELECT py.id, py.time, py.status, py.amount, IFNULL(p.display_name, ''), IFNULL(p.email, ''), IFNULL(e.name, ''), IFNULL(t.ticket_number, ''), IFNULL(a.bank, ''), IFNULL(a.account_name, ''), IFNULL(a.account_number, ''), IFNULL(py.reference, ''), IFNULL(py.sent_at, ''), py.mode {from_sql} ORDER BY py.time DESC, py.id DESC LIMIT {limit} OFFSET {offset}"
+            )).map_err(db_err)?;
+            let payouts = stmt.query_map(params![mode, status, pattern], read_admin_payout).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+            Ok(json!({ "payouts": payouts, "page": page, "pageSize": page_size, "total": total, "mode": mode, "owed": owed, "sent": sent }))
+        })
+    }
+
+    pub fn send_payout(&self, session: &str, id: &str, body: &Value) -> ApiResult<Value> {
+        admin_id(id)?;
+        let reference = clip(body.get("reference"));
+        if reference.is_empty() {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Enter the transfer reference."));
+        }
+        if reference.chars().count() > 80 {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "Text is too long."));
+        }
+        self.with(|conn| {
+            require_any(conn, session, &["view-dashboard"])?;
+            let mode = active_payment_mode(conn)?;
+            let found: Option<(String, String, String)> = conn.query_row(
+                "SELECT py.status, py.mode, IFNULL(a.person_id, '') FROM payouts py LEFT JOIN payout_accounts a ON a.person_id = py.person_id WHERE py.id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            ).optional().map_err(db_err)?;
+            let Some((status, row_mode, account)) = found else {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "Payout not found."));
+            };
+            if status == "sent" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payout is already sent."));
+            }
+            if row_mode != mode {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payout is in another payment mode."));
+            }
+            if account.is_empty() {
+                return Err(ApiError::new(StatusCode::CONFLICT, "The seller has no bank account."));
+            }
+            let changed = conn.execute(
+                "UPDATE payouts SET status = 'sent', reference = ?1, sent_at = ?2 WHERE id = ?3 AND status = 'owed' AND mode = ?4",
+                params![reference, now_stamp(), id, mode],
+            ).map_err(db_err)?;
+            if changed == 0 {
+                return Err(ApiError::new(StatusCode::CONFLICT, "This payout is already sent."));
+            }
+            Ok(json!({ "sent": true }))
+        })
+    }
+
     pub fn admin_dashboard(&self, session: &str) -> ApiResult<Value> {
         self.with(|conn| {
             let person = require_any(conn, session, &["view-dashboard"])?;
@@ -1994,6 +2081,7 @@ impl Store {
                 body.insert("risk".into(), risk_totals(conn, None)?);
             }
             body.insert("payments".into(), payment_counts(conn)?);
+            body.insert("revenue".into(), paid_revenue(conn, None)?);
             if allows_any(conn, &person.roles, &["view-user", "create-user", "edit-user", "delete-user", "impersonate-user", "admin.users"])? {
                 let total: i64 = conn.query_row("SELECT COUNT(*) FROM people", params![], |row| row.get(0)).map_err(db_err)?;
                 let unverified: i64 = conn.query_row("SELECT COUNT(*) FROM people WHERE email_verified = 0", params![], |row| row.get(0)).map_err(db_err)?;
@@ -2423,6 +2511,23 @@ fn hold_one(conn: &Connection, ticket: &TicketRow, person: &Person, resale: bool
     Ok(())
 }
 
+fn owe_payout(conn: &Connection, person_id: &str, hold_id: &str, ticket_id: &str, amount: i64, mode: &str) -> ApiResult<()> {
+    let mode = if mode == "production" { "production" } else { "sandbox" };
+    let existing: Option<String> = conn.query_row(
+        "SELECT id FROM payouts WHERE ticket_id = ?1 AND hold_id = ?2",
+        params![ticket_id, hold_id],
+        |row| row.get(0),
+    ).optional().map_err(db_err)?;
+    if existing.is_some() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT IGNORE INTO payouts (id, person_id, hold_id, ticket_id, amount, mode, status, reference, time, sent_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'owed', NULL, ?7, NULL)",
+        params![Uuid::new_v4().to_string(), person_id, hold_id, ticket_id, amount, mode, now_stamp()],
+    ).map_err(db_err)?;
+    Ok(())
+}
+
 fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
     let buyer = person_key(&hold.person_id);
     let seed = person_seed(&hold.person_id);
@@ -2447,6 +2552,7 @@ fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Led
                 follow.push(Box::new(move |ledger| ledger.complete_resale(key, class_key, seed, hold_bytes, mint, source)));
             }
             let previous = ticket.holder_id.clone();
+            let owed_amount = ticket.listing_price.filter(|price| *price > 0).unwrap_or(hold.amount);
             ticket.holder_id = Some(hold.person_id.clone());
             ticket.state = "owned".into();
             ticket.held_for_id = None;
@@ -2457,8 +2563,16 @@ fn settle_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Led
             ticket.hold_origin = 0;
             ticket.primary_done = true;
             save_ticket(conn, &ticket)?;
+            if let Some(seller_id) = previous.as_ref().filter(|id| !id.is_empty() && *id != &hold.person_id) {
+                if owed_amount > 0 {
+                    owe_payout(conn, seller_id, &hold.id, &ticket.id, owed_amount, &hold.mode)?;
+                }
+            }
             let seller = previous.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_else(|| "the seller".into());
             add_history(conn, &ticket.id, "resale", &format!("Bought from {seller}."))?;
+            if owed_amount > 0 {
+                add_history(conn, &ticket.id, "resale", &format!("Sold at {}. That price is owed to the previous holder.", idr(owed_amount)))?;
+            }
         } else {
             state::complete_primary(&mut chain_ticket, buyer, hold_bytes, destination, now_ms() / 1000).map_err(chain::map_rule)?;
             if ledger.is_some() {
@@ -2863,6 +2977,29 @@ fn next_door(conn: &Connection, organizer_id: &str) -> ApiResult<Option<Value>> 
     Ok(best.map(|(_, id, name, door_time)| json!({ "id": id, "name": name, "doorTime": door_time })))
 }
 
+fn paid_revenue(conn: &Connection, organizer_id: Option<&str>) -> ApiResult<Value> {
+    let scoped = "SELECT paid.mode, COALESCE(SUM(paid.amount), 0) FROM (SELECT th.mode AS mode, MAX(th.amount) AS amount FROM transaction_history th JOIN holds h ON h.id = th.hold_id JOIN classes c ON c.id = h.class_id JOIN events e ON e.id = c.event_id WHERE th.status = 'paid' AND e.organizer_id = ?1 GROUP BY th.mode, th.hold_id) paid GROUP BY paid.mode";
+    let whole = "SELECT paid.mode, COALESCE(SUM(paid.amount), 0) FROM (SELECT mode, MAX(amount) AS amount FROM transaction_history WHERE status = 'paid' GROUP BY mode, hold_id) paid GROUP BY paid.mode";
+    let site = ensure_site(conn)?;
+    let stmt = conn.prepare(if organizer_id.is_some() { scoped } else { whole }).map_err(db_err)?;
+    let rows = if let Some(owner) = organizer_id {
+        stmt.query_map(params![owner], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)))
+    } else {
+        stmt.query_map(params![], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)))
+    }.map_err(db_err)?;
+    let mut sandbox = 0i64;
+    let mut production = 0i64;
+    for row in rows {
+        let (mode, amount) = row.map_err(db_err)?;
+        if mode == "production" {
+            production = amount;
+        } else if mode == "sandbox" {
+            sandbox = amount;
+        }
+    }
+    Ok(json!({ "sandbox": sandbox, "production": production, "activeMode": crate::payments::mode(&site.payment) }))
+}
+
 fn payment_counts(conn: &Connection) -> ApiResult<Value> {
     let site = ensure_site(conn)?;
     let mut sandbox = serde_json::Map::new();
@@ -2918,6 +3055,14 @@ fn count_state(conn: &Connection, class_id: &str, state: &str) -> ApiResult<i64>
     conn.query_row(sql, params![class_id, state], |row| row.get(0)).map_err(db_err)
 }
 
+fn seller_receipt(conn: &Connection, ticket_id: &str, person_id: &str) -> ApiResult<Option<(String, i64)>> {
+    conn.query_row(
+        "SELECT status, amount FROM payouts WHERE ticket_id = ?1 AND person_id = ?2 ORDER BY time DESC, id DESC LIMIT 1",
+        params![ticket_id, person_id],
+        |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
+    ).optional().map_err(db_err)
+}
+
 fn in_wallet(conn: &Connection, ticket: &TicketRow, person_id: &str) -> ApiResult<bool> {
     if ticket.holder_id.as_deref() == Some(person_id) && matches!(ticket.state.as_str(), "owned" | "listed" | "redeemed") {
         return Ok(true);
@@ -2928,11 +3073,14 @@ fn in_wallet(conn: &Connection, ticket: &TicketRow, person_id: &str) -> ApiResul
             return Ok(status.as_deref() == Some("confirming"));
         }
     }
+    if ticket.holder_id.as_deref() != Some(person_id) && seller_receipt(conn, &ticket.id, person_id)?.is_some() {
+        return Ok(true);
+    }
     Ok(false)
 }
 
 fn wallet_tickets(conn: &Connection, person_id: &str) -> ApiResult<Vec<TicketRow>> {
-    let stmt = conn.prepare("SELECT id FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1 UNION SELECT ticket_id FROM payouts WHERE person_id = ?1").map_err(db_err)?;
     let ids = stmt.query_map(params![person_id], |row| row.get::<String>(0)).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     let mut tickets = Vec::new();
@@ -2945,7 +3093,7 @@ fn wallet_tickets(conn: &Connection, person_id: &str) -> ApiResult<Vec<TicketRow
     Ok(tickets)
 }
 
-fn ticket_view(conn: &Connection, ticket: &TicketRow, gate: &crate::gate::Gate) -> ApiResult<Value> {
+fn ticket_view(conn: &Connection, ticket: &TicketRow, gate: &crate::gate::Gate, viewer: Option<&str>) -> ApiResult<Value> {
     let event = load_event(conn, &ticket.event_id)?;
     let class = load_class(conn, &ticket.class_id)?;
     let holder_name = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_default();
@@ -2972,15 +3120,32 @@ fn ticket_view(conn: &Connection, ticket: &TicketRow, gate: &crate::gate::Gate) 
     let code_expires_at = (code_state == "live").then(|| {
         DateTime::<Utc>::from_timestamp_millis((slice + 1) * 30_000).unwrap_or_else(Utc::now).to_rfc3339()
     });
-    Ok(json!({
+    let mut view = json!({
         "id": ticket.id, "ticketNumber": ticket.ticket_number, "state": ticket.state, "confirming": confirming,
         "eventId": event.id, "eventName": event.name, "classId": class.id, "className": class.name,
         "facePrice": class.face_price, "holderName": holder_name, "listingPrice": ticket.listing_price,
         "maxResalePrice": if class.resale_allowed { max_price } else { None::<i64> }, "resaleAllowed": class.resale_allowed,
         "doorTime": event.door_time, "eventStart": event.start, "eventEnd": event.end,
         "mintAddress": ticket.mint_address, "holdId": ticket.hold_id, "codeState": code_state,
-        "codePayload": code_payload, "codeExpiresAt": code_expires_at
-    }))
+        "codePayload": code_payload, "codeExpiresAt": code_expires_at,
+        "sold": false, "payoutStatus": Value::Null, "payoutAmount": Value::Null
+    });
+    if let Some(viewer) = viewer {
+        if ticket.holder_id.as_deref() != Some(viewer) {
+            if let Some((status, amount)) = seller_receipt(conn, &ticket.id, viewer)? {
+                view["state"] = json!("sold");
+                view["sold"] = json!(true);
+                view["payoutStatus"] = json!(status);
+                view["payoutAmount"] = json!(amount);
+                view["codeState"] = json!("hidden");
+                view["codePayload"] = Value::Null;
+                view["codeExpiresAt"] = Value::Null;
+                view["listingPrice"] = Value::Null;
+                view["resaleAllowed"] = json!(false);
+            }
+        }
+    }
+    Ok(view)
 }
 
 fn class_view(conn: &Connection, class: &ClassRow, event: &EventRow, viewer: Option<&str>) -> ApiResult<Value> {
@@ -3459,6 +3624,68 @@ fn transaction_mode_filter(mode: &str) -> ApiResult<String> {
     }
 }
 
+fn payout_status_filter(status: &str) -> ApiResult<String> {
+    match status.trim() {
+        "" | "owed" | "sent" => Ok(status.trim().to_string()),
+        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "Unknown status.")),
+    }
+}
+
+fn active_payment_mode(conn: &Connection) -> ApiResult<String> {
+    let mode = crate::payments::mode(&ensure_site(conn)?.payment);
+    Ok(if mode == "production" { "production".into() } else { "sandbox".into() })
+}
+
+fn payout_bank(value: Option<&Value>) -> ApiResult<String> {
+    let text = clip(value);
+    let len = text.chars().count();
+    if (2..=40).contains(&len) { Ok(text) } else { Err(ApiError::new(StatusCode::BAD_REQUEST, "The bank name must be 2–40 characters.")) }
+}
+
+fn payout_account_number(value: Option<&Value>) -> ApiResult<String> {
+    let text = clip(value);
+    if text.chars().any(|item| !item.is_ascii_digit() && !item.is_whitespace()) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "The account number must be 6–20 digits."));
+    }
+    let digits: String = text.chars().filter(|item| item.is_ascii_digit()).collect();
+    if (6..=20).contains(&digits.len()) { Ok(digits) } else { Err(ApiError::new(StatusCode::BAD_REQUEST, "The account number must be 6–20 digits.")) }
+}
+
+fn text_or_null(value: String) -> Value {
+    if value.is_empty() { Value::Null } else { Value::String(value) }
+}
+
+fn seller_payouts(conn: &Connection, person_id: &str) -> ApiResult<Value> {
+    let mode = active_payment_mode(conn)?;
+    let account: Option<(String, String, String)> = conn.query_row(
+        "SELECT bank, account_name, account_number FROM payout_accounts WHERE person_id = ?1",
+        params![person_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).optional().map_err(db_err)?;
+    let (owed, sent): (i64, i64) = conn.query_row(
+        "SELECT COALESCE(SUM(CASE WHEN status = 'owed' THEN amount ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status = 'sent' THEN amount ELSE 0 END), 0) FROM payouts WHERE person_id = ?1 AND mode = ?2",
+        params![person_id, mode],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(db_err)?;
+    let stmt = conn.prepare(
+        "SELECT py.id, py.amount, py.status, py.time, IFNULL(t.ticket_number, ''), IFNULL(py.sent_at, ''), IFNULL(py.reference, ''), IFNULL(e.name, '') FROM payouts py LEFT JOIN tickets t ON t.id = py.ticket_id LEFT JOIN events e ON e.id = t.event_id WHERE py.person_id = ?1 AND py.mode = ?2 ORDER BY py.time DESC, py.id DESC",
+    ).map_err(db_err)?;
+    let rows = stmt.query_map(params![person_id, mode], |row| {
+        Ok(json!({
+            "id": row.get::<String>(0)?,
+            "amount": row.get::<i64>(1)?,
+            "status": row.get::<String>(2)?,
+            "time": row.get::<String>(3)?,
+            "ticketNumber": row.get::<String>(4)?,
+            "sentAt": text_or_null(row.get(5)?),
+            "reference": text_or_null(row.get(6)?),
+            "eventName": text_or_null(row.get(7)?),
+        }))
+    }).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+    let account = account.map(|(bank, name, number)| json!({ "bank": bank, "accountName": name, "accountNumber": number }));
+    Ok(json!({ "mode": mode, "owed": owed, "sent": sent, "account": account.unwrap_or(Value::Null), "rows": rows }))
+}
+
 fn filter_id(raw: &str) -> ApiResult<String> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -3594,6 +3821,25 @@ fn read_transaction(row: &Row) -> db::Result<Value> {
         "categoryName": if category.is_empty() { Value::Null } else { Value::String(category) },
         "reference": if reference.is_empty() { Value::Null } else { Value::String(reference) },
         "mode": row.get::<String>(12)?
+    }))
+}
+
+fn read_admin_payout(row: &Row) -> db::Result<Value> {
+    Ok(json!({
+        "id": row.get::<String>(0)?,
+        "time": row.get::<String>(1)?,
+        "status": row.get::<String>(2)?,
+        "amount": row.get::<i64>(3)?,
+        "sellerName": text_or_null(row.get(4)?),
+        "sellerEmail": text_or_null(row.get(5)?),
+        "eventName": text_or_null(row.get(6)?),
+        "ticketNumber": row.get::<String>(7)?,
+        "bank": text_or_null(row.get(8)?),
+        "accountName": text_or_null(row.get(9)?),
+        "accountNumber": text_or_null(row.get(10)?),
+        "reference": text_or_null(row.get(11)?),
+        "sentAt": text_or_null(row.get(12)?),
+        "mode": row.get::<String>(13)?
     }))
 }
 
@@ -4920,6 +5166,27 @@ mod tests {
         }).expect("otp on");
     }
 
+    fn admin_session(store: &Store) -> String {
+        store.with(|conn| {
+            ensure_site(conn)?;
+            let id = Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT INTO people (id, phone, display_name, identity_verified, step_up, roles, email, email_verified, phone_verified) VALUES (?1, ?2, ?3, 0, 0, 'admin', ?4, 1, 1)",
+                params![id, "081200000077", "Pay Admin", "pay-admin@example.com"],
+            ).map_err(db_err)?;
+            issue_session(conn, &id)
+        }).expect("admin session")
+    }
+
+    fn set_payment_production(store: &Store, production: bool) {
+        store.with(|conn| {
+            let mut payment = crate::payments::default_payment();
+            payment["midtrans"]["isProduction"] = json!(production);
+            conn.execute("UPDATE settings SET payment_json = ?1 WHERE id = 'site'", params![payment.to_string()]).map_err(db_err)?;
+            Ok(())
+        }).expect("payment mode")
+    }
+
     fn login(store: &Store, phone: &str) -> String {
         store.with(|conn| {
             let person = if let Some(person) = load_person_phone(conn, phone)? {
@@ -5041,7 +5308,53 @@ mod tests {
         let resale = store.create_hold(&second, &json!({ "ticketId": listed_id })).unwrap();
         let resale_id = resale["hold"]["id"].as_str().unwrap().to_string();
         store.pay(&second, &resale_id, &json!({ "result": "success" })).unwrap();
-        assert!(store.wallet(&buyer).unwrap()["upcoming"].as_array().unwrap().is_empty());
+        let owed = store.payouts(&buyer).unwrap();
+        assert_eq!(owed["mode"], "sandbox");
+        assert_eq!(owed["owed"], 550_000);
+        assert_eq!(owed["sent"], 0);
+        assert!(owed["account"].is_null());
+        assert_eq!(owed["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(owed["rows"][0]["status"], "owed");
+        assert_eq!(owed["rows"][0]["amount"], 550_000);
+        let sold = store.wallet(&buyer).unwrap();
+        assert!(sold["upcoming"].as_array().unwrap().is_empty());
+        assert_eq!(sold["past"][0]["state"], "sold");
+        assert_eq!(sold["past"][0]["payoutStatus"], "owed");
+        assert_eq!(sold["past"][0]["payoutAmount"], 550_000);
+        assert!(sold["past"][0]["codePayload"].is_null());
+        assert_eq!(store.ticket(&buyer, &ticket_id).unwrap()["state"], "sold");
+        assert!(store.door_code(&buyer, &ticket_id).is_err());
+        let payout_id = owed["rows"][0]["id"].as_str().unwrap().to_string();
+        assert!(store.save_payout_account(&buyer, &json!({ "bank": "B", "accountName": "Sari", "accountNumber": "12345" })).is_err());
+        let saved = store.save_payout_account(&buyer, &json!({ "bank": "BCA", "accountName": "Sari", "accountNumber": "1234 567890" })).unwrap();
+        assert_eq!(saved["account"]["accountNumber"], "1234567890");
+        assert_eq!(store.send_payout(&buyer, &payout_id, &json!({ "reference": "TRF-1" })).unwrap_err().status, StatusCode::FORBIDDEN);
+        let admin = admin_session(&store);
+        assert_eq!(store.send_payout(&admin, &payout_id, &json!({})).unwrap_err().message, "Enter the transfer reference.");
+        set_payment_production(&store, true);
+        let hidden = store.payouts(&buyer).unwrap();
+        assert_eq!(hidden["mode"], "production");
+        assert_eq!(hidden["rows"].as_array().unwrap().len(), 0);
+        assert_eq!(hidden["owed"], 0);
+        assert_eq!(store.admin_payouts(&admin, "", "", "1", "10").unwrap()["total"], 0);
+        assert_eq!(store.send_payout(&admin, &payout_id, &json!({ "reference": "TRF-1" })).unwrap_err().message, "This payout is in another payment mode.");
+        set_payment_production(&store, false);
+        let listed = store.admin_payouts(&admin, "konser", "owed", "1", "10").unwrap();
+        assert_eq!(listed["mode"], "sandbox");
+        assert_eq!(listed["owed"], 550_000);
+        assert_eq!(listed["payouts"][0]["accountNumber"], "1234567890");
+        store.send_payout(&admin, &payout_id, &json!({ "reference": "TRF-1" })).unwrap();
+        assert_eq!(store.send_payout(&admin, &payout_id, &json!({ "reference": "TRF-2" })).unwrap_err().message, "This payout is already sent.");
+        let done = store.payouts(&buyer).unwrap();
+        assert_eq!(done["owed"], 0);
+        assert_eq!(done["sent"], 550_000);
+        assert_eq!(done["rows"][0]["status"], "sent");
+        assert_eq!(done["rows"][0]["reference"], "TRF-1");
+        store.pay(&second, &resale_id, &json!({ "result": "success" })).unwrap();
+        assert_eq!(store.payouts(&buyer).unwrap()["rows"].as_array().unwrap().len(), 1);
+        let after = store.wallet(&buyer).unwrap();
+        assert!(after["upcoming"].as_array().unwrap().is_empty());
+        assert_eq!(after["past"][0]["payoutStatus"], "sent");
         assert_eq!(store.wallet(&second).unwrap()["upcoming"][0]["state"], "owned");
 
         let code = store.door_code(&second, &ticket_id).unwrap();
@@ -5927,6 +6240,22 @@ mod tests {
         assert_eq!(sandbox["production"], 1);
         assert_eq!(sandbox["total"], sandbox["sandbox"]);
         assert!(sandbox["transactions"].as_array().unwrap().iter().all(|row| row["mode"] == "sandbox"));
+        let before = store.admin_dashboard(&admin).unwrap();
+        assert_eq!(before["revenue"]["production"], 2000);
+        assert!(before["revenue"]["sandbox"].as_i64().unwrap() >= 1000);
+        store.with(|conn| {
+            conn.execute(
+                "INSERT INTO transaction_history (id, hold_id, person_id, amount, status, kind, time, summary, mode) VALUES ('tx-sand-again', 'hold-sand', 'p-sari', 1000, 'paid', 'primary', '2026-01-03T00:00:00.000Z', 'Payment received again.', 'sandbox')",
+                params![],
+            ).map_err(db_err)?;
+            Ok(())
+        }).unwrap();
+        let after = store.admin_dashboard(&admin).unwrap();
+        assert_eq!(after["revenue"]["sandbox"], before["revenue"]["sandbox"]);
+        assert_eq!(after["revenue"]["production"], before["revenue"]["production"]);
+        let organizer = session_of(store.login("organizer@admin.com", "password").unwrap());
+        let home = store.organizer_dashboard(&organizer).unwrap();
+        assert_eq!(home["revenue"]["production"], 0);
         let production = store.admin_transactions(&admin, "", "", "production", "1", "10").unwrap();
         assert_eq!(production["mode"], "production");
         assert_eq!(production["total"], 1);

@@ -10,7 +10,7 @@ import { EventPoster } from "@/components/event-poster";
 import { Segmented } from "@/components/motion/segmented";
 import { api, denyRole, recoverAuth } from "@/lib/api-client";
 import { concertFallback, eventImageSrc } from "@/lib/event-image";
-import { when } from "@/lib/format";
+import { idr, when } from "@/lib/format";
 
 type Row = { id: string; name: string; status: "draft" | "published"; start: string; venue: string; hasImage?: boolean };
 type Filter = "all" | "draft" | "published";
@@ -18,6 +18,7 @@ type Dash = {
   events: { draft: number; published: number };
   tickets: { issued: number; held: number; owned: number; listed: number; redeemed: number };
   risk: { allowed: number; steppedUp: number; limited: number; sentence: string };
+  revenue: { sandbox: number; production: number; activeMode: string };
   nextDoor: { id: string; name: string; doorTime: string } | null;
 };
 
@@ -91,6 +92,13 @@ export default function OrganizerHomePage() {
             <Stage label="Sold" hint="Paid, not listed" value={dash.tickets.owned} href={overviewHref} onClick={overviewHref ? undefined : () => setFilter("published")} />
             <Stage label="On resale" hint="At or below the cap" value={dash.tickets.listed} href={overviewHref} onClick={overviewHref ? undefined : () => setFilter("published")} />
             <Stage label="Admitted" hint="Scanned at the door" value={dash.tickets.redeemed} href={overviewHref} onClick={overviewHref ? undefined : () => setFilter("published")} />
+          </div>
+          <div className="org-money">
+            <div className="org-stat">
+              <span>Collected</span>
+              <b><span className="num">{idr(dash.revenue.activeMode === "production" ? dash.revenue.production : dash.revenue.sandbox)}</span></b>
+              <em>{dash.revenue.activeMode === "production" ? "Production, paid checkouts" : "Sandbox, paid checkouts"}</em>
+            </div>
           </div>
           {dash.nextDoor ? (
             <p className="org-next">Next door: <Link href={`/organizer/events/${dash.nextDoor.id}`}>{dash.nextDoor.name}</Link> <span className="num">{when(dash.nextDoor.doorTime)}</span></p>

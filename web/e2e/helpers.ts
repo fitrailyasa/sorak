@@ -42,6 +42,14 @@ export async function logout(page: Page) {
   if (await cancel.isVisible().catch(() => false)) await cancel.click();
   const back = page.getByRole("link", { name: "Back to site" });
   if (await back.isVisible().catch(() => false)) await back.click();
-  await page.getByRole("button", { name: "Logout" }).click();
+  const logoutButton = page.getByRole("button", { name: "Logout" });
+  if (!(await logoutButton.isVisible().catch(() => false))) {
+    const menu = page.getByRole("button", { name: "Menu" });
+    if (await menu.isVisible().catch(() => false)) await menu.click();
+  }
+  if (!(await logoutButton.isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: "More" }).click();
+  }
+  await logoutButton.click();
   await page.waitForURL((url) => url.pathname === "/");
 }

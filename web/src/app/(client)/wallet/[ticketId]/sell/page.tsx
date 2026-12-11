@@ -142,6 +142,7 @@ export default function SellPage() {
             <p className="sell-verdict bad"><XIcon aria-hidden="true" />This category does not allow resale.</p>
           )}
           <p className="sell-foot">The ticket&apos;s door code is hidden while it is listed. You can cancel the listing from the ticket page.</p>
+          <p className="sell-foot">After a buyer pays, this price is owed to you. Add a bank account on <Link href="/payouts">Payouts</Link> so it can be transferred.</p>
         </m.section>
       </div>
     </div>

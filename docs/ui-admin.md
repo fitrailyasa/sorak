@@ -57,7 +57,7 @@ Icons, and only these:
 | ArrowLeft | The sidebar link back to the client site |
 | LogOut | Logout at the bottom of the sidebar |
 | LogIn | Impersonate |
-| LayoutDashboard, CalendarDays, Tags, Ticket, Receipt, Users, Settings, Key | Sidebar destinations |
+| LayoutDashboard, CalendarDays, Tags, Ticket, Receipt, Landmark, Users, Settings, Key | Sidebar destinations. Landmark is Payouts, beside Transactions |
 | ChevronLeft, ChevronRight | Previous and next page |
 | Badge | Status and role names. The badge is the component. The role name inside it is text |
 
@@ -190,11 +190,22 @@ Planned for the public-chain phases: a chain operations list with pending, faile
 | Control | Rule |
 | --- | --- |
 | Search | Buyer name, email, event, category, checkout id, or summary. Sent as `q` |
-| Environment | `sandbox` or `production`. The list opens on the active gateway's environment. Each option shows that environment's count. The two counts are not added together |
 | Status | All, or `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired` |
 | Show | 10, 50, or 100 |
 
-Columns are time, buyer, event, category, kind, amount, environment, status, summary, the gateway reference, and delete on a sandbox row. The buyer name links to the user list. The event name links to the event list. An empty name or reference is a dash. Amounts are integer rupiah. A new line is written when checkout starts, when the payment page opens, and when the status becomes confirming, paid, failed, cancelled, or expired. The line keeps the environment the checkout started in. The same status and the same sentence are not stored twice in a row.
+The page names the active payment mode once, under the title. That mode is the active gateway in payment settings. The list and its total are that mode only. There is no control for the other mode. Columns are time, buyer, event, category, kind, amount, status, summary, the gateway reference, and delete when the active mode is sandbox. The buyer name links to the user list. The event name links to the event list. An empty name or reference is a dash. Amounts are integer rupiah. A new line is written when checkout starts, when the payment page opens, and when the status becomes confirming, paid, failed, cancelled, or expired. The line keeps the environment the checkout started in. The same status and the same sentence are not stored twice in a row.
+
+## Payouts
+
+`/admin/payouts` requires `view-dashboard`. It sits beside Transactions. The page names the active payment mode once, under the title, and shows the owed and transferred rupiah for that mode. The list is that mode only. There is no control for the other mode. A line under the title says the page records a bank transfer and does not call the payment gateway.
+
+| Control | Rule |
+| --- | --- |
+| Search | Seller name, email, event, ticket number, bank, or reference. Sent as `q` |
+| Status | All, or `owed`, `sent` |
+| Show | 10, 50, or 100 |
+
+Columns are time, seller, event, ticket, amount, bank, account, status, and reference. The seller name links to the user list. The event name links to the event list. An empty seller is a dash. A missing bank account reads `No bank account` and has no transfer button. An owed row with an account has a reference field and `Mark transferred`. A sent row shows the stored reference. Amounts are integer rupiah. The account number is shown in full so the transfer can be made.
 
 ## Limits
 

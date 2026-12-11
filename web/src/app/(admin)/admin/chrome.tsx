@@ -46,6 +46,8 @@ const named: Record<string, string> = {
   open: tones[3],
   confirming: tones[1],
   paid: tones[2],
+  owed: tones[3],
+  sent: tones[2],
   failed: tones[4],
   cancelled: tones[7],
   expired: tones[5],

@@ -6,24 +6,24 @@ import { useState } from "react";
 
 const ROWS = [
   {
-    topic: "Bots and extra accounts",
-    without: "Scripts and stacks of accounts finish checkout before a real fan can.",
-    with: "Every attempt is checked before payment. Unusual ones get a quick extra check or a smaller quantity, never a silent ban.",
+    topic: "Bots and spare accounts",
+    without: "Automated scripts and piles of extra accounts clear the queue while a fan is still typing.",
+    with: "Payment waits until the attempt is scored. Most fans continue. A strange attempt gets one extra check or fewer tickets, and the account stays open.",
   },
   {
-    topic: "Resale with no ceiling",
-    without: "A Rp500,000 ticket reappears on social media for millions.",
-    with: "Resale happens on sorak only, at or below the organizer's cap: Rp550,000 at 110%.",
+    topic: "Resale without a ceiling",
+    without: "A ticket bought for Rp500,000 shows up again on social media priced in the millions.",
+    with: "The only resale is on sorak, and it stops at the organizer's cap. At 110% that ceiling is Rp550,000.",
   },
   {
-    topic: "Fake and double-sold tickets",
-    without: "One screenshot of a QR gets sold to three different people.",
-    with: "Each seat is issued once with its own number. The gate code changes every 30 seconds and admits once.",
+    topic: "The same seat sold twice",
+    without: "A photo of one QR is offered to three buyers, and only one of them gets in.",
+    with: "The seat is issued once, under one ticket number. The door code rotates every 30 seconds and works a single time.",
   },
   {
-    topic: "Buying from a stranger",
-    without: "No record of who really holds the ticket until the gate turns you away.",
-    with: "Ownership history is recorded on every ticket: issued, purchased, resold, admitted.",
+    topic: "A ticket from someone you don't know",
+    without: "Nobody can say who holds the seat until the scanner turns you away.",
+    with: "Every ticket keeps its own history: issued, bought, resold, and admitted.",
   },
 ];
 
@@ -36,8 +36,8 @@ export function Why() {
       <div className="lp-wrap lp-why">
         <div className="lp-head">
           <p className="lp-kicker"><span className="num">01</span> Why sorak</p>
-          <h2 id="why-title" className="lp-h2"><Tight text="Ticket drops feel rigged. Here is what changes." /></h2>
-          <p className="lp-sub">Four problems sit under every chaotic drop. sorak answers each one in the product, not in the fine print.</p>
+          <h2 id="why-title" className="lp-h2"><Tight text="Drops feel stacked against fans. This is what changes." /></h2>
+          <p className="lp-sub">The same four problems sit inside a chaotic drop. The answer lives in the product, not in a footnote.</p>
         </div>
         <div className="lp-switch" role="tablist" aria-label="Compare">
           {(["without", "with"] as Side[]).map((key) => (
