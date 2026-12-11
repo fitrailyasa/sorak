@@ -548,4 +548,4 @@ Page-level fields and the query contract are in [release](release.md) and [route
 | WF-7 | Ticket code inside the window | Redeemed counts | Scanner |
 | WF-8 | - | Event overview | - |
 
-Page-level detail is in [release](release.md). The client console is [ui-client](ui-client.md). The admin console is [ui-admin](ui-admin.md), reached through WF-10. WF-11 is a target flow; the current release has no cancellation page or on-chain cancellation record.
+Page-level detail is in [release](release.md). The client console is [ui-client](ui-client.md). The admin console is [ui-admin](ui-admin.md), reached through WF-10. The organizer home and the admin home that show this path as one row are specified in [dashboards](dashboards.md). WF-11 is a target flow; the current release has no cancellation page or on-chain cancellation record.

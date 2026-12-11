@@ -1286,6 +1286,21 @@ impl Store {
         })
     }
 
+    pub fn organizer_dashboard(&self, session: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = require_organizer(conn, session)?;
+            let events = event_status_counts(conn, Some(&person.id))?;
+            let tickets = ticket_state_counts(conn, Some(&person.id))?;
+            let risk = risk_totals(conn, Some(&person.id))?;
+            Ok(json!({
+                "events": events,
+                "tickets": tickets,
+                "risk": risk,
+                "nextDoor": next_door(conn, &person.id)?
+            }))
+        })
+    }
+
     pub fn create_event(&self, session: &str, body: &Value) -> ApiResult<Value> {
         self.with(|conn| {
             let person = require_organizer(conn, session)?;
@@ -1402,11 +1417,72 @@ impl Store {
             }
             Ok(())
         })?;
-        write_event_image(event_id, bytes)?;
+        let (stored, marker) = if kind == "image/gif" {
+            (bytes.to_vec(), "image/gif")
+        } else {
+            (encode_cover(bytes)?, "image/webp")
+        };
+        write_event_image(event_id, &stored)?;
         self.with(|conn| {
-            conn.execute("UPDATE events SET artwork = ?1 WHERE id = ?2", params![kind, event_id]).map_err(db_err)?;
-            Ok(json!({ "artwork": kind, "hasImage": true }))
+            conn.execute("UPDATE events SET artwork = ?1 WHERE id = ?2", params![marker, event_id]).map_err(db_err)?;
+            Ok(json!({ "artwork": marker, "hasImage": true }))
         })
+    }
+
+    /// JPEG and PNG covers already on disk become WebP. A WebP that is already small is left as it is.
+    pub fn compress_covers(&self) {
+        let rows = match self.with(|conn| {
+            let stmt = conn.prepare("SELECT id, artwork FROM events WHERE artwork IN ('image/jpeg', 'image/png', 'image/webp')").map_err(db_err)?;
+            stmt.query_map(params![], |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?))).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)
+        }) {
+            Ok(rows) => rows,
+            Err(error) => {
+                eprintln!("cover compress: {}", error.message);
+                return;
+            }
+        };
+        let mut converted = 0u32;
+        let mut before = 0usize;
+        let mut after = 0usize;
+        for (id, artwork) in rows {
+            let path = artwork_path(&id);
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            if artwork == "image/webp" {
+                let Ok(image) = image::load_from_memory(&bytes) else { continue };
+                if image.width() <= COVER_EDGE && image.height() <= COVER_EDGE && bytes.len() <= 180_000 {
+                    continue;
+                }
+            }
+            let Ok(webp) = encode_cover(&bytes) else {
+                eprintln!("cover compress skipped {id}");
+                continue;
+            };
+            if artwork == "image/webp" && webp.len() >= bytes.len() {
+                continue;
+            }
+            if write_event_image(&id, &webp).is_err() {
+                continue;
+            }
+            if self.with(|conn| {
+                conn.execute("UPDATE events SET artwork = 'image/webp' WHERE id = ?1 AND artwork = ?2", params![id, artwork]).map_err(db_err)?;
+                Ok(())
+            }).is_err() {
+                continue;
+            }
+            converted += 1;
+            before += bytes.len();
+            after += webp.len();
+        }
+        if converted > 0 {
+            eprintln!("cover compress: {converted} images, {before} bytes to {after}");
+        }
+    }
+
+    pub fn has_permission(&self, session: &str, permission: &str) -> bool {
+        self.with(|conn| {
+            let Some(person) = person_by_session(conn, session)? else { return Ok(false) };
+            allows(conn, &person.roles, permission)
+        }).unwrap_or(false)
     }
 
     pub fn event_image(&self, event_id: &str, session: Option<&str>) -> ApiResult<(Vec<u8>, &'static str)> {
@@ -1497,9 +1573,9 @@ impl Store {
             for class in &classes {
                 class_views.push(class_view(conn, class, &event, None)?);
             }
-            let mut allowed = 0;
-            let mut stepped = 0;
-            let mut limited = 0;
+            let mut allowed: i64 = 0;
+            let mut stepped: i64 = 0;
+            let mut limited: i64 = 0;
             let mut groups = std::collections::HashSet::new();
             let stmt = conn.prepare("SELECT outcome, group_id FROM attempts WHERE class_id = ?1").map_err(db_err)?;
             for class in &classes {
@@ -1517,16 +1593,10 @@ impl Store {
                     }
                 }
             }
-            let suspicious = stepped + limited;
-            let sentence = if suspicious > 0 {
-                format!("{suspicious} suspicious purchase attempts from {} groups.", groups.len())
-            } else {
-                "No suspicious attempts yet.".into()
-            };
             Ok(json!({
                 "event": event_json(&event),
                 "classes": class_views,
-                "risk": { "suspiciousAttempts": suspicious, "groups": groups.len(), "allowed": allowed, "steppedUp": stepped, "limited": limited, "sentence": sentence }
+                "risk": risk_view(allowed, stepped, limited, groups.len() as i64)
             }))
         })
     }
@@ -1897,6 +1967,39 @@ impl Store {
             )).map_err(db_err)?;
             let transactions = stmt.query_map(params![pattern, status, mode], read_transaction).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
             Ok(json!({ "transactions": transactions, "page": page, "pageSize": page_size, "total": total, "mode": mode, "sandbox": sandbox, "production": production }))
+        })
+    }
+
+    pub fn admin_dashboard(&self, session: &str) -> ApiResult<Value> {
+        self.with(|conn| {
+            let person = require_any(conn, session, &["view-dashboard"])?;
+            let mut body = serde_json::Map::new();
+            if allows_any(conn, &person.roles, &["view-settings", "edit-settings", "admin.settings"])? {
+                body.insert("ready".into(), sale_ready(conn)?);
+            }
+            let events = allows_any(conn, &person.roles, &["view-event", "create-event", "edit-event", "delete-event", "open-event", "admin.catalog"])?;
+            let categories = allows_any(conn, &person.roles, &["view-category", "create-category", "edit-category", "delete-category", "admin.catalog"])?;
+            let tickets = allows_any(conn, &person.roles, &["view-ticket", "create-ticket", "edit-ticket", "delete-ticket", "admin.catalog"])?;
+            if events {
+                body.insert("events".into(), event_status_counts(conn, None)?);
+            }
+            if categories {
+                let total: i64 = conn.query_row("SELECT COUNT(*) FROM classes", params![], |row| row.get(0)).map_err(db_err)?;
+                body.insert("categories".into(), json!(total));
+            }
+            if tickets {
+                body.insert("tickets".into(), ticket_state_counts(conn, None)?);
+            }
+            if events || tickets {
+                body.insert("risk".into(), risk_totals(conn, None)?);
+            }
+            body.insert("payments".into(), payment_counts(conn)?);
+            if allows_any(conn, &person.roles, &["view-user", "create-user", "edit-user", "delete-user", "impersonate-user", "admin.users"])? {
+                let total: i64 = conn.query_row("SELECT COUNT(*) FROM people", params![], |row| row.get(0)).map_err(db_err)?;
+                let unverified: i64 = conn.query_row("SELECT COUNT(*) FROM people WHERE email_verified = 0", params![], |row| row.get(0)).map_err(db_err)?;
+                body.insert("accounts".into(), json!({ "total": total, "unverified": unverified }));
+            }
+            Ok(Value::Object(body))
         })
     }
 
@@ -2656,6 +2759,154 @@ fn cap_count(conn: &Connection, person_id: &str, class_id: &str) -> ApiResult<i6
         params![class_id, person_id],
         |row| row.get(0),
     ).map_err(db_err)
+}
+
+fn allows_any(conn: &Connection, roles: &[String], keys: &[&str]) -> ApiResult<bool> {
+    for key in keys {
+        if allows(conn, roles, key)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn event_status_counts(conn: &Connection, organizer_id: Option<&str>) -> ApiResult<Value> {
+    let count = |status: &str| -> ApiResult<i64> {
+        match organizer_id {
+            Some(id) => conn.query_row("SELECT COUNT(*) FROM events WHERE status = ?1 AND organizer_id = ?2", params![status, id], |row| row.get(0)),
+            None => conn.query_row("SELECT COUNT(*) FROM events WHERE status = ?1", params![status], |row| row.get(0)),
+        }
+        .map_err(db_err)
+    };
+    Ok(json!({ "draft": count("draft")?, "published": count("published")? }))
+}
+
+fn ticket_state_counts(conn: &Connection, organizer_id: Option<&str>) -> ApiResult<Value> {
+    let count = |state: &str| -> ApiResult<i64> {
+        let enabled = if state == "issued" { " AND t.enabled = 1" } else { "" };
+        let sql = match organizer_id {
+            Some(_) => format!("SELECT COUNT(*) FROM tickets t INNER JOIN events e ON e.id = t.event_id WHERE t.state = ?1 AND e.organizer_id = ?2{enabled}"),
+            None => format!("SELECT COUNT(*) FROM tickets t WHERE t.state = ?1{enabled}"),
+        };
+        match organizer_id {
+            Some(id) => conn.query_row(&sql, params![state, id], |row| row.get(0)),
+            None => conn.query_row(&sql, params![state], |row| row.get(0)),
+        }
+        .map_err(db_err)
+    };
+    Ok(json!({
+        "issued": count("issued")?,
+        "held": count("held")?,
+        "owned": count("owned")?,
+        "listed": count("listed")?,
+        "redeemed": count("redeemed")?
+    }))
+}
+
+fn risk_view(allowed: i64, stepped: i64, limited: i64, groups: i64) -> Value {
+    let suspicious = stepped + limited;
+    let sentence = if suspicious > 0 {
+        format!("{suspicious} suspicious purchase attempts from {groups} groups.")
+    } else {
+        "No suspicious attempts yet.".to_string()
+    };
+    json!({
+        "allowed": allowed,
+        "steppedUp": stepped,
+        "limited": limited,
+        "suspiciousAttempts": suspicious,
+        "groups": groups,
+        "sentence": sentence
+    })
+}
+
+fn risk_totals(conn: &Connection, organizer_id: Option<&str>) -> ApiResult<Value> {
+    let scoped = organizer_id.is_some();
+    let counts_sql = if scoped {
+        "SELECT COUNT(CASE WHEN a.outcome = 'allow' THEN 1 END), COUNT(CASE WHEN a.outcome = 'step-up' THEN 1 END), COUNT(CASE WHEN a.outcome = 'limit' THEN 1 END) FROM attempts a INNER JOIN classes c ON c.id = a.class_id INNER JOIN events e ON e.id = c.event_id WHERE e.organizer_id = ?1"
+    } else {
+        "SELECT COUNT(CASE WHEN a.outcome = 'allow' THEN 1 END), COUNT(CASE WHEN a.outcome = 'step-up' THEN 1 END), COUNT(CASE WHEN a.outcome = 'limit' THEN 1 END) FROM attempts a INNER JOIN classes c ON c.id = a.class_id INNER JOIN events e ON e.id = c.event_id"
+    };
+    let groups_sql = if scoped {
+        "SELECT COUNT(DISTINCT a.group_id) FROM attempts a INNER JOIN classes c ON c.id = a.class_id INNER JOIN events e ON e.id = c.event_id WHERE e.organizer_id = ?1 AND a.outcome IN ('step-up', 'limit') AND a.group_id IS NOT NULL AND a.group_id <> ''"
+    } else {
+        "SELECT COUNT(DISTINCT a.group_id) FROM attempts a INNER JOIN classes c ON c.id = a.class_id INNER JOIN events e ON e.id = c.event_id WHERE a.outcome IN ('step-up', 'limit') AND a.group_id IS NOT NULL AND a.group_id <> ''"
+    };
+    let (allowed, stepped, limited): (i64, i64, i64) = match organizer_id {
+        Some(id) => conn.query_row(counts_sql, params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))),
+        None => conn.query_row(counts_sql, params![], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))),
+    }
+    .map_err(db_err)?;
+    let groups: i64 = match organizer_id {
+        Some(id) => conn.query_row(groups_sql, params![id], |row| row.get(0)),
+        None => conn.query_row(groups_sql, params![], |row| row.get(0)),
+    }
+    .map_err(db_err)?;
+    Ok(risk_view(allowed, stepped, limited, groups))
+}
+
+fn next_door(conn: &Connection, organizer_id: &str) -> ApiResult<Option<Value>> {
+    let now = now_ms();
+    let mut stmt = conn.prepare("SELECT id, name, end_at, door_time FROM events WHERE organizer_id = ?1 AND status = 'published' ORDER BY door_time").map_err(db_err)?;
+    let rows = stmt.query_map(params![organizer_id], |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?, row.get::<String>(2)?, row.get::<String>(3)?))).map_err(db_err)?;
+    let mut best: Option<(i64, String, String, String)> = None;
+    for row in rows {
+        let (id, name, end_at, door_time) = row.map_err(db_err)?;
+        if parse_time(&end_at)? <= now {
+            continue;
+        }
+        let door_ms = parse_time(&door_time)?;
+        if best.as_ref().map(|(at, _, _, _)| door_ms < *at).unwrap_or(true) {
+            best = Some((door_ms, id, name, door_time));
+        }
+    }
+    Ok(best.map(|(_, id, name, door_time)| json!({ "id": id, "name": name, "doorTime": door_time })))
+}
+
+fn payment_counts(conn: &Connection) -> ApiResult<Value> {
+    let site = ensure_site(conn)?;
+    let mut sandbox = serde_json::Map::new();
+    let mut production = serde_json::Map::new();
+    for status in ["open", "confirming", "paid", "failed", "cancelled", "expired"] {
+        sandbox.insert(status.into(), json!(0));
+        production.insert(status.into(), json!(0));
+    }
+    let mut stmt = conn.prepare("SELECT mode, status, COUNT(*) FROM transaction_history GROUP BY mode, status").map_err(db_err)?;
+    let rows = stmt.query_map(params![], |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?, row.get::<i64>(2)?))).map_err(db_err)?;
+    for row in rows {
+        let (mode, status, count) = row.map_err(db_err)?;
+        let bucket = if mode == "production" { &mut production } else { &mut sandbox };
+        if bucket.contains_key(&status) {
+            bucket.insert(status, json!(count));
+        }
+    }
+    Ok(json!({
+        "sandbox": Value::Object(sandbox),
+        "production": Value::Object(production),
+        "activeMode": crate::payments::mode(&site.payment)
+    }))
+}
+
+fn sale_ready(conn: &Connection) -> ApiResult<Value> {
+    let site = ensure_site(conn)?;
+    let email = !text_field(&site.smtp, "host").is_empty() && !text_field(&site.smtp, "from").is_empty();
+    let google = !text_field(&site.google, "clientId").is_empty() && !text_field(&site.google, "clientSecret").is_empty();
+    let public_key = text_field(&site.chain, "publicKey");
+    Ok(json!({
+        "email": email,
+        "payment": {
+            "provider": crate::payments::active(&site.payment),
+            "mode": crate::payments::mode(&site.payment),
+            "ready": crate::payments::ready(&site.payment)
+        },
+        "google": google,
+        "phoneCodes": site.otp_enabled,
+        "chain": {
+            "cluster": text_field(&site.chain, "cluster"),
+            "programId": text_field(&site.chain, "programId"),
+            "publicKeySet": !public_key.is_empty()
+        }
+    }))
 }
 
 fn count_state(conn: &Connection, class_id: &str, state: &str) -> ApiResult<i64> {
@@ -4289,9 +4540,26 @@ fn image_kind(bytes: &[u8]) -> ApiResult<&'static str> {
     Err(ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG, PNG, WEBP, or GIF under 1.5 MB."))
 }
 
+const COVER_EDGE: u32 = 1_600;
+
 fn artwork_path(event_id: &str) -> std::path::PathBuf {
     let dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into());
     std::path::PathBuf::from(dir).join("artwork").join(event_id)
+}
+
+fn encode_cover(bytes: &[u8]) -> ApiResult<Vec<u8>> {
+    let source = image::load_from_memory(bytes).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG, PNG, WEBP, or GIF under 1.5 MB."))?;
+    if source.width() == 0 || source.height() == 0 || source.width() > 8_000 || source.height() > 8_000 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Use a JPEG, PNG, WEBP, or GIF under 1.5 MB."));
+    }
+    let fitted = if source.width() > COVER_EDGE || source.height() > COVER_EDGE { source.thumbnail(COVER_EDGE, COVER_EDGE) } else { source };
+    let rgba = fitted.to_rgba8();
+    let encoded = webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height()).encode(75.0);
+    let output = encoded.to_vec();
+    if output.len() < 12 || !output.starts_with(b"RIFF") {
+        return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."));
+    }
+    Ok(output)
 }
 
 fn write_event_image(event_id: &str, bytes: &[u8]) -> ApiResult<()> {
@@ -4299,7 +4567,9 @@ fn write_event_image(event_id: &str, bytes: &[u8]) -> ApiResult<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
     }
-    std::fs::write(path, bytes).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))?;
+    std::fs::rename(&tmp, &path).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "The image could not be saved."))
 }
 
 fn release_event_image(event_id: &str, artwork: &str) {
@@ -5700,21 +5970,47 @@ mod tests {
         let id = created["id"].as_str().unwrap().to_string();
         assert!(store.save_event_image(&session, &id, b"not-an-image-file").is_err());
         let png = [0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0, 0, 0, 0, 0];
-        store.save_event_image(&session, &id, &png).unwrap();
+        assert!(store.save_event_image(&session, &id, &png).is_err());
+        let mut wide = image::RgbaImage::new(1800, 30);
+        for pixel in wide.pixels_mut() {
+            *pixel = image::Rgba([30, 80, 200, 255]);
+        }
+        let mut real = Vec::new();
+        wide.write_with_encoder(image::codecs::png::PngEncoder::new(&mut real)).unwrap();
+        let saved = store.save_event_image(&session, &id, &real).unwrap();
+        assert_eq!(saved["artwork"], "image/webp");
         assert!(store.event_image(&id, None).is_err());
         let (bytes, mime) = store.event_image(&id, Some(&session)).unwrap();
-        assert_eq!(mime, "image/png");
-        assert_eq!(bytes, png);
+        assert_eq!(mime, "image/webp");
+        assert!(bytes.starts_with(b"RIFF") && bytes.windows(4).any(|item| item == b"WEBP"));
+        let decoded = image::load_from_memory(&bytes).unwrap();
+        assert!(decoded.width() <= 1600 && decoded.height() <= 1600);
+        let mut jpeg = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::new(24, 16)).into_rgb8().write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)).unwrap();
+        std::fs::write(artwork_path(&id), &jpeg).unwrap();
+        store.with(|conn| {
+            conn.execute("UPDATE events SET artwork = 'image/jpeg' WHERE id = ?1", params![id]).map_err(db_err)?;
+            Ok(())
+        }).unwrap();
+        store.compress_covers();
+        assert_eq!(store.event_image(&id, Some(&session)).unwrap().1, "image/webp");
         store.publish(&session, &id).unwrap();
         let cards = store.events().unwrap();
         let card = cards["events"].as_array().unwrap().iter().find(|item| item["id"] == id).unwrap();
         assert_eq!(card["hasImage"], true);
-        assert_eq!(store.event_image(&id, None).unwrap().1, "image/png");
+        assert_eq!(store.event_image(&id, None).unwrap().1, "image/webp");
         let mut cleared = event_body("Cover night", 10, 4, "2027-01-02T09:00:00.000Z", "2027-01-02T18:00:00.000Z", "2027-01-02T08:00:00.000Z", true, Some(110));
         cleared["artwork"] = json!("");
         store.patch_event(&session, &id, &cleared).unwrap();
         assert!(store.event_image(&id, None).is_err());
         assert!(!artwork_path(&id).exists());
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[0; 8]);
+        let saved_gif = store.save_event_image(&session, &id, &gif).unwrap();
+        assert_eq!(saved_gif["artwork"], "image/gif");
+        let (gif_bytes, gif_mime) = store.event_image(&id, Some(&session)).unwrap();
+        assert_eq!(gif_mime, "image/gif");
+        assert_eq!(gif_bytes, gif);
     }
 
     #[test]

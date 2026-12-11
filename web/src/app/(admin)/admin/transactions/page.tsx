@@ -57,6 +57,14 @@ export default function TransactionsPage() {
   const grants = useGrants();
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const statusParam = params.get("status");
+    const modeParam = params.get("mode");
+    if (statusParam && statuses.includes(statusParam)) setStatus(statusParam);
+    if (modeParam === "sandbox" || modeParam === "production") setMode(modeParam);
+  }, []);
+
+  useEffect(() => {
     const next = draft.trim();
     const timer = window.setTimeout(() => {
       setSearch((current) => {

@@ -467,6 +467,16 @@
 .site .org-card-body h2 { font-family: var(--f-body); font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; line-height: 1.2; }
 .site .org-meta { display: flex; gap: 0.45rem; align-items: center; color: var(--ink-soft); font-size: 0.88rem; }
 .site .org-meta svg { width: 1rem; height: 1rem; color: var(--volt); flex: none; }
+.site .org-path { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.75rem; }
+.site .org-path .org-stat:first-child { background: var(--paper); color: var(--ink); border-color: var(--line); }
+.site .org-path .org-stat:first-child > span { color: var(--ink-soft); }
+.site .org-path .org-stat:first-child b .num { color: var(--ink); }
+.site button.org-stat { width: 100%; font: inherit; text-align: left; cursor: pointer; }
+.site a.org-stat { text-decoration: none; color: inherit; }
+.site .org-path .org-stat em { font-style: normal; font-size: 0.75rem; color: var(--ink-soft); }
+.site .org-path .org-stat:first-child em { color: var(--ink-soft); }
+.site .org-next { margin: 0; }
+.site .org-next a { color: var(--volt); font-weight: 700; }
 .site .org-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
 .site .org-stat { display: grid; gap: 0.35rem; padding: 1.1rem 1.25rem; border-radius: var(--r-lg); background: var(--paper); border: 1px solid var(--line); box-shadow: var(--lift); }
 .site .org-stat:first-child { background: var(--night); color: #fff; border-color: var(--night); }

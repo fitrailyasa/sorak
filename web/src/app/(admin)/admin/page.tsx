@@ -9,77 +9,133 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api-client";
 import { useGrants } from "@/lib/grants";
 
-type Settings = { otpEnabled?: boolean; google?: { clientId?: string } };
+type Counts = { open: number; confirming: number; paid: number; failed: number; cancelled: number; expired: number };
+type Dash = {
+  ready?: {
+    email: boolean;
+    payment: { provider: string; mode: string; ready: boolean };
+    google: boolean;
+    phoneCodes: boolean;
+    chain: { cluster: string; programId: string; publicKeySet: boolean };
+  };
+  events?: { draft: number; published: number };
+  categories?: number;
+  tickets?: { issued: number; held: number; owned: number; listed: number; redeemed: number };
+  risk?: { allowed: number; steppedUp: number; limited: number; sentence: string };
+  payments?: { sandbox: Counts; production: Counts; activeMode: string };
+  accounts?: { total: number; unverified: number };
+};
+
+const payStatuses = ["open", "confirming", "paid", "failed", "cancelled", "expired"] as const;
+
+function CountLink({ href, label, hint, value, index, tone }: { href: string; label: string; hint: string; value: string; index: number; tone?: string }) {
+  return (
+    <m.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: index * 0.04 }}>
+      <Link href={href} className="dash-link">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium text-muted-foreground">{label}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-2">
+            {tone ? <ToneBadge tone={tone}>{value}</ToneBadge> : <strong className="dash-value">{value}</strong>}
+            <span className="text-xs text-muted-foreground">{hint}</span>
+          </CardContent>
+        </Card>
+      </Link>
+    </m.div>
+  );
+}
 
 export default function AdminHome() {
-  const [users, setUsers] = useState("—");
-  const [events, setEvents] = useState("—");
-  const [categories, setCategories] = useState("—");
-  const [tickets, setTickets] = useState("—");
-  const [transactions, setTransactions] = useState("—");
-  const [otp, setOtp] = useState<string | null>(null);
-  const [google, setGoogle] = useState<string | null>(null);
+  const [dash, setDash] = useState<Dash | null>(null);
+  const [error, setError] = useState("");
   const grants = useGrants();
 
   useEffect(() => {
     if (!grants.ready || !grants.can("view-dashboard")) return;
-    if (grants.canAny(["view-user", "create-user", "edit-user", "delete-user", "impersonate-user"])) {
-      api<{ total: number }>("/api/admin/users?pageSize=10").then((body) => setUsers(String(body.total))).catch(() => setUsers("—"));
-    }
-    api<{ events: unknown[] }>("/api/events").then((body) => setEvents(String(body.events.length))).catch(() => setEvents("—"));
-    if (grants.canAny(["view-category", "create-category", "edit-category", "delete-category", "view-event", "view-ticket", "admin.catalog"])) {
-      api<{ total: number }>("/api/admin/categories?pageSize=10").then((body) => setCategories(String(body.total))).catch(() => setCategories("—"));
-      api<{ total: number }>("/api/admin/tickets?pageSize=10").then((body) => setTickets(String(body.total))).catch(() => setTickets("—"));
-    }
-    api<{ total: number }>("/api/admin/transactions?pageSize=10").then((body) => setTransactions(String(body.total))).catch(() => setTransactions("—"));
-    if (grants.canAny(["view-settings", "edit-settings"])) {
-      api<Settings>("/api/admin/settings").then((settings) => {
-        setOtp(settings.otpEnabled ? "Required" : "Off");
-        setGoogle(settings.google?.clientId ? "Set" : "Empty");
-      }).catch(() => {
-        setOtp("—");
-        setGoogle("—");
-      });
-    }
+    api<Dash>("/api/admin/dashboard")
+      .then(setDash)
+      .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed."));
   }, [grants.ready]);
 
-  const stats = [
-    { label: "Users", value: users, badge: false, href: "/admin/users" },
-    { label: "Published events", value: events, badge: false, href: "/admin/events" },
-    { label: "Categories", value: categories, badge: false, href: "/admin/categories" },
-    { label: "Tickets", value: tickets, badge: false, href: "/admin/tickets" },
-    { label: "Transactions", value: transactions, badge: false, href: "/admin/transactions" },
-    { label: "One-time codes", value: otp ?? "—", badge: true, href: "/admin/settings" },
-    { label: "Google", value: google ?? "—", badge: true, href: "/admin/settings" },
-  ];
+  const payments = dash?.payments;
+  const modes = payments ? (payments.activeMode === "production" ? ["production", "sandbox"] : ["sandbox", "production"]) : [];
+  let card = 0;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-8">
       <div className="page-head">
         <h1>Dashboard</h1>
-        <p className="text-sm">Totals across the whole site. Each card opens its page.</p>
+        <p className="text-sm">The sale, from a draft through the door. Each count is the whole site, and each card opens its list.</p>
       </div>
       {grants.ready && !grants.can("view-dashboard") ? <Notice>You do not have permission.</Notice> : null}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((item, index) => (
-          <m.div key={item.label} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: index * 0.05 }}>
-          <Link href={item.href} className="dash-link">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm font-medium text-muted-foreground">{item.label}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {item.badge ? (
-                  <ToneBadge tone={item.value.toLowerCase()}>{item.value}</ToneBadge>
-                ) : (
-                  <strong className="dash-value">{item.value}</strong>
-                )}
-              </CardContent>
-            </Card>
-          </Link>
-          </m.div>
-        ))}
-      </div>
+      {error ? <Notice>{error}</Notice> : null}
+
+      {dash?.ready ? (
+        <section className="grid gap-3">
+          <h2 className="text-base font-semibold">Whether this sale can run</h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <CountLink index={card++} href="/admin/settings" label="Email" hint="SMTP host and sender" value={dash.ready.email ? "Ready" : "Empty"} tone={dash.ready.email ? "set" : "empty"} />
+            <CountLink index={card++} href="/admin/settings" label="Payment" hint={`${dash.ready.payment.provider} · ${dash.ready.payment.mode}`} value={dash.ready.payment.ready ? "Ready" : "Empty"} tone={dash.ready.payment.ready ? "set" : "empty"} />
+            <CountLink index={card++} href="/admin/settings" label="Google" hint="Sign-in keys" value={dash.ready.google ? "Set" : "Empty"} tone={dash.ready.google ? "set" : "empty"} />
+            <CountLink index={card++} href="/admin/settings" label="Phone codes" hint="After the email code" value={dash.ready.phoneCodes ? "Required" : "Off"} tone={dash.ready.phoneCodes ? "required" : "off"} />
+            <CountLink index={card++} href="/admin/settings" label="Chain key" hint={dash.ready.chain.cluster || "Door key"} value={dash.ready.chain.publicKeySet ? "Set" : "Empty"} tone={dash.ready.chain.publicKeySet ? "set" : "empty"} />
+          </div>
+        </section>
+      ) : null}
+
+      {dash && (dash.events || dash.tickets || typeof dash.categories === "number") ? (
+        <section className="grid gap-3">
+          <h2 className="text-base font-semibold">Where tickets are</h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {dash.events ? <CountLink index={card++} href="/admin/events?status=draft" label="Drafts" hint="Nothing issued" value={dash.events.draft.toLocaleString("en-US")} /> : null}
+            {dash.events ? <CountLink index={card++} href="/admin/events?status=published" label="Published" hint="Allotment can exist" value={dash.events.published.toLocaleString("en-US")} /> : null}
+            {typeof dash.categories === "number" ? <CountLink index={card++} href="/admin/categories" label="Categories" hint="Ticket classes" value={dash.categories.toLocaleString("en-US")} /> : null}
+            {dash.tickets ? <CountLink index={card++} href="/admin/tickets?state=issued" label="Available" hint="Still at face price" value={dash.tickets.issued.toLocaleString("en-US")} /> : null}
+            {dash.tickets ? <CountLink index={card++} href="/admin/tickets?state=held" label="In checkout" hint="Held for 10 minutes" value={dash.tickets.held.toLocaleString("en-US")} /> : null}
+            {dash.tickets ? <CountLink index={card++} href="/admin/tickets?state=owned" label="Sold" hint="Paid, not listed" value={dash.tickets.owned.toLocaleString("en-US")} /> : null}
+            {dash.tickets ? <CountLink index={card++} href="/admin/tickets?state=listed" label="On resale" hint="At or below the cap" value={dash.tickets.listed.toLocaleString("en-US")} /> : null}
+            {dash.tickets ? <CountLink index={card++} href="/admin/tickets?state=redeemed" label="Admitted" hint="Scanned at the door" value={dash.tickets.redeemed.toLocaleString("en-US")} /> : null}
+          </div>
+          {dash.risk ? (
+            <p className="text-sm text-muted-foreground">
+              {dash.risk.sentence} Allowed {dash.risk.allowed.toLocaleString("en-US")}, short checks {dash.risk.steppedUp.toLocaleString("en-US")}, limited {dash.risk.limited.toLocaleString("en-US")}. Counts only.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {payments ? (
+        <section className="grid gap-3">
+          <h2 className="text-base font-semibold">Where the money and the accounts are</h2>
+          {modes.map((mode) => (
+            <div key={mode} className="grid gap-3">
+              <h3 className="text-sm font-medium capitalize text-muted-foreground">{mode}</h3>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+                {payStatuses.map((status) => {
+                  const bucket = mode === "production" ? payments.production : payments.sandbox;
+                  return (
+                    <CountLink
+                      key={`${mode}-${status}`}
+                      index={card++}
+                      href={`/admin/transactions?status=${status}&mode=${mode}`}
+                      label={status}
+                      hint="Not added across environments"
+                      value={bucket[status].toLocaleString("en-US")}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {dash?.accounts ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <CountLink index={card++} href="/admin/users" label="Accounts" hint="Every person" value={dash.accounts.total.toLocaleString("en-US")} />
+              <CountLink index={card++} href="/admin/users" label="Unverified" hint="Email not confirmed yet" value={dash.accounts.unverified.toLocaleString("en-US")} />
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   );
 }

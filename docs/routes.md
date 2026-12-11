@@ -109,7 +109,7 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/register` | Everyone | Name, email, phone, password with an eye control, buyer or organizer, and Remember me. Sign up with Google sits below Register. Submit opens `/verify-email` |
 | `/verify-email` | A manual registration waiting on the email code | Email and the code. Continue opens the site, or `/verify-phone` while the phone-code switch is on and the account is not an admin |
 | `/verify-phone` | A registration still waiting on a phone | Phone number and phone code |
-| `/admin` | Any permission with surface `admin` | Dashboard: total users, published events, categories, tickets, OTP state, and whether Google is filled in. Counts are totals, not the current page |
+| `/admin` | Any permission with surface `admin` | Sale-path dashboard in [dashboards](dashboards.md). Counts are totals. A band the account cannot open is absent |
 | `/admin/events` | `admin.catalog` | One page of events. Search, status filter, the same page sizes. Create and edit open a modal. Delete is beside edit and confirms in SweetAlert. Scheduled times can change after publish |
 | `/admin/categories` | `admin.catalog` | One page of ticket categories (`classes`). Search, event filter, the same page sizes. Create and edit open a modal. Delete is beside edit on every row. The API deletes only a draft category that has no tickets |
 | `/admin/tickets` | `admin.catalog` | One page of tickets. Search, event, category, and state filters. Create and edit open a modal. Delete is beside edit |
@@ -122,7 +122,7 @@ The user-site top menu always shows Events. My tickets, Organizer, and Door appe
 | `/my-tickets` | `tickets.buy` | Upcoming and past tickets. A pending ticket has no second pay button. `/wallet` opens this page |
 | `/wallet/[ticketId]` | Holder with `tickets.buy` | Number, class, name, uniqueness line, history, and a QR that is locked before the doors, rotating inside the window, and crossed out after the event or a successful scan. Sell when allowed. The mint address opens the local ledger at `http://127.0.0.1:8080/rpc` today. The target public proof is in [onchain](onchain.md) |
 | `/wallet/[ticketId]/sell` | Holder with `tickets.buy` | Price, maximum, reject above the cap |
-| `/organizer` | `events.manage` | Their events as cover cards with a draft or published filter, and a create button |
+| `/organizer` | `events.manage` | Sale path for this account's events, then cover cards with a draft or published filter, and a create button. The path is in [dashboards](dashboards.md) |
 | `/organizer/events/new` | `events.manage` | Draft form and publish, with a rupiah cap preview |
 | `/organizer/events/[eventId]/edit` | `events.manage` | Edit a draft, or edit the description and tighten the cap after publish |
 | `/organizer/events/[eventId]` | `events.manage` | Totals, the per-category stock table with sell-through bars, and an attempt summary. No phone numbers |
@@ -154,7 +154,7 @@ The `next` parameter on the login page is accepted only when it is a path on thi
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | `{ "email", "password", "remember"? }` | `{ "person" }` and a cookie. `remember` defaults to true and sets `Max-Age` to 14 days. `false` omits `Max-Age`. A wrong password is 401. An existing session is 409. An unverified email is 409 `Verify the email first.` with code `verify-email`. The login page links to `/verify-email` |
+| POST | `/api/auth/login` | `{ "email", "password", "remember"? }` | `{ "person" }` and a cookie. `remember` defaults to true and sets `Max-Age` to 14 days. `false` omits `Max-Age`. A wrong password is 401. An existing session is 409. An unverified email is 409 `Verify the email first.` with code `verify-email`. The login page links to `/verify-email`. The page opens `/admin` when the account has `view-dashboard` and the address had no `next` path. A `next` path that was asked for is kept |
 | POST | `/api/auth/register` | `{ "displayName", "email", "phone", "password", "role" }` | `{ "sent": true }` and an email code. `role` is `buyer` or `organizer`. Anything else is 400 `Choose buyer or organizer.` |
 | POST | `/api/auth/email/otp` | `{ "email" }` | `{ "sent": true }` for an account whose email is already verified. 409 when that email is not verified yet |
 | POST | `/api/auth/email/signup` | `{ "email" }` | `{ "sent": true }` for a manual registration that is still unverified. 404 when the email is not registered. 409 when it is already verified |
@@ -224,6 +224,7 @@ A page past the end returns an empty list and the real `total`. Changing search,
 | PATCH | `/api/admin/tickets/[ticketId]` | `{ "state", "holderId", "listingPrice" }` | Saves the ticket modal. A held ticket cancels its checkout first: a lapsed one is marked expired, a live one cancelled. Held tickets without a checkout return to `issued`, or `listed` after a resale hold. `issued` is allowed only for a minted seat that has not been sold |
 | DELETE | `/api/admin/tickets/[ticketId]` | - | Deletes after confirmation from the row. A held ticket cancels its checkout first, lapsed or live, then the row is removed |
 | POST | `/api/admin/tickets/bulk` | `{ "action", "ids" }` | Same shape as the user bulk route. Delete needs `delete-ticket`. Enable and disable need `edit-ticket`. A disabled ticket is not sold and does not scan. Disabling a held ticket cancels its checkout first |
+| GET | `/api/admin/dashboard` | - | Needs `view-dashboard`. The sale-path totals in [dashboards](dashboards.md). Keys for a band the session cannot see are omitted. No SMTP password, gateway secret, or chain secret |
 | GET | `/api/admin/transactions` | `q`, `status`, `mode`, `page`, `pageSize` | Needs `view-dashboard`. `{ "transactions", "page", "pageSize", "total", "mode", "sandbox", "production" }`. `q` matches the buyer name, email, event, category, checkout id, or summary. `status` is empty or `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired`. `mode` is empty, `sandbox`, or `production`. Empty uses the active gateway's environment. An unknown status or environment is 400. `total` counts only `mode`. `sandbox` and `production` are the two counts for the same search and status, and they are not added together. Order is newest first. Each row is `{ "id", "time", "status", "kind", "amount", "summary", "holdId", "buyerName", "buyerEmail", "eventName", "categoryName", "reference", "mode" }` |
 | DELETE | `/api/admin/transactions/[transactionId]` | - | Needs `view-dashboard`. Deletes that sandbox history row. When it was the last line for that checkout, the sandbox hold and its payment row go too, and a ticket still held by it returns to stock. A production row is 409 `A production transaction stays.` |
 
@@ -304,11 +305,12 @@ A listing priced above the class cap that is in force is not shown and cannot be
 
 | Method | Path | Result |
 | --- | --- | --- |
+| GET | `/api/organizer/dashboard` | Needs `events.manage`. Totals for this account only: draft and published events, ticket states, the risk sentence, and `nextDoor` or `null`. Shape is in [dashboards](dashboards.md) |
 | GET | `/api/organizer/events` | Events owned by the account |
 | POST | `/api/organizer/events` | Save a draft |
 | GET | `/api/organizer/events/[eventId]` | The event for the form |
 | PATCH | `/api/organizer/events/[eventId]` | Edit a draft, or after publish only the description, the cover marker, turning resale off, and lowering the cap |
-| POST | `/api/organizer/events/[eventId]/image` | Raw JPEG, PNG, WEBP, or GIF, at most 1.5 MB. Stores the file and sets `artwork` to that image type |
+| POST | `/api/organizer/events/[eventId]/image` | Raw JPEG, PNG, WEBP, or GIF, at most 1.5 MB. JPEG, PNG, and WEBP are stored as WebP with the longer side at most 1600 pixels. GIF is stored as GIF. `artwork` becomes that stored type |
 | POST | `/api/admin/events/[eventId]/image` | The same upload for someone who can edit events |
 | POST | `/api/organizer/events/[eventId]/publish` | Publish once. A second publish does not add tickets |
 | GET | `/api/organizer/events/[eventId]/overview` | Counts per class and a summary sentence |

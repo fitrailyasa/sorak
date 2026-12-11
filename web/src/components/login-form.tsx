@@ -11,6 +11,14 @@ import { publishAuth } from "@/components/auth-sync";
 import { tap } from "@/components/motion/press";
 import { ApiError, api, safeNext } from "@/lib/api-client";
 
+type Me = { person: { id: string } | null; permissions?: { key: string }[] };
+
+/** Dashboard permission opens the admin home, unless this visit already asked for a path. */
+function landing(dest: string, explicitNext: boolean, permissions?: { key: string }[]) {
+  if (!explicitNext && permissions?.some((item) => item.key === "view-dashboard")) return "/admin";
+  return dest;
+}
+
 export function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -20,17 +28,21 @@ export function LoginForm() {
   const [needsVerify, setNeedsVerify] = useState(false);
   const [busy, setBusy] = useState(false);
   const [next, setNext] = useState("/events");
+  const [explicitNext, setExplicitNext] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const dest = params.get("next") ? safeNext(params.get("next") ?? "") : "/events";
+    const raw = params.get("next");
+    const dest = raw ? safeNext(raw) : "/events";
+    const explicit = Boolean(raw) && dest === raw;
     setNext(dest);
+    setExplicitNext(explicit);
     if (params.get("error") === "google") setError("Google is not set up. Add the keys in admin settings, or sign in with email.");
-    api<{ person: { id: string } | null }>("/api/me")
+    api<Me>("/api/me")
       .then((body) => {
         if (body.person) {
-          window.location.replace(dest);
+          window.location.replace(landing(dest, explicit, body.permissions));
           return;
         }
         setReady(true);
@@ -48,7 +60,8 @@ export function LoginForm() {
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password, remember }) });
       publishAuth(true);
-      window.location.href = next;
+      const me = await api<Me>("/api/me").catch(() => null);
+      window.location.href = landing(next, explicitNext, me?.permissions);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "verify-email") setNeedsVerify(true);
       else setError(caught instanceof Error ? caught.message : "Failed.");

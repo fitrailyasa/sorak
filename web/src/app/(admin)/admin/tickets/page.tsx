@@ -74,6 +74,11 @@ export default function TicketsPage() {
   const [busy, setBusy] = useState(false);
   const grants = useGrants();
   const pick = usePageSelection(rows.map((row) => row.id));
+
+  useEffect(() => {
+    const stateParam = new URLSearchParams(window.location.search).get("state");
+    if (stateParam && states.includes(stateParam)) setState(stateParam);
+  }, []);
   const bulkActions = bulkChoices(grants.can("edit-ticket"), grants.can("delete-ticket"));
 
   useEffect(() => {

@@ -86,6 +86,11 @@ export default function EventsPage() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const grants = useGrants();
   const pick = usePageSelection(rows.map((row) => row.id));
+
+  useEffect(() => {
+    const statusParam = new URLSearchParams(window.location.search).get("status");
+    if (statusParam === "draft" || statusParam === "published") setStatus(statusParam);
+  }, []);
   const bulkActions = bulkChoices(grants.can("edit-event"), grants.can("delete-event"));
 
   useEffect(() => {

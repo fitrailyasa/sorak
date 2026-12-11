@@ -9,6 +9,7 @@ Read them in this order.
 | [product](product.md) | Why sorak exists, the decisions, and the requirements |
 | [features](features.md) | The sale loop and the extra features: what each one uses |
 | [workflows](workflows.md) | The steps and the ticket states, from publish through the door |
+| [dashboards](dashboards.md) | The organizer home and the admin home as that sale path |
 | [release](release.md) | What ships first, the stories, and the screens |
 | [data](data.md) | MySQL tables, the ledger, and what is deliberately not stored |
 | [guards](guards.md) | Middleware, sessions, permissions, validation, filters, and rate limits |

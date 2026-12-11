@@ -24,6 +24,7 @@ spl-token-2022 = "8.0.1"
 sorak = { path = "../contracts", features = ["svm"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 uuid = { version = "1", features = ["v4"] }
+webp = "0.3"
 
 [patch.crates-io]
 solana-invoke = { path = "../contracts/invoke-host" }

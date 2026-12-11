@@ -84,17 +84,7 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 
 ## Dashboard
 
-`/admin` shows totals, not the current page of a list. Each card is a link. Users, published events, categories, and tickets open those lists. One-time codes and Google open settings.
-
-| Item | Source |
-| --- | --- |
-| Users | `total` from `GET /api/admin/users` |
-| Published events | `GET /api/events` |
-| Categories | `total` from `GET /api/admin/categories` |
-| Tickets | `total` from `GET /api/admin/tickets` |
-| Transactions | `total` from `GET /api/admin/transactions` |
-| One-time codes | Required or Off, as a badge |
-| Google | Set or Empty, as a badge |
+`/admin` shows the sale path in [dashboards](dashboards.md). Counts are totals. A stage that has a list is a link: drafts and published open this events list with `status`, ticket states open the tickets list with `state`, and each payment status opens transactions with `status` and `mode`. Readiness badges open settings. A band the account cannot open is absent.
 
 ## Bulk actions
 

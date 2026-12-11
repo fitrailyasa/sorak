@@ -68,6 +68,7 @@ async fn main() {
     });
     let mut store = Store::new(database.clone(), conn, organizers, doors, otp);
     store.seed_if_empty().expect("seed");
+    store.compress_covers();
     if devnet::enabled() {
         std::thread::Builder::new().name("sorak-devnet".into()).spawn(|| {
             match devnet::prepare() {
@@ -135,6 +136,7 @@ async fn main() {
         .route("/api/admin/categories/{categoryId}", axum::routing::patch(save_admin_category).delete(delete_admin_category))
         .route("/api/admin/tickets/bulk", post(bulk_tickets))
         .route("/api/admin/tickets", get(admin_tickets).post(create_admin_ticket))
+        .route("/api/admin/dashboard", get(admin_dashboard))
         .route("/api/admin/transactions", get(admin_transactions))
         .route("/api/admin/transactions/{transactionId}", axum::routing::delete(delete_admin_transaction))
         .route("/api/admin/tickets/{ticketId}", axum::routing::patch(save_admin_ticket).delete(delete_admin_ticket))
@@ -159,6 +161,7 @@ async fn main() {
         .route("/api/wallet/tickets/{ticketId}/code", get(door_code))
         .route("/api/wallet/tickets/{ticketId}/proof", get(ticket_proof))
         .route("/api/tickets/{ticketId}/listing", post(list_ticket).delete(cancel_listing))
+        .route("/api/organizer/dashboard", get(organizer_dashboard))
         .route("/api/organizer/events", get(organizer_events).post(create_event))
         .route("/api/organizer/events/{eventId}", get(organizer_event).patch(patch_event))
         .route("/api/organizer/events/{eventId}/publish", post(publish))
@@ -542,6 +545,11 @@ async fn admin_tickets(State(app): State<std::sync::Arc<App>>, headers: HeaderMa
     Ok(Json(app.store.admin_tickets(&require_session(&app, &headers)?, &query.q, &query.event, &query.category, &query.state, &query.page, &query.page_size)?))
 }
 
+async fn admin_dashboard(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited_admin(&app, &headers, "admin-list", 600)?;
+    Ok(Json(app.store.admin_dashboard(&require_session(&app, &headers)?)?))
+}
+
 async fn admin_transactions(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Query(query): Query<CatalogListQuery>) -> ApiResult<Json<Value>> {
     limited_admin(&app, &headers, "admin-list", 600)?;
     Ok(Json(app.store.admin_transactions(&require_session(&app, &headers)?, &query.q, &query.status, &query.mode, &query.page, &query.page_size)?))
@@ -668,7 +676,8 @@ async fn google_callback(State(app): State<std::sync::Arc<App>>, headers: Header
     let Ok(done) = app.store.finish_google(&profile.sub, &profile.email, &profile.name, &role) else { return redirect("/login?error=google"); };
     match done {
         store::AuthFinish::Session(_, token) => {
-            let mut response = redirect("/events");
+            let dest = if app.store.has_permission(&token, "view-dashboard") { "/admin" } else { "/events" };
+            let mut response = redirect(dest);
             response.headers_mut().append(header::SET_COOKIE, session_cookie(&app, &token, remember));
             response.headers_mut().append(header::SET_COOKIE, clear_named("oauth"));
             response.headers_mut().append(header::SET_COOKIE, clear_named("signup"));
@@ -906,6 +915,11 @@ async fn list_ticket(State(app): State<std::sync::Arc<App>>, headers: HeaderMap,
 async fn cancel_listing(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
     limited(&app, &headers, "listing", "", 20, Duration::from_secs(600))?;
     Ok(Json(app.store.cancel_listing(&require_session(&app, &headers)?, &ticket_id)?))
+}
+
+async fn organizer_dashboard(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    limited(&app, &headers, "read", "", 600, Duration::from_secs(600))?;
+    Ok(Json(app.store.organizer_dashboard(&require_session(&app, &headers)?)?))
 }
 
 async fn organizer_events(State(app): State<std::sync::Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {

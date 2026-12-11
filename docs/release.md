@@ -165,7 +165,7 @@ Public and buyer:
 | Home | Tagline, short explanation, link to events |
 | Event list | Name, date, venue, lowest face price, sold-out state |
 | Event detail | Schedule, venue, each class with face price, remaining count, per-person limit, resale cap in percent and rupiah, sale window, primary action to buy, resale listings at or below the cap |
-| Login | Email and password, with an eye control and Remember me. Google, when configured, is below Login and uses the Google mark. No email code on this page. A link to verify appears only after a login attempt for an account that is not verified yet |
+| Login | Email and password, with an eye control and Remember me. Google, when configured, is below Login and uses the Google mark. No email code on this page. A link to verify appears only after a login attempt for an account that is not verified yet. `view-dashboard` opens `/admin` when no `next` path was requested |
 | Identity | The shipped check (face and/or linked account) and the display name |
 | Step-up | Why a check is needed, in calm language, and the check itself |
 | Checkout | Class, quantity, IDR total, pay, cancel. A local-ledger signature pays the hold and does not move the NFT |
@@ -177,7 +177,7 @@ Organizer:
 
 | Screen | Must include |
 | --- | --- |
-| Organizer home | Their events and create |
+| Organizer home | Their events and create. The sale-path row is specified in [dashboards](dashboards.md) |
 | Create / edit draft | Fields from WF-1, preview of the public price and cap |
 | Event overview | Inventory counts, risk summary, sale window, no private identity fields |
 
@@ -191,7 +191,7 @@ Admin, in its own layout. The shell is shadcn/ui, English, dark unless the brows
 
 | Screen | Must include |
 | --- | --- |
-| Dashboard | Totals for users and published events, whether one-time codes are required, whether Google is configured. Totals are not limited to the current page |
+| Dashboard | Totals for users and published events, whether one-time codes are required, whether Google is configured. Totals are not limited to the current page. The sale-path home is specified in [dashboards](dashboards.md) |
 | Users | Server search (name, email, phone), a multi-select role filter, page size 10 / 50 / 100, and pagination. An account is listed when it has any selected role. No selection lists every account. Create, edit, and delete each open a modal. Impersonate opens the site as that account. The row itself is not a form. The last admin cannot be deleted or cleared |
 | Settings | Edited on the page, not in a modal. Title, description, phone-code switch defaulting off, Google client id, secret, and redirect URI, Twilio account SID, token, and sender. Manual registration still verifies email. An account with the admin role skips the phone code while that switch is on |
 | Roles | Server search, permission filter, the same page sizes, and pagination. Each permission shows its key and its surface, Client or Admin. Create, edit, and delete each open a modal. Edit sets the permissions for that role. The admin role cannot be deleted |
