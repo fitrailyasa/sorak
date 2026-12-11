@@ -300,7 +300,7 @@ sequenceDiagram
 ### Steps
 
 1. The system moves that many tickets from `Issued` to `Held` for this buyer. Default hold: 10 minutes.
-2. Checkout shows class, quantity, face price, fees if any, and the IDR total.
+2. Checkout shows class, quantity, face price, Sorak's platform fee, and the IDR total. The fee is a percent of the ticket price from the payment setting, copied onto the hold. The default is 2.5%. The buyer pays the total. Collected on the organizer home stays the ticket price. The fee is Sorak's profit on the admin home.
 3. The buyer pays through the payment gateway.
 4. On success:
    - payment is stored once for this hold
@@ -365,10 +365,10 @@ The program stores the cap on the class and the asking price on the ticket. The 
 1. A verified buyer opens the listing. They cannot buy their own listing.
 2. WF-4 screening runs for the resale attempt, including personal caps. A resale purchase counts toward the buyer’s cap.
 3. On allow (and after any step-up), the ticket moves from `Listed` to `Held` for the resale buyer. The hold timer starts.
-4. Checkout shows the listing price in IDR, which is already within the cap.
+4. Checkout shows the listing price, Sorak's platform fee, and the total. The listing price is already within the cap. The fee is not part of the cap.
 5. On payment success, the program moves the same NFT from the seller’s frozen account to the buyer’s program-derived account. State returns to `Owned`. History appends a resale line: previous holder, new holder, the stored asking price, time. The seller’s account no longer holds the token.
 6. The previous holder no longer has a usable ticket. In Past on My tickets the same ticket reads Sold, with the listing price owed or already transferred. Opening it shows that amount and a link to Payouts. The door code stays with the new holder.
-7. That same listing price is owed to the previous holder. The row keeps the payment mode of the checkout (`sandbox` or `production`). The buyer already paid that price through the active gateway into the merchant account. Until WF-9, the full recorded price is owed. There is no second charge and no disbursement call.
+7. That same listing price is owed to the previous holder. The row keeps the payment mode of the checkout (`sandbox` or `production`). The buyer pays that price plus Sorak's platform fee through the active gateway into the merchant account. The fee stays with Sorak and is not part of the payout. Until WF-9, the full recorded price is owed. There is no second charge and no disbursement call.
 8. The seller saves one bank account. An admin transfers the owed amount and records a reference. The row then reads `sent`. A payout already sent is not sent again. The same ticket and checkout cannot create a second payout. Sandbox uses the same record and does not move money at a bank. The seller and the admin each see only the active gateway mode.
 9. On payment failure or timeout, the ticket returns to `Listed` if the seller has not cancelled. No payout is written.
 
@@ -495,7 +495,7 @@ flowchart TD
 4. The split base is the on-platform price only. A premium paid on another app is not visible and is not royalty-bearing.
 5. The seller sees the estimate of proceeds after royalty before they confirm the listing.
 
-Until this ships, the full recorded resale price is owed to the seller, minus any platform fee the checkout already disclosed. The seller payout in WF-6 records that amount and the admin transfer. It does not split a royalty.
+Until this ships, the full recorded resale price is owed to the seller. Sorak's platform fee is paid by the buyer on top of that price and is not deducted from the seller. The seller payout in WF-6 records that amount and the admin transfer. It does not split a royalty.
 
 ---
 

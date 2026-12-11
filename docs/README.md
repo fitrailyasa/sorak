@@ -19,6 +19,7 @@ Read them in this order.
 | [contracts](contracts.md) | The Anchor program: one frozen NFT per ticket, and the instructions |
 | [onchain](onchain.md) | The target trust model: program accounts, resale escrow, gate proof, cancellation, chain operations, rollout, governance, and audits |
 | [deployment](deployment.md) | Docker, MySQL, Redis, and what a server must keep up |
+| [performance](performance.md) | Catalog, door lookup, covers, dashboard counts, and the indexes that serve them |
 | [testing](testing.md) | The checks for the program, the API, the browser, and a server boot |
 
 Names match the job. `guards` is the request pipeline. `routes` is pages plus the API. `contracts` matches the `contracts/` crate. `ui-client` and `ui-admin` are the only two layouts.

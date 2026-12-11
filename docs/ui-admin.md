@@ -84,7 +84,7 @@ The header puts the signed-in name at the far right. That name is a link to `/ad
 
 ## Dashboard
 
-`/admin` shows the sale path in [dashboards](dashboards.md). Counts are totals. A stage that has a list is a link: drafts and published open this events list with `status`, ticket states open the tickets list with `state`, and each payment status opens transactions with `status` and `mode`. Readiness badges open settings. A band the account cannot open is absent.
+`/admin` shows the sale path in [dashboards](dashboards.md). Counts are totals. A stage that has a list is a link: drafts and published open this events list with `status`, ticket states open the tickets list with `state`, and each payment status opens transactions with `status`. A band the account cannot open is absent.
 
 ## Bulk actions
 
@@ -111,7 +111,7 @@ Impersonate is an action on the row. It opens the client site as that account. R
 
 `/admin/settings` requires `admin.settings`. The form is on the page, split into tabs. There is no modal. Each tab has its own Save. Save writes that tab only. Unsaved edits on the other tabs stay on the screen and are not stored. The tabs are Site, Social, Google, Payment, Twilio, and SMTP.
 
-Site title and description end with *. Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, Midtrans, and Paymenku. Twilio holds the account SID, token, and sender. SMTP holds the outgoing host, port (default 587), username, password, sender email, and encryption (`none`, `starttls`, or `tls`).
+Site title and description end with *. Site holds the title (80), the description (400), the phone-code switch (default off; manual registration still verifies email), an optional download link (300, `http` or `https`), a logo, and a favicon. Social holds optional links for Instagram, TikTok, YouTube, GitHub, X, and Facebook (each 300, `http` or `https`, empty hides that footer icon). Google holds the client id, secret, and redirect URI. Payment holds the checkout gateway, the platform fee percent (0 to 10, default 2.5), Midtrans, and Paymenku. The fee is added to the ticket price at checkout and is the Profit figure on the dashboard. Twilio holds the account SID, token, and sender. SMTP holds the outgoing host, port (default 587), username, password, sender email, and encryption (`none`, `starttls`, or `tls`).
 
 A logo or favicon is a JPEG or PNG of at most 2 MB. The server stores a compressed WebP for the logo and a compressed ICO for the favicon. A logo larger than 512 px on a side is scaled down to fit; a smaller logo keeps its size. The favicon is stored at 16, 32, and 48 px. Uploading replaces the previous file and does not wait for Save. The gateway select is Midtrans or Paymenku. Each gateway has its own Sandbox or Production switch. A new checkout stores that environment, and the dashboard keeps the two transaction counts apart. Saving Payment turns the other gateway off for checkout. Both key sets stay on the row. Midtrans has a Snap or API integration; API adds a payment type and, for bank transfer or convenience store, a channel. The public description is English and is stored on the site row.
 

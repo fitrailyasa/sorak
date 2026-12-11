@@ -341,6 +341,20 @@ pub fn open(url: &str) -> Result<Connection> {
     ignore_duplicate(conn.query_drop("ALTER TABLE settings ADD COLUMN chain_json TEXT NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN provider_ref VARCHAR(120) NULL"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE holds ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE holds ADD COLUMN platform_fee BIGINT NOT NULL DEFAULT 0"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD COLUMN chain_address VARCHAR(64) NULL"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE events ADD INDEX events_catalog (status, enabled, start_at)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE events ADD INDEX events_door (status, enabled, door_time)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE classes ADD INDEX classes_event (event_id, enabled)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD INDEX tickets_class_state (class_id, state, enabled)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD INDEX tickets_event_state (event_id, state)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD INDEX tickets_holder (holder_id)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD INDEX tickets_held_for (held_for_id)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE tickets ADD INDEX tickets_chain (chain_address)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE holds ADD INDEX holds_open_expiry (status, expires_at)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE history ADD INDEX history_ticket (ticket_id)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE attempts ADD INDEX attempts_class (class_id)"))?;
+    ignore_duplicate(conn.query_drop("ALTER TABLE sessions ADD INDEX sessions_person (person_id)"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE payments ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE transaction_history ADD COLUMN mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'"))?;
     ignore_duplicate(conn.query_drop("ALTER TABLE transaction_history ADD INDEX transaction_history_mode (mode)"))?;
@@ -525,7 +539,8 @@ CREATE TABLE IF NOT EXISTS holds (
     kind VARCHAR(20) NOT NULL,
     expires_at VARCHAR(40) NOT NULL,
     ticket_ids TEXT NOT NULL,
-    mode VARCHAR(20) NOT NULL DEFAULT 'sandbox'
+    mode VARCHAR(20) NOT NULL DEFAULT 'sandbox',
+    platform_fee BIGINT NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS history (
     id VARCHAR(80) PRIMARY KEY,

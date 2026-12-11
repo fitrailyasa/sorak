@@ -12,23 +12,21 @@ import { useGrants } from "@/lib/grants";
 
 type Counts = { open: number; confirming: number; paid: number; failed: number; cancelled: number; expired: number };
 type Dash = {
-  ready?: {
-    email: boolean;
-    payment: { provider: string; mode: string; ready: boolean };
-    google: boolean;
-    phoneCodes: boolean;
-    chain: { cluster: string; programId: string; publicKeySet: boolean };
-  };
   events?: { draft: number; published: number };
   categories?: number;
   tickets?: { issued: number; held: number; owned: number; listed: number; redeemed: number };
   risk?: { allowed: number; steppedUp: number; limited: number; sentence: string };
   payments?: { sandbox: Counts; production: Counts; activeMode: string };
   revenue?: { sandbox: number; production: number; activeMode: string };
+  profit?: { sandbox: number; production: number; activeMode: string; feeBps: number };
   accounts?: { total: number; unverified: number };
 };
 
 const payStatuses = ["open", "confirming", "paid", "failed", "cancelled", "expired"] as const;
+
+function feePercent(bps: number) {
+  return `${(bps / 100).toFixed(2).replace(/\.?0+$/, "")}%`;
+}
 
 function CountLink({ href, label, hint, value, index, tone }: { href: string; label: string; hint: string; value: string; index: number; tone?: string }) {
   return (
@@ -73,19 +71,6 @@ export default function AdminHome() {
       {grants.ready && !grants.can("view-dashboard") ? <Notice>You do not have permission.</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
 
-      {dash?.ready ? (
-        <section className="grid gap-3">
-          <h2 className="text-base font-semibold">Whether this sale can run</h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <CountLink index={card++} href="/admin/settings" label="Email" hint="SMTP host and sender" value={dash.ready.email ? "Ready" : "Empty"} tone={dash.ready.email ? "set" : "empty"} />
-            <CountLink index={card++} href="/admin/settings" label="Payment" hint={`${dash.ready.payment.provider} · ${dash.ready.payment.mode}`} value={dash.ready.payment.ready ? "Ready" : "Empty"} tone={dash.ready.payment.ready ? "set" : "empty"} />
-            <CountLink index={card++} href="/admin/settings" label="Google" hint="Sign-in keys" value={dash.ready.google ? "Set" : "Empty"} tone={dash.ready.google ? "set" : "empty"} />
-            <CountLink index={card++} href="/admin/settings" label="Phone codes" hint="After the email code" value={dash.ready.phoneCodes ? "Required" : "Off"} tone={dash.ready.phoneCodes ? "required" : "off"} />
-            <CountLink index={card++} href="/admin/settings" label="Chain key" hint={dash.ready.chain.cluster || "Door key"} value={dash.ready.chain.publicKeySet ? "Set" : "Empty"} tone={dash.ready.chain.publicKeySet ? "set" : "empty"} />
-          </div>
-        </section>
-      ) : null}
-
       {dash && (dash.events || dash.tickets || typeof dash.categories === "number") ? (
         <section className="grid gap-3">
           <h2 className="text-base font-semibold">Where tickets are</h2>
@@ -118,9 +103,18 @@ export default function AdminHome() {
                   index={card++}
                   href="/admin/transactions?status=paid"
                   label="Collected"
-                  hint="Paid checkouts in the active payment mode"
+                  hint="Ticket prices in the active payment mode"
                   value={idr(payMode === "production" ? dash.revenue.production : dash.revenue.sandbox)}
                 />
+                {dash.profit ? (
+                  <CountLink
+                    index={card++}
+                    href="/admin/settings"
+                    label="Profit"
+                    hint={`${feePercent(dash.profit.feeBps)} of the ticket price, kept by Sorak`}
+                    value={idr(payMode === "production" ? dash.profit.production : dash.profit.sandbox)}
+                  />
+                ) : null}
               </div>
             ) : null}
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">

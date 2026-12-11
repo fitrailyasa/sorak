@@ -199,6 +199,8 @@ export type HoldView = {
   status: HoldStatus;
   kind: HoldKind;
   amount: number;
+  platformFee?: number;
+  total?: number;
   quantity: number;
   className: string;
   eventName: string;

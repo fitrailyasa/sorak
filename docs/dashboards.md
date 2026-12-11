@@ -53,7 +53,7 @@ Above the grid, the path is one row of stages. The sum is every event this accou
 
 The row under the path is the risk line from WF-8, summed across those events. It uses the same sentence the overview already uses: “N suspicious purchase attempts from G groups.”, or “No suspicious attempts yet.” Under the sentence: Allowed, short checks, and limited. Groups count only stepped-up and limited attempts that carry a group id. The line does not open a list of people.
 
-Under the stages, Collected is one figure: the rupiah of paid checkouts on this account's events in the active payment mode. That mode is the active gateway's `isProduction` flag: production when the flag is on, otherwise sandbox. The other mode is not shown, and the two modes are not added together. A checkout that is paid twice in the history still counts once, at the checkout amount. Resale and primary are both included, because both are paid checkouts on those events. There is no transaction list in this layout, so Collected is a number only.
+Under the stages, Collected is one figure: the ticket price of paid checkouts on this account's events in the active payment mode. That mode is the active gateway's `isProduction` flag: production when the flag is on, otherwise sandbox. The other mode is not shown, and the two modes are not added together. A checkout that is paid twice in the history still counts once, at the ticket price. Resale and primary are both included. Sorak's platform fee is not included. There is no transaction list in this layout, so Collected is a number only.
 
 When at least one published event has an end still in the future, a single line names the soonest door: the event name and the door time, and it opens that overview. When every owned event has ended, or none is published, that line is absent.
 
@@ -86,21 +86,7 @@ An account with no events sees the empty studio that is already specified. The p
 
 `/admin` stays in the admin layout. Seeing the page requires `view-dashboard`. The shell, the theme, and the sidebar stay as they are in [ui-admin](ui-admin.md).
 
-The page has three bands, in this order: whether the sale can run, where tickets are, and where the money and the accounts are. Each band is a heading plus the cards. The heading names the band in a sentence, not a slogan.
-
-### Whether the sale can run
-
-These are badges, not secrets. Each badge opens `/admin/settings`. A viewer without `view-settings` does not see this band.
-
-| Check | Ready | Not a failure |
-| --- | --- | --- |
-| Email | Host and from are both set on the SMTP row | Either is empty. The badge says Empty. The password is not read onto the page |
-| Payment | The active gateway is ready, in the same sense as public `paymentReady` | The badge names the gateway, `midtrans` or `paymenku`, and `sandbox` or `production` |
-| Google | Client id and client secret are both set | Empty |
-| Phone codes | The switch is on or off | Off is a state, not an error. The badge says Required or Off |
-| Chain key | A public key is derived for the door | Empty. The secret key is not on this response. The cluster name and the program id may be shown |
-
-Email Empty means codes are not going out through SMTP. It does not mark the account unverified by itself.
+The page has two bands, in this order: where tickets are, and where the money and the accounts are. Each band is a heading plus the cards. The heading names the band in a sentence, not a slogan. Readiness of email, payment, Google, phone codes, and the chain key stays on Settings.
 
 ### Where tickets are
 
@@ -112,7 +98,7 @@ The risk sentence is the same WF-8 sentence, summed for the whole site, still wi
 
 ### Where the money and the accounts are
 
-The money band shows one environment, the active gateway's mode. That mode comes from the payment setting in use: the active gateway's `isProduction` flag. Collected is the rupiah of paid checkouts in that mode. A repeated paid row for the same checkout counts once. The other mode is not on the page, and the two modes are not added into this total. Collected opens `/admin/transactions` with status `paid`. The other cards are the statuses the transactions page already filters: `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired`. Each card opens `/admin/transactions` with that status. The list follows the same payment setting and does not offer a second environment.
+The money band shows one environment, the active gateway's mode. That mode comes from the payment setting in use: the active gateway's `isProduction` flag. Collected is the ticket price of paid checkouts in that mode. A repeated paid row for the same checkout counts once. The other mode is not on the page, and the two modes are not added into this total. Collected opens `/admin/transactions` with status `paid`. Profit is the platform fee on paid checkouts in that same mode. The fee is a percent of the ticket price, copied onto the hold when checkout starts, and the buyer pays it on top of the ticket price. The default is 2.5% (`platformFeeBps` 250). A later change to the percent does not change a checkout that already started. Profit is a number and opens Payment settings, where the percent is edited. It is not added into Collected. The other cards are the statuses the transactions page already filters: `open`, `confirming`, `paid`, `failed`, `cancelled`, `expired`. Each card opens `/admin/transactions` with that status. The list follows the same payment setting and does not offer a second environment.
 
 Accounts is the user total and opens `/admin/users`. Unverified is the count of accounts whose email is not verified yet. It opens the same users list. That list has no verified filter, so the count is the signal and the list is every account. A viewer without a user permission does not see these two cards. A viewer without `view-dashboard` does not see the payment cards, which is the same gate the transactions page uses.
 
@@ -120,13 +106,6 @@ Accounts is the user total and opens `/admin/users`. Unverified is the count of 
 
 ```json
 {
-  "ready": {
-    "email": false,
-    "payment": { "provider": "midtrans", "mode": "sandbox", "ready": false },
-    "google": false,
-    "phoneCodes": false,
-    "chain": { "cluster": "", "programId": "", "publicKeySet": false }
-  },
   "events": { "draft": 0, "published": 0 },
   "categories": 0,
   "tickets": { "issued": 0, "held": 0, "owned": 0, "listed": 0, "redeemed": 0 },
@@ -144,16 +123,15 @@ Accounts is the user total and opens `/admin/users`. Unverified is the count of 
     "activeMode": "sandbox"
   },
   "revenue": { "sandbox": 0, "production": 0, "activeMode": "sandbox" },
+  "profit": { "sandbox": 0, "production": 0, "activeMode": "sandbox", "feeBps": 250 },
   "accounts": { "total": 0, "unverified": 0 }
 }
 ```
-
-`phoneCodes` is true when the one-time-code switch is on. `email` is true only when SMTP host and from are both non-empty. `payment.ready` follows the gateway readiness check. No key material is in this JSON.
 
 ## What these homes do not become
 
 - They do not replace the event overview, the users table, or settings.
 - They do not ban a group, refund a payment, or publish an event.
-- They do not show royalty. That split is WF-9 and is not in this release. Seller payouts, the owed listing price and the recorded bank transfer, are on `/payouts` and `/admin/payouts`, not on these homes.
+- They do not show royalty. That split is WF-9 and is not in this release. The admin home does show Sorak's platform fee as Profit. Seller payouts, the owed listing price and the recorded bank transfer, are on `/payouts` and `/admin/payouts`, not on these homes.
 - They do not show chain operations or cancellation. Those lists are specified in [onchain](onchain.md) and are not on this home until that phase has a page.
 - The organizer home does not show another organizer's drafts, sales, or attempts.

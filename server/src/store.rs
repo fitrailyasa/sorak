@@ -1,4 +1,5 @@
-﻿use std::str::FromStr;
+﻿use std::collections::HashMap;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
@@ -12,6 +13,12 @@ use uuid::Uuid;
 use crate::chain::{self, person_key};
 use crate::error::{ApiError, ApiResult};
 use crate::otp::{self, OtpSender};
+
+pub struct CoverFile {
+    pub path: std::path::PathBuf,
+    pub mime: &'static str,
+    pub public: bool,
+}
 
 pub struct Store {
     conn: std::sync::Mutex<Connection>,
@@ -97,6 +104,7 @@ struct HoldRow {
     expires_at: String,
     ticket_ids: Vec<String>,
     mode: String,
+    platform_fee: i64,
 }
 
 pub enum AuthFinish {
@@ -839,21 +847,7 @@ impl Store {
         let chain = self.ledger.clone();
         self.with(|conn| {
             expire_holds(conn, chain.as_deref())?;
-            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' AND enabled = 1 ORDER BY start_at")?;
-            let mut cards = Vec::new();
-            for event in events {
-                let classes = enabled_classes(conn, &event.id)?;
-                let remaining: i64 = classes.iter().map(|item| count_state(conn, &item.id, "issued").unwrap_or(0)).sum();
-                let lowest = classes.iter().map(|item| item.face_price).min().unwrap_or(0);
-                let phase = phase(now_ms(), &event, remaining);
-                cards.push(json!({
-                    "id": event.id, "name": event.name, "venue": event.venue, "start": event.start,
-                    "lowestFacePrice": lowest, "soldOut": remaining == 0,
-                    "hasImage": is_event_image(&event.artwork),
-                    "phase": if remaining == 0 && phase == "open" { "soldout" } else { phase }
-                }));
-            }
-            Ok(json!({ "events": cards }))
+            Ok(json!({ "events": catalog_cards(conn, "e.start_at", true)? }))
         })
     }
 
@@ -977,7 +971,7 @@ impl Store {
             }
             let site = ensure_site(conn)?;
             let buyer = crate::payments::Buyer { name: person.display_name.clone(), email: person.email.clone(), phone: person.phone.clone() };
-            let started = crate::payments::start(&site.payment, &hold.id, hold.amount, &buyer, &origin)?;
+            let started = crate::payments::start(&site.payment, &hold.id, charge(&hold), &buyer, &origin)?;
             let reference = started.get("reference").and_then(Value::as_str).unwrap_or("").trim();
             if !reference.is_empty() {
                 remember_gateway(conn, &hold, reference)?;
@@ -1001,7 +995,7 @@ impl Store {
             }
             let site = ensure_site(conn)?;
             let reference = gateway_ref(conn, &hold.id)?;
-            Ok(Some((site.payment, hold.amount, reference)))
+            Ok(Some((site.payment, charge(&hold), reference)))
         })?;
         let Some((payment, amount, reference)) = pending else {
             return self.with(|conn| {
@@ -1082,8 +1076,9 @@ impl Store {
             let now = now_ms();
             let mut upcoming = Vec::new();
             let mut past = Vec::new();
+            let mut seen = Seen::default();
             for ticket in tickets {
-                let view = ticket_view(conn, &ticket, &gate, Some(&person.id))?;
+                let view = ticket_view(conn, &ticket, &gate, Some(&person.id), &mut seen)?;
                 let ended = parse_time(view.get("eventEnd").and_then(Value::as_str).unwrap_or(""))? < now;
                 let redeemed = ticket.state == "redeemed";
                 let sold = view.get("sold").and_then(Value::as_bool).unwrap_or(false);
@@ -1103,7 +1098,8 @@ impl Store {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This ticket is not yours."));
             }
             let gate = gate_for(conn, &fallback)?;
-            let mut view = ticket_view(conn, &ticket, &gate, Some(&person.id))?;
+            let mut seen = Seen::default();
+            let mut view = ticket_view(conn, &ticket, &gate, Some(&person.id), &mut seen)?;
             view["authenticity"] = json!("This ticket is unique. Ownership is recorded.");
             view["history"] = json!(history_of(conn, ticket_id)?);
             Ok(view)
@@ -1238,7 +1234,8 @@ impl Store {
             save_ticket(&tx, &ticket)?;
             add_history(&tx, &ticket.id, "listed", &format!("Listed for resale at {price}."))?;
             let gate = gate_for(&tx, &fallback)?;
-            let view = ticket_view(&tx, &ticket, &gate, Some(&person.id))?;
+            let mut seen = Seen::default();
+            let view = ticket_view(&tx, &ticket, &gate, Some(&person.id), &mut seen)?;
             tx.commit().map_err(db_err)?;
             Ok(view)
         })
@@ -1267,7 +1264,8 @@ impl Store {
             ticket.listing_price = None;
             save_ticket(&tx, &ticket)?;
             let gate = gate_for(&tx, &fallback)?;
-            let view = ticket_view(&tx, &ticket, &gate, Some(&person.id))?;
+            let mut seen = Seen::default();
+            let view = ticket_view(&tx, &ticket, &gate, Some(&person.id), &mut seen)?;
             tx.commit().map_err(db_err)?;
             Ok(view)
         })
@@ -1480,6 +1478,26 @@ impl Store {
         }
     }
 
+    pub fn index_chain_addresses(&self) {
+        let indexed = self.with(|conn| {
+            let stmt = conn.prepare("SELECT id, event_id, class_id, seat FROM tickets WHERE chain_address IS NULL OR chain_address = ''").map_err(db_err)?;
+            let rows = stmt.query_map(params![], |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?, row.get::<String>(2)?, row.get::<i64>(3)?))).map_err(db_err)?;
+            let mut count = 0i64;
+            for row in rows {
+                let (id, event_id, class_id, seat) = row.map_err(db_err)?;
+                let address = chain_address_of(&event_id, &class_id, seat as u32);
+                conn.execute("UPDATE tickets SET chain_address = ?1 WHERE id = ?2", params![address, id]).map_err(db_err)?;
+                count += 1;
+            }
+            Ok(count)
+        });
+        match indexed {
+            Ok(count) if count > 0 => eprintln!("chain address: {count} tickets"),
+            Ok(_) => {}
+            Err(error) => eprintln!("chain address: {}", error.message),
+        }
+    }
+
     pub fn has_permission(&self, session: &str, permission: &str) -> bool {
         self.with(|conn| {
             let Some(person) = person_by_session(conn, session)? else { return Ok(false) };
@@ -1487,37 +1505,45 @@ impl Store {
         }).unwrap_or(false)
     }
 
-    pub fn event_image(&self, event_id: &str, session: Option<&str>) -> ApiResult<(Vec<u8>, &'static str)> {
+    pub fn cover_file(&self, event_id: &str, session: Option<&str>) -> ApiResult<CoverFile> {
         valid_id(event_id)?;
-        let (kind, allowed) = self.with(|conn| {
+        let (kind, allowed, public) = self.with(|conn| {
             let event = load_event(conn, event_id)?;
             if !is_event_image(&event.artwork) {
                 return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image."));
             }
             let public = event.status == "published" && row_on(conn, "events", &event.id)?;
             if public {
-                return Ok((event.artwork, true));
+                return Ok((event.artwork, true, true));
             }
             let person = session.and_then(|token| person_by_session(conn, token).ok()).flatten();
             let allowed = person.as_ref().is_some_and(|person| {
                 (person.id == event.organizer_id && allows(conn, &person.roles, "events.manage").unwrap_or(false))
                     || allows(conn, &person.roles, "edit-event").unwrap_or(false)
             });
-            Ok((event.artwork, allowed))
+            Ok((event.artwork, allowed, false))
         })?;
         if !allowed {
             return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image."));
         }
-        let mime = if is_event_image(&kind) { kind } else { return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image.")) };
-        let bytes = std::fs::read(artwork_path(event_id)).map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "This event has no image."))?;
-        let mime = match mime.as_str() {
+        let mime = match kind.as_str() {
             "image/jpeg" => "image/jpeg",
             "image/png" => "image/png",
             "image/webp" => "image/webp",
             "image/gif" => "image/gif",
             _ => return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image.")),
         };
-        Ok((bytes, mime))
+        let path = artwork_path(event_id);
+        if !path.is_file() {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "This event has no image."));
+        }
+        Ok(CoverFile { path, mime, public })
+    }
+
+    pub fn event_image(&self, event_id: &str, session: Option<&str>) -> ApiResult<(Vec<u8>, &'static str)> {
+        let file = self.cover_file(event_id, session)?;
+        let bytes = std::fs::read(&file.path).map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "This event has no image."))?;
+        Ok((bytes, file.mime))
     }
 
     pub fn publish(&self, session: &str, event_id: &str) -> ApiResult<Value> {
@@ -1548,9 +1574,10 @@ impl Store {
                     let escrow = escrow_pda(&mint).0;
                     let number = format!("SRK-{}-{:03}", &class.id[..8].to_uppercase(), seat + 1);
                     let id = Uuid::new_v4().to_string();
+                    let chain_address = state::ticket_pda(&class_key, seat).0.to_string();
                     tx.execute(
-                        "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, mint_address, escrow_address, token_account) VALUES (?1,?2,?3,?4,?5,'issued',?6,?7,?8)",
-                        params![id, number, class.id, event.id, seat, mint.to_string(), escrow.to_string(), escrow.to_string()],
+                        "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, mint_address, escrow_address, token_account, chain_address) VALUES (?1,?2,?3,?4,?5,'issued',?6,?7,?8,?9)",
+                        params![id, number, class.id, event.id, seat, mint.to_string(), escrow.to_string(), escrow.to_string(), chain_address],
                     ).map_err(db_err)?;
                     add_history(&tx, &id, "issued", "Issued when the event was published.")?;
                 }
@@ -1571,28 +1598,23 @@ impl Store {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This event belongs to another organizer."));
             }
             let classes = load_classes(conn, event_id)?;
-            let mut class_views = Vec::new();
-            for class in &classes {
-                class_views.push(class_view(conn, class, &event, None)?);
-            }
+            let class_views = class_views(conn, &event, &classes, None)?;
             let mut allowed: i64 = 0;
             let mut stepped: i64 = 0;
             let mut limited: i64 = 0;
             let mut groups = std::collections::HashSet::new();
-            let stmt = conn.prepare("SELECT outcome, group_id FROM attempts WHERE class_id = ?1").map_err(db_err)?;
-            for class in &classes {
-                let rows = stmt.query_map(params![class.id], |row| Ok((row.get::<String>(0)?, row.get::<Option<String>>(1)?))).map_err(db_err)?;
-                for row in rows {
-                    let (outcome, group) = row.map_err(db_err)?;
-                    match outcome.as_str() {
-                        "allow" => allowed += 1,
-                        "step-up" => stepped += 1,
-                        "limit" => limited += 1,
-                        _ => {}
-                    }
-                    if outcome != "allow" {
-                        if let Some(group) = group { groups.insert(group); }
-                    }
+            let stmt = conn.prepare("SELECT a.outcome, a.group_id FROM attempts a INNER JOIN classes c ON c.id = a.class_id WHERE c.event_id = ?1").map_err(db_err)?;
+            let rows = stmt.query_map(params![event_id], |row| Ok((row.get::<String>(0)?, row.get::<Option<String>>(1)?))).map_err(db_err)?;
+            for row in rows {
+                let (outcome, group) = row.map_err(db_err)?;
+                match outcome.as_str() {
+                    "allow" => allowed += 1,
+                    "step-up" => stepped += 1,
+                    "limit" => limited += 1,
+                    _ => {}
+                }
+                if outcome != "allow" {
+                    if let Some(group) = group { groups.insert(group); }
                 }
             }
             Ok(json!({
@@ -1604,23 +1626,11 @@ impl Store {
     }
 
     pub fn door_events(&self, session: &str) -> ApiResult<Value> {
+        let chain = self.ledger.clone();
         self.with(|conn| {
             require_door(conn, session)?;
-            let events = load_events(conn, "SELECT * FROM events WHERE status = 'published' AND enabled = 1 ORDER BY door_time")?;
-            let mut cards = Vec::new();
-            for event in events {
-                let classes = enabled_classes(conn, &event.id)?;
-                let remaining: i64 = classes.iter().map(|item| count_state(conn, &item.id, "issued").unwrap_or(0)).sum();
-                let phase = phase(now_ms(), &event, remaining);
-                cards.push(json!({
-                    "id": event.id, "name": event.name, "venue": event.venue,
-                    "start": event.start, "end": event.end, "doorTime": event.door_time,
-                    "soldOut": remaining == 0,
-                    "hasImage": is_event_image(&event.artwork),
-                    "phase": if remaining == 0 && phase == "open" { "soldout" } else { phase }
-                }));
-            }
-            Ok(json!({ "events": cards }))
+            expire_holds(conn, chain.as_deref())?;
+            Ok(json!({ "events": catalog_cards(conn, "e.door_time", false)? }))
         })
     }
 
@@ -2061,9 +2071,6 @@ impl Store {
         self.with(|conn| {
             let person = require_any(conn, session, &["view-dashboard"])?;
             let mut body = serde_json::Map::new();
-            if allows_any(conn, &person.roles, &["view-settings", "edit-settings", "admin.settings"])? {
-                body.insert("ready".into(), sale_ready(conn)?);
-            }
             let events = allows_any(conn, &person.roles, &["view-event", "create-event", "edit-event", "delete-event", "open-event", "admin.catalog"])?;
             let categories = allows_any(conn, &person.roles, &["view-category", "create-category", "edit-category", "delete-category", "admin.catalog"])?;
             let tickets = allows_any(conn, &person.roles, &["view-ticket", "create-ticket", "edit-ticket", "delete-ticket", "admin.catalog"])?;
@@ -2082,6 +2089,7 @@ impl Store {
             }
             body.insert("payments".into(), payment_counts(conn)?);
             body.insert("revenue".into(), paid_revenue(conn, None)?);
+            body.insert("profit".into(), platform_profit(conn)?);
             if allows_any(conn, &person.roles, &["view-user", "create-user", "edit-user", "delete-user", "impersonate-user", "admin.users"])? {
                 let total: i64 = conn.query_row("SELECT COUNT(*) FROM people", params![], |row| row.get(0)).map_err(db_err)?;
                 let unverified: i64 = conn.query_row("SELECT COUNT(*) FROM people WHERE email_verified = 0", params![], |row| row.get(0)).map_err(db_err)?;
@@ -2110,7 +2118,7 @@ impl Store {
             let left: i64 = conn.query_row("SELECT COUNT(*) FROM transaction_history WHERE hold_id = ?1", params![hold_id], |row| row.get(0)).map_err(db_err)?;
             if left == 0 {
                 let hold = conn.query_row(
-                    "SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1",
+                    "SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode, platform_fee FROM holds WHERE id = ?1",
                     params![hold_id],
                     read_hold,
                 ).optional().map_err(db_err)?;
@@ -2155,9 +2163,10 @@ impl Store {
             let class_key = state::class_pda(&chain::id_seed("event", &class.event_id), &chain::id_seed("class", &class.id)).0;
             let mint = state::mint_pda(&class_key, seat as u32).0;
             let escrow = escrow_pda(&mint).0;
+            let chain_address = state::ticket_pda(&class_key, seat as u32).0.to_string();
             tx.execute(
-                "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_origin, primary_done) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,?13)",
-                params![id, number, class.id, class.event_id, seat, write.state, write.holder_id, write.held_for_id, mint.to_string(), escrow.to_string(), escrow.to_string(), write.listing_price, write.primary_done],
+                "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_origin, primary_done, chain_address) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,?13,?14)",
+                params![id, number, class.id, class.event_id, seat, write.state, write.holder_id, write.held_for_id, mint.to_string(), escrow.to_string(), escrow.to_string(), write.listing_price, write.primary_done, chain_address],
             ).map_err(db_err)?;
             add_history(&tx, &id, "issued", "Added from the admin catalog.")?;
             tx.commit().map_err(db_err)?;
@@ -2467,6 +2476,8 @@ fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&so
             chosen.push(ticket.id.clone());
         }
     }
+    let site = ensure_site(conn)?;
+    let platform_fee = crate::payments::fee_of(amount, crate::payments::fee_bps(&site.payment));
     let hold = HoldRow {
         id: hold_id,
         person_id: person.id.clone(),
@@ -2476,9 +2487,10 @@ fn open_hold(conn: &Connection, person: &Person, body: &Value, chain: Option<&so
         kind,
         expires_at: (Utc::now() + chrono::Duration::minutes(10)).to_rfc3339(),
         ticket_ids: chosen,
-        mode: crate::payments::mode(&ensure_site(conn)?.payment),
+        mode: crate::payments::mode(&site.payment),
+        platform_fee,
     };
-    conn.execute("INSERT INTO holds (id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![hold.id, hold.person_id, hold.class_id, hold.amount, hold.status, hold.kind, hold.expires_at, serde_json::to_string(&hold.ticket_ids).unwrap_or_else(|_| "[]".into()), hold.mode]).map_err(db_err)?;
+    conn.execute("INSERT INTO holds (id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode, platform_fee) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", params![hold.id, hold.person_id, hold.class_id, hold.amount, hold.status, hold.kind, hold.expires_at, serde_json::to_string(&hold.ticket_ids).unwrap_or_else(|_| "[]".into()), hold.mode, hold.platform_fee]).map_err(db_err)?;
     for ticket_id in &hold.ticket_ids {
         conn.execute("UPDATE tickets SET hold_id = ?1 WHERE id = ?2", params![hold.id, ticket_id]).map_err(db_err)?;
     }
@@ -2641,7 +2653,7 @@ fn release_hold(conn: &Connection, hold: &HoldRow, chain: Option<&sorak::svm::Le
 
 fn expire_holds(conn: &Connection, chain: Option<&sorak::svm::Ledger>) -> ApiResult<()> {
     let now = now_stamp();
-    let stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode, platform_fee FROM holds WHERE status = 'open' AND expires_at < ?1").map_err(db_err)?;
     let holds = stmt.query_map(params![now], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     for hold in holds {
@@ -2716,6 +2728,74 @@ fn align_listed(ledger: &sorak::svm::Ledger, ticket: &TicketRow, key: Pubkey, st
 
 fn person_seed(id: &str) -> [u8; 32] {
     chain::id_seed("person", id)
+}
+
+fn chain_address_of(event_id: &str, class_id: &str, seat: u32) -> String {
+    state::ticket_pda(&load_class_key(event_id, class_id), seat).0.to_string()
+}
+
+fn seen_event(conn: &Connection, seen: &mut Seen, id: &str) -> ApiResult<EventRow> {
+    if let Some(found) = seen.events.get(id) {
+        return Ok(found.clone());
+    }
+    let event = load_event(conn, id)?;
+    seen.events.insert(id.to_string(), event.clone());
+    Ok(event)
+}
+
+fn seen_class(conn: &Connection, seen: &mut Seen, id: &str) -> ApiResult<ClassRow> {
+    if let Some(found) = seen.classes.get(id) {
+        return Ok(found.clone());
+    }
+    let class = load_class(conn, id)?;
+    seen.classes.insert(id.to_string(), class.clone());
+    Ok(class)
+}
+
+fn catalog_cards(conn: &Connection, order_by: &str, include_price: bool) -> ApiResult<Vec<Value>> {
+    let sql = format!(
+        "SELECT e.id, e.name, e.venue, e.start_at, e.end_at, e.door_time, ANY_VALUE(e.artwork), e.sale_open, e.sale_close, e.status, CAST(COALESCE(MIN(c.face_price), 0) AS SIGNED), CAST(COALESCE(SUM(CASE WHEN t.state = 'issued' AND t.enabled = 1 THEN 1 ELSE 0 END), 0) AS SIGNED) FROM events e LEFT JOIN classes c ON c.event_id = e.id AND c.enabled = 1 LEFT JOIN tickets t ON t.class_id = c.id WHERE e.status = 'published' AND e.enabled = 1 GROUP BY e.id, e.name, e.venue, e.start_at, e.end_at, e.door_time, e.sale_open, e.sale_close, e.status ORDER BY {order_by}"
+    );
+    let stmt = conn.prepare(&sql).map_err(db_err)?;
+    let rows = stmt.query_map(params![], |row| {
+        Ok((
+            EventRow {
+                id: row.get(0)?,
+                organizer_id: String::new(),
+                name: row.get(1)?,
+                description: String::new(),
+                venue: row.get(2)?,
+                start: row.get(3)?,
+                end: row.get(4)?,
+                door_time: row.get(5)?,
+                artwork: row.get(6)?,
+                sale_open: row.get(7)?,
+                sale_close: row.get(8)?,
+                status: row.get(9)?,
+            },
+            row.get::<i64>(10)?,
+            row.get::<i64>(11)?,
+        ))
+    }).map_err(db_err)?;
+    let now = now_ms();
+    let mut cards = Vec::new();
+    for row in rows {
+        let (event, lowest, remaining) = row.map_err(db_err)?;
+        let sale_phase = phase(now, &event, remaining);
+        let mut card = json!({
+            "id": event.id, "name": event.name, "venue": event.venue, "start": event.start,
+            "soldOut": remaining == 0, "hasImage": is_event_image(&event.artwork),
+            "phase": if remaining == 0 && sale_phase == "open" { "soldout" } else { sale_phase }
+        });
+        if include_price {
+            card["lowestFacePrice"] = json!(lowest);
+        } else {
+            card["end"] = json!(event.end);
+            card["doorTime"] = json!(event.door_time);
+        }
+        cards.push(card);
+    }
+    Ok(cards)
 }
 
 fn ticket_key(ticket: &TicketRow) -> Pubkey {
@@ -2819,7 +2899,7 @@ fn add_transaction_at(conn: &Connection, hold: &HoldRow, status: &str, summary: 
 }
 
 fn backfill_transactions(conn: &Connection) -> ApiResult<()> {
-    let stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds h WHERE NOT EXISTS (SELECT 1 FROM transaction_history th WHERE th.hold_id = h.id)").map_err(db_err)?;
+    let stmt = conn.prepare("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode, platform_fee FROM holds h WHERE NOT EXISTS (SELECT 1 FROM transaction_history th WHERE th.hold_id = h.id)").map_err(db_err)?;
     let holds = stmt.query_map(params![], read_hold).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
     drop(stmt);
     for hold in holds {
@@ -2885,36 +2965,62 @@ fn allows_any(conn: &Connection, roles: &[String], keys: &[&str]) -> ApiResult<b
 }
 
 fn event_status_counts(conn: &Connection, organizer_id: Option<&str>) -> ApiResult<Value> {
-    let count = |status: &str| -> ApiResult<i64> {
-        match organizer_id {
-            Some(id) => conn.query_row("SELECT COUNT(*) FROM events WHERE status = ?1 AND organizer_id = ?2", params![status, id], |row| row.get(0)),
-            None => conn.query_row("SELECT COUNT(*) FROM events WHERE status = ?1", params![status], |row| row.get(0)),
-        }
-        .map_err(db_err)
+    let sql = match organizer_id {
+        Some(_) => "SELECT status, COUNT(*) FROM events WHERE organizer_id = ?1 GROUP BY status",
+        None => "SELECT status, COUNT(*) FROM events GROUP BY status",
     };
-    Ok(json!({ "draft": count("draft")?, "published": count("published")? }))
+    let stmt = conn.prepare(sql).map_err(db_err)?;
+    let rows = match organizer_id {
+        Some(id) => stmt.query_map(params![id], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?))),
+        None => stmt.query_map(params![], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?))),
+    }
+    .map_err(db_err)?;
+    let mut draft = 0i64;
+    let mut published = 0i64;
+    for row in rows {
+        let (status, count) = row.map_err(db_err)?;
+        match status.as_str() {
+            "draft" => draft = count,
+            "published" => published = count,
+            _ => {}
+        }
+    }
+    Ok(json!({ "draft": draft, "published": published }))
 }
 
 fn ticket_state_counts(conn: &Connection, organizer_id: Option<&str>) -> ApiResult<Value> {
-    let count = |state: &str| -> ApiResult<i64> {
-        let enabled = if state == "issued" { " AND t.enabled = 1" } else { "" };
-        let sql = match organizer_id {
-            Some(_) => format!("SELECT COUNT(*) FROM tickets t INNER JOIN events e ON e.id = t.event_id WHERE t.state = ?1 AND e.organizer_id = ?2{enabled}"),
-            None => format!("SELECT COUNT(*) FROM tickets t WHERE t.state = ?1{enabled}"),
-        };
-        match organizer_id {
-            Some(id) => conn.query_row(&sql, params![state, id], |row| row.get(0)),
-            None => conn.query_row(&sql, params![state], |row| row.get(0)),
-        }
-        .map_err(db_err)
+    let sql = match organizer_id {
+        Some(_) => "SELECT t.state, t.enabled, COUNT(*) FROM tickets t INNER JOIN events e ON e.id = t.event_id WHERE e.organizer_id = ?1 GROUP BY t.state, t.enabled",
+        None => "SELECT state, enabled, COUNT(*) FROM tickets GROUP BY state, enabled",
     };
-    Ok(json!({
-        "issued": count("issued")?,
-        "held": count("held")?,
-        "owned": count("owned")?,
-        "listed": count("listed")?,
-        "redeemed": count("redeemed")?
-    }))
+    let stmt = conn.prepare(sql).map_err(db_err)?;
+    let rows = match organizer_id {
+        Some(id) => stmt.query_map(params![id], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?, row.get::<i64>(2)?))),
+        None => stmt.query_map(params![], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?, row.get::<i64>(2)?))),
+    }
+    .map_err(db_err)?;
+    let mut issued = 0i64;
+    let mut held = 0i64;
+    let mut owned = 0i64;
+    let mut listed = 0i64;
+    let mut redeemed = 0i64;
+    for row in rows {
+        let (state, enabled, count) = row.map_err(db_err)?;
+        if state == "issued" {
+            if enabled == 1 {
+                issued += count;
+            }
+            continue;
+        }
+        match state.as_str() {
+            "held" => held += count,
+            "owned" => owned += count,
+            "listed" => listed += count,
+            "redeemed" => redeemed += count,
+            _ => {}
+        }
+    }
+    Ok(json!({ "issued": issued, "held": held, "owned": owned, "listed": listed, "redeemed": redeemed }))
 }
 
 fn risk_view(allowed: i64, stepped: i64, limited: i64, groups: i64) -> Value {
@@ -3000,6 +3106,32 @@ fn paid_revenue(conn: &Connection, organizer_id: Option<&str>) -> ApiResult<Valu
     Ok(json!({ "sandbox": sandbox, "production": production, "activeMode": crate::payments::mode(&site.payment) }))
 }
 
+fn platform_profit(conn: &Connection) -> ApiResult<Value> {
+    let site = ensure_site(conn)?;
+    let stmt = conn.prepare("SELECT mode, COALESCE(SUM(platform_fee), 0) FROM holds WHERE status = 'paid' GROUP BY mode").map_err(db_err)?;
+    let rows = stmt.query_map(params![], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?))).map_err(db_err)?;
+    let mut sandbox = 0i64;
+    let mut production = 0i64;
+    for row in rows {
+        let (mode, amount) = row.map_err(db_err)?;
+        if mode == "production" {
+            production = amount;
+        } else if mode == "sandbox" {
+            sandbox = amount;
+        }
+    }
+    Ok(json!({
+        "sandbox": sandbox,
+        "production": production,
+        "activeMode": crate::payments::mode(&site.payment),
+        "feeBps": crate::payments::fee_bps(&site.payment)
+    }))
+}
+
+fn charge(hold: &HoldRow) -> i64 {
+    hold.amount.saturating_add(hold.platform_fee)
+}
+
 fn payment_counts(conn: &Connection) -> ApiResult<Value> {
     let site = ensure_site(conn)?;
     let mut sandbox = serde_json::Map::new();
@@ -3021,28 +3153,6 @@ fn payment_counts(conn: &Connection) -> ApiResult<Value> {
         "sandbox": Value::Object(sandbox),
         "production": Value::Object(production),
         "activeMode": crate::payments::mode(&site.payment)
-    }))
-}
-
-fn sale_ready(conn: &Connection) -> ApiResult<Value> {
-    let site = ensure_site(conn)?;
-    let email = !text_field(&site.smtp, "host").is_empty() && !text_field(&site.smtp, "from").is_empty();
-    let google = !text_field(&site.google, "clientId").is_empty() && !text_field(&site.google, "clientSecret").is_empty();
-    let public_key = text_field(&site.chain, "publicKey");
-    Ok(json!({
-        "email": email,
-        "payment": {
-            "provider": crate::payments::active(&site.payment),
-            "mode": crate::payments::mode(&site.payment),
-            "ready": crate::payments::ready(&site.payment)
-        },
-        "google": google,
-        "phoneCodes": site.otp_enabled,
-        "chain": {
-            "cluster": text_field(&site.chain, "cluster"),
-            "programId": text_field(&site.chain, "programId"),
-            "publicKeySet": !public_key.is_empty()
-        }
     }))
 }
 
@@ -3080,12 +3190,12 @@ fn in_wallet(conn: &Connection, ticket: &TicketRow, person_id: &str) -> ApiResul
 }
 
 fn wallet_tickets(conn: &Connection, person_id: &str) -> ApiResult<Vec<TicketRow>> {
-    let stmt = conn.prepare("SELECT id FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1 UNION SELECT ticket_id FROM payouts WHERE person_id = ?1").map_err(db_err)?;
-    let ids = stmt.query_map(params![person_id], |row| row.get::<String>(0)).map_err(db_err)?.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
-    drop(stmt);
+    let sql = "SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE holder_id = ?1 OR held_for_id = ?1 UNION SELECT t.id, t.ticket_number, t.class_id, t.event_id, t.seat, t.state, t.holder_id, t.held_for_id, t.mint_address, t.escrow_address, t.token_account, t.listing_price, t.hold_id, t.settled_hold, t.hold_origin, t.primary_done FROM tickets t INNER JOIN payouts p ON p.ticket_id = t.id WHERE p.person_id = ?1";
+    let stmt = conn.prepare(sql).map_err(db_err)?;
+    let rows = stmt.query_map(params![person_id], read_ticket).map_err(db_err)?;
     let mut tickets = Vec::new();
-    for id in ids {
-        let ticket = load_ticket(conn, &id)?;
+    for row in rows {
+        let ticket = row.map_err(db_err)?;
         if in_wallet(conn, &ticket, person_id)? {
             tickets.push(ticket);
         }
@@ -3093,9 +3203,15 @@ fn wallet_tickets(conn: &Connection, person_id: &str) -> ApiResult<Vec<TicketRow
     Ok(tickets)
 }
 
-fn ticket_view(conn: &Connection, ticket: &TicketRow, gate: &crate::gate::Gate, viewer: Option<&str>) -> ApiResult<Value> {
-    let event = load_event(conn, &ticket.event_id)?;
-    let class = load_class(conn, &ticket.class_id)?;
+#[derive(Default)]
+struct Seen {
+    events: HashMap<String, EventRow>,
+    classes: HashMap<String, ClassRow>,
+}
+
+fn ticket_view(conn: &Connection, ticket: &TicketRow, gate: &crate::gate::Gate, viewer: Option<&str>, seen: &mut Seen) -> ApiResult<Value> {
+    let event = seen_event(conn, seen, &ticket.event_id)?;
+    let class = seen_class(conn, seen, &ticket.class_id)?;
     let holder_name = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_default();
     let max_price = class.cap_percent.and_then(|cap| chain::ceiling(class.face_price as u64, cap as u16).ok()).map(|value| value as i64);
     let confirming = ticket.state == "held" && ticket.hold_id.as_ref().and_then(|id| hold_status(conn, id).ok()).flatten().as_deref() == Some("confirming");
@@ -3148,34 +3264,90 @@ fn ticket_view(conn: &Connection, ticket: &TicketRow, gate: &crate::gate::Gate, 
     Ok(view)
 }
 
-fn class_view(conn: &Connection, class: &ClassRow, event: &EventRow, viewer: Option<&str>) -> ApiResult<Value> {
-    let remaining = count_state(conn, &class.id, "issued")?;
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    issued: i64,
+    owned: i64,
+    held: i64,
+    listed: i64,
+    redeemed: i64,
+}
+
+fn class_tallies(conn: &Connection, event_id: &str) -> ApiResult<HashMap<String, Tally>> {
+    let stmt = conn.prepare("SELECT class_id, state, enabled, COUNT(*) FROM tickets WHERE event_id = ?1 GROUP BY class_id, state, enabled").map_err(db_err)?;
+    let rows = stmt.query_map(params![event_id], |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?, row.get::<i64>(2)?, row.get::<i64>(3)?))).map_err(db_err)?;
+    let mut tallies: HashMap<String, Tally> = HashMap::new();
+    for row in rows {
+        let (class_id, state, enabled, count) = row.map_err(db_err)?;
+        let tally = tallies.entry(class_id).or_default();
+        if state == "issued" {
+            if enabled == 1 {
+                tally.issued += count;
+            }
+            continue;
+        }
+        match state.as_str() {
+            "owned" => tally.owned += count,
+            "held" => tally.held += count,
+            "listed" => tally.listed += count,
+            "redeemed" => tally.redeemed += count,
+            _ => {}
+        }
+    }
+    Ok(tallies)
+}
+
+fn viewer_caps(conn: &Connection, event_id: &str, person_id: &str) -> ApiResult<HashMap<String, i64>> {
+    let stmt = conn.prepare("SELECT class_id, COUNT(*) FROM tickets WHERE event_id = ?1 AND ((holder_id = ?2 AND state IN ('owned','listed','redeemed','held')) OR (held_for_id = ?2 AND state = 'held')) GROUP BY class_id").map_err(db_err)?;
+    let rows = stmt.query_map(params![event_id, person_id], |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?))).map_err(db_err)?;
+    let mut caps = HashMap::new();
+    for row in rows {
+        let (class_id, count) = row.map_err(db_err)?;
+        caps.insert(class_id, count);
+    }
+    Ok(caps)
+}
+
+fn class_views(conn: &Connection, event: &EventRow, classes: &[ClassRow], viewer: Option<&str>) -> ApiResult<Vec<Value>> {
+    let tallies = class_tallies(conn, &event.id)?;
+    let caps = match viewer {
+        Some(id) => viewer_caps(conn, &event.id, id)?,
+        None => HashMap::new(),
+    };
+    let mut views = Vec::new();
+    for class in classes {
+        let tally = tallies.get(&class.id).copied().unwrap_or_default();
+        let owned = viewer.map(|_| caps.get(&class.id).copied().unwrap_or(0));
+        views.push(class_card(class, event, tally, owned));
+    }
+    Ok(views)
+}
+
+fn class_card(class: &ClassRow, event: &EventRow, tally: Tally, owned: Option<i64>) -> Value {
+    let remaining = tally.issued;
     let max_price = class.cap_percent.and_then(|cap| chain::ceiling(class.face_price as u64, cap as u16).ok()).map(|value| value as i64);
-    Ok(json!({
+    json!({
         "id": class.id, "name": class.name, "facePrice": class.face_price, "perPersonLimit": class.per_person_limit,
         "resaleAllowed": class.resale_allowed, "capPercent": class.cap_percent,
         "maxResalePrice": if class.resale_allowed { max_price } else { None::<i64> },
         "quantity": class.quantity, "issuedCount": class.issued_count, "remaining": remaining,
-        "sold": count_state(conn, &class.id, "owned")?, "held": count_state(conn, &class.id, "held")?,
-        "listed": count_state(conn, &class.id, "listed")?, "redeemed": count_state(conn, &class.id, "redeemed")?,
+        "sold": tally.owned, "held": tally.held, "listed": tally.listed, "redeemed": tally.redeemed,
         "phase": phase(now_ms(), event, remaining),
-        "ownedByViewer": viewer.map(|id| cap_count(conn, id, &class.id).unwrap_or(0))
-    }))
+        "ownedByViewer": owned
+    })
 }
 
 fn public_event(conn: &Connection, event: &EventRow, viewer: Option<&Person>) -> ApiResult<Value> {
     let classes = enabled_classes(conn, &event.id)?;
-    let mut class_views = Vec::new();
+    let class_views = class_views(conn, event, &classes, viewer.map(|person| person.id.as_str()))?;
+    let mut class_by_id = HashMap::new();
     for class in &classes {
-        class_views.push(class_view(conn, class, event, viewer.map(|person| person.id.as_str()))?);
+        class_by_id.insert(class.id.as_str(), class);
     }
     let mut listings = Vec::new();
-    for ticket in tickets_for_event(conn, &event.id)? {
-        if !row_on(conn, "tickets", &ticket.id)? || !row_on(conn, "classes", &ticket.class_id)? {
-            continue;
-        }
-        let class = load_class(conn, &ticket.class_id)?;
-        if listing_open(&ticket, &class)? {
+    for ticket in listed_tickets(conn, &event.id)? {
+        let Some(class) = class_by_id.get(ticket.class_id.as_str()) else { continue };
+        if listing_open(&ticket, class)? {
             let seller = ticket.holder_id.as_ref().and_then(|id| display_name(conn, id).ok()).flatten().unwrap_or_default();
             listings.push(json!({
                 "ticketId": ticket.id, "ticketNumber": ticket.ticket_number, "classId": class.id, "className": class.name,
@@ -3226,6 +3398,7 @@ fn hold_view(conn: &Connection, hold: &HoldRow) -> ApiResult<Value> {
     }
     Ok(json!({
         "id": hold.id, "status": hold.status, "kind": hold.kind, "amount": hold.amount,
+        "platformFee": hold.platform_fee, "total": charge(hold),
         "quantity": hold.ticket_ids.len(), "className": class.name, "eventName": event.name,
         "eventId": event.id, "expiresAt": hold.expires_at, "ticketNumbers": numbers
     }))
@@ -3938,7 +4111,7 @@ fn admin_ticket_write(conn: &Connection, body: &Value, class: &ClassRow, seat: i
 fn ticket_in_checkout(conn: &Connection, ticket: &TicketRow) -> ApiResult<()> {
     if let Some(hold_id) = ticket.hold_id.as_deref() {
         let hold = conn.query_row(
-            "SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1",
+            "SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode, platform_fee FROM holds WHERE id = ?1",
             params![hold_id],
             read_hold,
         ).optional().map_err(db_err)?;
@@ -3988,13 +4161,9 @@ fn category_view(conn: &Connection, id: &str) -> ApiResult<Value> {
 }
 
 fn enabled_classes(conn: &Connection, event_id: &str) -> ApiResult<Vec<ClassRow>> {
-    let mut classes = Vec::new();
-    for class in load_classes(conn, event_id)? {
-        if row_on(conn, "classes", &class.id)? {
-            classes.push(class);
-        }
-    }
-    Ok(classes)
+    let stmt = conn.prepare("SELECT id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count FROM classes WHERE event_id = ?1 AND enabled = 1").map_err(db_err)?;
+    let rows = stmt.query_map(params![event_id], read_class).map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
 fn row_on(conn: &Connection, table: &str, id: &str) -> ApiResult<bool> {
@@ -4856,12 +5025,6 @@ fn read_event_row(row: &Row) -> db::Result<EventRow> {
     Ok(EventRow { id: row.get(0)?, organizer_id: row.get(1)?, name: row.get(2)?, description: row.get(3)?, venue: row.get(4)?, start: row.get(5)?, end: row.get(6)?, door_time: row.get(7)?, artwork: row.get(8)?, sale_open: row.get(9)?, sale_close: row.get(10)?, status: row.get(11)? })
 }
 
-fn load_events(conn: &Connection, sql: &str) -> ApiResult<Vec<EventRow>> {
-    let stmt = conn.prepare(sql).map_err(db_err)?;
-    let rows = stmt.query_map(params![], read_event_row).map_err(db_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
-}
-
 fn load_class(conn: &Connection, id: &str) -> ApiResult<ClassRow> {
     conn.query_row("SELECT id, event_id, name, quantity, face_price, per_person_limit, resale_allowed, cap_percent, issued_count FROM classes WHERE id = ?1", params![id], read_class).optional().map_err(db_err)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Category not found."))
 }
@@ -4892,7 +5055,19 @@ fn find_ticket_number(conn: &Connection, number: &str) -> ApiResult<Option<Ticke
 }
 
 fn find_ticket_address(conn: &Connection, address: &str) -> ApiResult<Option<TicketRow>> {
-    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets").map_err(db_err)?;
+    let found = conn.query_row(
+        "SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE chain_address = ?1",
+        params![address],
+        read_ticket,
+    ).optional().map_err(db_err)?;
+    if found.is_some() {
+        return Ok(found);
+    }
+    let missing: i64 = conn.query_row("SELECT COUNT(*) FROM tickets WHERE chain_address IS NULL OR chain_address = ''", params![], |row| row.get(0)).map_err(db_err)?;
+    if missing == 0 {
+        return Ok(None);
+    }
+    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE chain_address IS NULL OR chain_address = ''").map_err(db_err)?;
     let rows = stmt.query_map(params![], read_ticket).map_err(db_err)?;
     for row in rows {
         let ticket = row.map_err(db_err)?;
@@ -4919,8 +5094,8 @@ fn find_fallback(conn: &Connection, gate: &crate::gate::Gate, code: &str, slice:
     Ok(found)
 }
 
-fn tickets_for_event(conn: &Connection, event_id: &str) -> ApiResult<Vec<TicketRow>> {
-    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE event_id = ?1").map_err(db_err)?;
+fn listed_tickets(conn: &Connection, event_id: &str) -> ApiResult<Vec<TicketRow>> {
+    let stmt = conn.prepare("SELECT id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, settled_hold, hold_origin, primary_done FROM tickets WHERE event_id = ?1 AND state = 'listed' AND enabled = 1").map_err(db_err)?;
     let rows = stmt.query_map(params![event_id], read_ticket).map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
@@ -4963,7 +5138,7 @@ fn apply_gateway_notice(conn: &Connection, chain: Option<&sorak::svm::Ledger>, r
         crate::payments::paymenku_notice(&site.payment, raw, timestamp, signature)?
     };
     valid_id(&notice.hold_id)?;
-    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1", params![notice.hold_id], read_hold).optional().map_err(db_err)?;
+    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode, platform_fee FROM holds WHERE id = ?1", params![notice.hold_id], read_hold).optional().map_err(db_err)?;
     let Some(hold) = hold else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Checkout not found."));
     };
@@ -4971,10 +5146,10 @@ fn apply_gateway_notice(conn: &Connection, chain: Option<&sorak::svm::Ledger>, r
         return Ok(());
     }
     let paid = if midtrans {
-        notice.paid && notice.amount == hold.amount
+        notice.paid && notice.amount == charge(&hold)
     } else if notice.paid {
         let reference = gateway_ref(conn, &hold.id)?;
-        crate::payments::paymenku_settled(&site.payment, &hold.id, hold.amount, &reference)?
+        crate::payments::paymenku_settled(&site.payment, &hold.id, charge(&hold), &reference)?
     } else {
         false
     };
@@ -4989,7 +5164,7 @@ fn apply_gateway_notice(conn: &Connection, chain: Option<&sorak::svm::Ledger>, r
 }
 
 fn own_hold(conn: &Connection, person_id: &str, hold_id: &str) -> ApiResult<HoldRow> {
-    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode FROM holds WHERE id = ?1", params![hold_id], read_hold).optional().map_err(db_err)?;
+    let hold = conn.query_row("SELECT id, person_id, class_id, amount, status, kind, expires_at, ticket_ids, mode, platform_fee FROM holds WHERE id = ?1", params![hold_id], read_hold).optional().map_err(db_err)?;
     match hold {
         Some(hold) if hold.person_id == person_id => Ok(hold),
         _ => Err(ApiError::new(StatusCode::NOT_FOUND, "Checkout not found.")),
@@ -4999,7 +5174,7 @@ fn own_hold(conn: &Connection, person_id: &str, hold_id: &str) -> ApiResult<Hold
 fn read_hold(row: &Row) -> db::Result<HoldRow> {
     let raw: String = row.get(7)?;
     let ticket_ids = serde_json::from_str(&raw).unwrap_or_default();
-    Ok(HoldRow { id: row.get(0)?, person_id: row.get(1)?, class_id: row.get(2)?, amount: row.get(3)?, status: row.get(4)?, kind: row.get(5)?, expires_at: row.get(6)?, ticket_ids, mode: row.get(8)? })
+    Ok(HoldRow { id: row.get(0)?, person_id: row.get(1)?, class_id: row.get(2)?, amount: row.get(3)?, status: row.get(4)?, kind: row.get(5)?, expires_at: row.get(6)?, ticket_ids, mode: row.get(8)?, platform_fee: row.get(9)? })
 }
 
 fn hold_status(conn: &Connection, id: &str) -> ApiResult<Option<String>> {
@@ -5450,6 +5625,9 @@ mod tests {
 
         let buyer = login(&store, "081111111111");
         let hold = store.create_hold(&buyer, &json!({ "classId": class_id, "quantity": 1 })).unwrap();
+        assert_eq!(hold["hold"]["amount"], 500_000);
+        assert_eq!(hold["hold"]["platformFee"], 12_500);
+        assert_eq!(hold["hold"]["total"], 512_500);
         let hold_id = hold["hold"]["id"].as_str().unwrap();
         assert_eq!(pay_hold(&store, &buyer, hold_id)["hold"]["status"], "paid");
         assert_eq!(ledger.inspect(mint).unwrap().amount, 0);
@@ -5464,8 +5642,15 @@ mod tests {
 
         let next = login(&store, "081888888888");
         let resale = store.create_hold(&next, &json!({ "ticketId": ticket_id })).unwrap();
+        assert_eq!(resale["hold"]["amount"], 550_000);
+        assert_eq!(resale["hold"]["platformFee"], 13_750);
+        assert_eq!(resale["hold"]["total"], 563_750);
         let resale_id = resale["hold"]["id"].as_str().unwrap();
         pay_hold(&store, &next, resale_id);
+        let profit = store.admin_dashboard(&admin_session(&store)).unwrap();
+        assert_eq!(profit["profit"]["feeBps"], 250);
+        assert_eq!(profit["profit"]["sandbox"], 12_500 + 13_750);
+        assert_eq!(profit["profit"]["production"], 0);
         assert_eq!(ledger.holding(seller_token.parse().unwrap()).unwrap().amount, 0);
         let buyer_token = token_account_of(&store);
         let buyer_holding = ledger.holding(buyer_token.parse().unwrap()).unwrap();

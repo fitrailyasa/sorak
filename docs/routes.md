@@ -259,7 +259,7 @@ The user modal fields are name, email, phone, password, and roles. The role moda
 | --- | --- | --- |
 | GET | `/api/events` | Cards for published events. Each card includes `hasImage`. `/events` shows four of these cards at a time |
 | GET | `/api/events/[eventId]` | Detail, classes (remaining, sold, held, listed, admitted, sale phase), and listings under the cap |
-| GET | `/api/events/[eventId]/image` | The cover bytes when `artwork` is `image/jpeg`, `image/png`, `image/webp`, or `image/gif`. Published events are public. A draft image is returned only to its organizer or someone who can edit events |
+| GET | `/api/events/[eventId]/image` | The cover bytes when `artwork` is `image/jpeg`, `image/png`, `image/webp`, or `image/gif`. Published events are public, send an `ETag`, and answer `304` when `If-None-Match` repeats it. A draft image is returned only to its organizer or someone who can edit events, and stays private |
 
 When the caller is signed in, each class includes `ownedByViewer` for the per-person cap. A listing includes `mine` when it belongs to the caller. The seller's phone number is not sent.
 

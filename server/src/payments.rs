@@ -14,12 +14,34 @@ const MIDTRANS_KINDS: &[&str] = &["qris", "gopay", "shopeepay", "dana", "bank_tr
 const MIDTRANS_BANKS: &[&str] = &["bca", "bni", "bri", "permata", "cimb", "mandiri", "danamon", "maybank", "bsi", "muamalat"];
 const MIDTRANS_STORES: &[&str] = &["alfamart", "indomaret"];
 
+pub const DEFAULT_FEE_BPS: i64 = 250;
+pub const MAX_FEE_BPS: i64 = 1_000;
+
 pub fn default_payment() -> Value {
     json!({
         "active": "midtrans",
+        "platformFeeBps": DEFAULT_FEE_BPS,
         "midtrans": { "serverKey": "", "clientKey": "", "isProduction": false, "isSanitized": true, "is3ds": true, "integration": "snap", "paymentType": "qris", "apiChannel": "" },
         "paymenku": { "baseUrl": "https://paymenku.com/api/v1", "token": "", "webhookSecret": "", "paymentChannel": "qris", "isProduction": false }
     })
+}
+
+pub fn fee_bps(payment: &Value) -> i64 {
+    payment.get("platformFeeBps").and_then(Value::as_i64).filter(|bps| (0..=MAX_FEE_BPS).contains(bps)).unwrap_or(DEFAULT_FEE_BPS)
+}
+
+pub fn fee_of(amount: i64, bps: i64) -> i64 {
+    if amount <= 0 || bps <= 0 {
+        return 0;
+    }
+    amount.saturating_mul(bps) / 10_000
+}
+
+fn read_fee_bps(body: Option<&Value>) -> ApiResult<i64> {
+    let Some(value) = body.and_then(|item| item.get("platformFeeBps")) else {
+        return Ok(DEFAULT_FEE_BPS);
+    };
+    value.as_i64().filter(|bps| (0..=MAX_FEE_BPS).contains(bps)).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "The platform fee is not valid."))
 }
 
 pub fn normalize(body: Option<&Value>) -> ApiResult<Value> {
@@ -55,8 +77,10 @@ pub fn normalize(body: Option<&Value>) -> ApiResult<Value> {
     if !api_channel.is_empty() && !channels.contains(&api_channel) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "The Midtrans channel is not valid."));
     }
+    let platform_fee_bps = read_fee_bps(body)?;
     Ok(json!({
         "active": active,
+        "platformFeeBps": platform_fee_bps,
         "midtrans": {
             "serverKey": server_key,
             "clientKey": client_key,
@@ -737,6 +761,10 @@ mod tests {
         assert_eq!(saved["midtrans"]["integration"], "api");
         assert_eq!(saved["midtrans"]["paymentType"], "bank_transfer");
         assert_eq!(saved["midtrans"]["apiChannel"], "bni");
+        assert_eq!(saved["platformFeeBps"], DEFAULT_FEE_BPS);
+        assert_eq!(fee_of(500_000, 250), 12_500);
+        assert_eq!(fee_of(550_000, 250), 13_750);
+        assert!(normalize(Some(&json!({ "active": "midtrans", "platformFeeBps": 1001 }))).is_err());
         assert!(normalize(Some(&json!({ "active": "midtrans", "midtrans": { "integration": "popup" } }))).is_err());
         assert!(normalize(Some(&json!({ "active": "midtrans", "midtrans": { "integration": "api", "paymentType": "bank_transfer", "apiChannel": "nope" } }))).is_err());
     }

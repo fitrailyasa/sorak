@@ -32,8 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="id" className={cn("font-sans", geist.variable)}>
       <body>
-        {children}
-        <InstallPrompt />
+        <InstallPrompt>{children}</InstallPrompt>
       </body>
     </html>
   );

@@ -97,7 +97,7 @@ export default function OrganizerHomePage() {
             <div className="org-stat">
               <span>Collected</span>
               <b><span className="num">{idr(dash.revenue.activeMode === "production" ? dash.revenue.production : dash.revenue.sandbox)}</span></b>
-              <em>{dash.revenue.activeMode === "production" ? "Production, paid checkouts" : "Sandbox, paid checkouts"}</em>
+              <em>{dash.revenue.activeMode === "production" ? "Production" : "Sandbox"}, ticket prices. The platform fee is separate.</em>
             </div>
           </div>
           {dash.nextDoor ? (

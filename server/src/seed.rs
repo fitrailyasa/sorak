@@ -193,11 +193,13 @@ fn issue(conn: &Connection, event_id: &str, class_id: &str, prefix: &str, seats:
         let seat = index as u32;
         let token_holder = if matches!(special.state, "owned" | "listed" | "redeemed") { special.holder } else { None };
         let (mint, escrow, token) = addresses(event_id, class_id, seat, token_holder);
+        let class_key = state::class_pda(&chain::id_seed("event", event_id), &chain::id_seed("class", class_id)).0;
+        let chain_address = state::ticket_pda(&class_key, seat).0.to_string();
         let origin: i64 = if special.state == "held" { 1 } else { 0 };
         let primary_done: i64 = if matches!(special.state, "owned" | "listed" | "redeemed") { 1 } else { 0 };
         conn.execute(
-            "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, hold_origin, primary_done) VALUES (?1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-            params![number, class_id, event_id, seat, special.state, special.holder, special.held_for, mint, escrow, token, special.listing_price, special.hold_id, origin, primary_done],
+            "INSERT INTO tickets (id, ticket_number, class_id, event_id, seat, state, holder_id, held_for_id, mint_address, escrow_address, token_account, listing_price, hold_id, hold_origin, primary_done, chain_address) VALUES (?1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+            params![number, class_id, event_id, seat, special.state, special.holder, special.held_for, mint, escrow, token, special.listing_price, special.hold_id, origin, primary_done, chain_address],
         )?;
         history(conn, &number, "issued", yesterday, "Issued when the event was published.")?;
         if matches!(special.state, "owned" | "listed" | "redeemed") {

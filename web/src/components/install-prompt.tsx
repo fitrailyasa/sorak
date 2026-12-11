@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 const KEY = "sorak-pwa-ask";
 const AGAIN = 3 * 24 * 60 * 60 * 1000;
@@ -27,7 +27,13 @@ function rememberLater() {
   localStorage.setItem(KEY, String(Date.now()));
 }
 
-export function InstallPrompt() {
+const InstallRequest = createContext<(() => void) | null>(null);
+
+export function useInstallRequest() {
+  return useContext(InstallRequest) ?? (() => undefined);
+}
+
+export function InstallPrompt({ children }: { children: ReactNode }) {
   const deferred = useRef<InstallPrompt | null>(null);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("sorak");
@@ -80,6 +86,8 @@ export function InstallPrompt() {
     setOpen(false);
   }
 
+  const ask = useCallback(() => setOpen(true), []);
+
   async function install() {
     const prompt = deferred.current;
     if (!prompt) {
@@ -94,14 +102,35 @@ export function InstallPrompt() {
     setOpen(false);
   }
 
-  if (!open) return null;
+  return (
+    <InstallRequest.Provider value={ask}>
+      {children}
+      {open ? <InstallDialog title={title} ios={ios} installRef={installRef} laterRef={laterRef} onLater={later} onInstall={() => void install()} /> : null}
+    </InstallRequest.Provider>
+  );
+}
 
+function InstallDialog({
+  title,
+  ios,
+  installRef,
+  laterRef,
+  onLater,
+  onInstall,
+}: {
+  title: string;
+  ios: boolean;
+  installRef: RefObject<HTMLButtonElement | null>;
+  laterRef: RefObject<HTMLButtonElement | null>;
+  onLater: () => void;
+  onInstall: () => void;
+}) {
   return (
     <div
       className="install-back"
-      onClick={later}
+      onClick={onLater}
       onKeyDown={(event) => {
-        if (event.key === "Escape") later();
+        if (event.key === "Escape") onLater();
       }}
     >
       <div className="install" role="dialog" aria-modal="true" aria-labelledby="install-title" onClick={(event) => event.stopPropagation()}>
@@ -112,9 +141,9 @@ export function InstallPrompt() {
           <p>Add {title} to your home screen. Tickets stay one tap away.</p>
         )}
         <div className="row">
-          <button ref={laterRef} type="button" onClick={later}>Not now</button>
+          <button ref={laterRef} type="button" onClick={onLater}>Not now</button>
           {ios ? null : (
-            <button ref={installRef} className="install-go" type="button" onClick={() => void install()}>
+            <button ref={installRef} className="install-go" type="button" onClick={onInstall}>
               Install
             </button>
           )}

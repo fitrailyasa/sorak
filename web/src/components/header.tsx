@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { publishAuth } from "@/components/auth-sync";
 import { BrandMark } from "@/components/brand-mark";
+import { useInstallRequest } from "@/components/install-prompt";
 import { api } from "@/lib/api-client";
 import type { PersonView } from "@/lib/types";
 
@@ -24,6 +25,7 @@ function NavLink({ href, label, active }: { href: string; label: string; active:
 
 export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: string; logo?: string; downloadUrl?: string }) {
   const path = usePathname();
+  const askInstall = useInstallRequest();
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLSpanElement>(null);
@@ -119,7 +121,12 @@ export function Header({ siteName, logo = "", downloadUrl = "" }: { siteName: st
                     <DownloadIcon aria-hidden="true" size={16} />
                     Download
                   </a>
-                ) : null}
+                ) : (
+                  <button type="button" onClick={() => { setAccountOpen(false); askInstall(); }}>
+                    <DownloadIcon aria-hidden="true" size={16} />
+                    Download
+                  </button>
+                )}
                 {person && client("tickets.buy") ? (
                   <Link href="/payouts" onClick={() => setAccountOpen(false)}>
                     <LandmarkIcon aria-hidden="true" size={16} />

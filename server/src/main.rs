@@ -69,6 +69,7 @@ async fn main() {
     let mut store = Store::new(database.clone(), conn, organizers, doors, otp);
     store.seed_if_empty().expect("seed");
     store.compress_covers();
+    store.index_chain_addresses();
     if devnet::enabled() {
         std::thread::Builder::new().name("sorak-devnet".into()).spawn(|| {
             match devnet::prepare() {
@@ -810,17 +811,55 @@ async fn event_image(State(app): State<std::sync::Arc<App>>, headers: HeaderMap,
     if limited(&app, &headers, "read", "", 600, Duration::from_secs(600)).is_err() {
         return ApiError::rate().into_response();
     }
-    match app.store.event_image(&event_id, session_of(&headers, &app.cookie).as_deref()) {
-        Ok((bytes, mime)) => {
-            let mut response = (StatusCode::OK, bytes).into_response();
-            if let Ok(value) = HeaderValue::from_str(mime) {
-                response.headers_mut().insert(header::CONTENT_TYPE, value);
-            }
-            response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=30"));
-            response
-        }
+    match app.store.cover_file(&event_id, session_of(&headers, &app.cookie).as_deref()) {
+        Ok(file) => cover_response(&headers, file),
         Err(error) => error.into_response(),
     }
+}
+
+fn cover_response(headers: &HeaderMap, file: crate::store::CoverFile) -> Response {
+    let etag = file_etag(&file.path);
+    let cache = HeaderValue::from_static(if file.public { "public, max-age=300, must-revalidate" } else { "private, max-age=30" });
+    if let Some(tag) = etag.as_deref() {
+        if none_match(headers, tag) {
+            let mut response = StatusCode::NOT_MODIFIED.into_response();
+            response.headers_mut().insert(header::CACHE_CONTROL, cache);
+            if let Ok(value) = HeaderValue::from_str(tag) {
+                response.headers_mut().insert(header::ETAG, value);
+            }
+            return response;
+        }
+    }
+    match std::fs::read(&file.path) {
+        Ok(bytes) => {
+            let mut response = (StatusCode::OK, bytes).into_response();
+            if let Ok(value) = HeaderValue::from_str(file.mime) {
+                response.headers_mut().insert(header::CONTENT_TYPE, value);
+            }
+            response.headers_mut().insert(header::CACHE_CONTROL, cache);
+            if let Some(tag) = etag.as_deref() {
+                if let Ok(value) = HeaderValue::from_str(tag) {
+                    response.headers_mut().insert(header::ETAG, value);
+                }
+            }
+            response
+        }
+        Err(_) => ApiError::new(StatusCode::NOT_FOUND, "This event has no image.").into_response(),
+    }
+}
+
+fn file_etag(path: &std::path::Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("\"{:x}-{:x}\"", meta.len(), stamp))
+}
+
+fn none_match(headers: &HeaderMap, etag: &str) -> bool {
+    let Some(value) = headers.get(header::IF_NONE_MATCH).and_then(|item| item.to_str().ok()) else { return false };
+    value.split(',').any(|part| {
+        let part = part.trim();
+        part == "*" || part == etag
+    })
 }
 
 async fn organizer_event_image(State(app): State<std::sync::Arc<App>>, headers: HeaderMap, Path(event_id): Path<String>, bytes: Bytes) -> ApiResult<Json<Value>> {

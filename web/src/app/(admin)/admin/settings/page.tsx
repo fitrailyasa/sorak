@@ -19,6 +19,7 @@ import { emptySocial, socialFrom, socialKeys, socialLabels, type SocialLinks } f
 
 type Gateway = {
   active: "midtrans" | "paymenku";
+  platformFeeBps: number;
   midtrans: { serverKey: string; clientKey: string; isProduction: boolean; isSanitized: boolean; is3ds: boolean; integration: "snap" | "api"; paymentType: string; apiChannel: string };
   paymenku: { baseUrl: string; token: string; webhookSecret: string; paymentChannel: string; isProduction: boolean };
 };
@@ -125,6 +126,7 @@ function apiChannels(type: string): string[] {
 
 const emptyPayment: Gateway = {
   active: "midtrans",
+  platformFeeBps: 250,
   midtrans: { serverKey: "", clientKey: "", isProduction: false, isSanitized: true, is3ds: true, integration: "snap", paymentType: "qris", apiChannel: "" },
   paymenku: { baseUrl: "https://paymenku.com/api/v1", token: "", webhookSecret: "", paymentChannel: "qris", isProduction: false },
 };
@@ -146,6 +148,10 @@ const empty: Settings = {
   chain: emptyChain,
 };
 
+function feeBps(value: number | undefined) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1000 ? value : 250;
+}
+
 function normalize(body: Settings): Settings {
   return {
     ...empty,
@@ -159,6 +165,7 @@ function normalize(body: Settings): Settings {
     payment: {
       ...emptyPayment,
       ...body.payment,
+      platformFeeBps: feeBps(body.payment?.platformFeeBps),
       active: body.payment?.active === "paymenku" ? "paymenku" : "midtrans",
       midtrans: {
         ...emptyPayment.midtrans,
@@ -178,7 +185,7 @@ function tabReady(tab: Tab, form: Settings): boolean {
   if (tab === "google") return redirectOk(form.google.redirectUri) && [form.google.clientId, form.google.clientSecret].every((item) => item.trim().length <= 300);
   if (tab === "payment") {
     const secrets = [form.payment.midtrans.serverKey, form.payment.midtrans.clientKey, form.payment.paymenku.token, form.payment.paymenku.webhookSecret];
-    return redirectOk(form.payment.paymenku.baseUrl) && secrets.every((item) => item.trim().length <= 500);
+    return redirectOk(form.payment.paymenku.baseUrl) && secrets.every((item) => item.trim().length <= 500) && feeBps(form.payment.platformFeeBps) === form.payment.platformFeeBps;
   }
   if (tab === "smtp") {
     const port = Number(form.smtp.port);
@@ -329,7 +336,7 @@ export default function SettingsPage() {
             <Label className="grid gap-2">
               Download link
               <Input value={form.downloadUrl} maxLength={300} placeholder="https://" onChange={(event) => setForm({ ...form, downloadUrl: event.target.value })} />
-              <span className="text-sm text-muted-foreground">Shown as a download icon beside Register. Leave it empty to hide the button.</span>
+              <span className="text-sm text-muted-foreground">Shown in the account menu. Leave it empty and Download opens the install prompt.</span>
             </Label>
             <div className="grid gap-4 md:grid-cols-2">
               <BrandFile label="Logo" kind="logo" hint="JPEG or PNG, up to 2 MB. Saved as a compressed WebP." ready={Boolean(form.hasLogo)} version={form.logoVersion ?? 0} canEdit={canEdit} onSaved={() => setForm((current) => ({ ...current, hasLogo: true, logoVersion: Date.now() }))} />
@@ -371,7 +378,23 @@ export default function SettingsPage() {
             <TabSave tab="google" ready={Boolean(saved) && tabReady("google", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("google")} />
           </TabsContent>
           <TabsContent value="payment">
-            <p className="text-sm text-muted-foreground">Checkout charges rupiah through the selected gateway. The other set of keys stays saved and unused. The chain mints the ticket after that payment is confirmed.</p>
+            <p className="text-sm text-muted-foreground">Checkout charges rupiah through the selected gateway. The buyer pays the ticket price plus Sorak's fee. Collected stays the ticket price. Profit on the dashboard is the fee. A checkout already open keeps the fee it started with.</p>
+            <Label className="grid max-w-xs gap-2">
+              Platform fee (%)
+              <Input
+                type="number"
+                min={0}
+                max={10}
+                step={0.01}
+                value={form.payment.platformFeeBps / 100}
+                onChange={(event) => {
+                  const percent = Number(event.target.value);
+                  if (!Number.isFinite(percent)) return;
+                  setForm({ ...form, payment: { ...form.payment, platformFeeBps: Math.round(percent * 100) } });
+                }}
+              />
+              <span className="text-sm text-muted-foreground">0 to 10. Default 2.5. This percent of the ticket price is Sorak's profit.</span>
+            </Label>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Gateway used for checkout

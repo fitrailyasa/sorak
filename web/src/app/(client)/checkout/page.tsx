@@ -187,7 +187,8 @@ export default function CheckoutPage() {
               <p className="fan-muted">Valid until <span className="num">{when(hold.expiresAt)}</span></p>
             </div>
             <div className="co-total-row">
-              <p className="co-total">Total {idr(hold.amount)}</p>
+              {hold.platformFee ? <p className="fan-muted">Ticket price {idr(hold.amount)} · Sorak fee {idr(hold.platformFee)}</p> : null}
+              <p className="co-total">Total {idr(hold.total ?? hold.amount)}</p>
             </div>
           </m.section>
         ) : null}
@@ -198,13 +199,13 @@ export default function CheckoutPage() {
           </AnimatePresence>
           {hold?.status === "open" ? (
             <div className="card co-card">
-              {instructions ? <PayDetails amount={hold.amount} instructions={instructions} /> : null}
+              {instructions ? <PayDetails amount={hold.total ?? hold.amount} instructions={instructions} /> : null}
               {expired ? (
                 <p>The hold has ended and these seats are back on sale. You can start again from the event page.</p>
               ) : confirming ? (
                 <p className="co-confirm"><span className="spinner" aria-hidden="true" />Confirming the payment…</p>
               ) : instructions ? null : ready ? (
-                <p>Pay <span className="num">{idr(hold.amount)}</span> with {label}. The ticket is recorded after the gateway confirms the payment.</p>
+                <p>Pay <span className="num">{idr(hold.total ?? hold.amount)}</span> with {label}. The ticket is recorded after the gateway confirms the payment.</p>
               ) : (
                 <p>Online payment is not configured.</p>
               )}

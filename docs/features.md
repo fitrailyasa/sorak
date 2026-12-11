@@ -36,7 +36,7 @@ Rupiah assigns specific tickets. The fan's wallet lists them.
 
 Uses: `POST /api/checkout/holds` (10 minutes), the checkout page, `payments` (one row per hold), and the program move from the event account to the buyer's program-derived token account. The wallet reads `GET /api/wallet/tickets`. History lines are plain language. The mint address is only in the disclosure.
 
-Notes: timeout, cancel, or a failed payment returns a primary ticket to `Issued`. The same hold and the same buyer can be completed again. A completion after another holder already owns the ticket fails, and that extra payment is refunded. It does not become a second ticket. If money is taken and the write has not landed, the wallet shows confirming and the retry does not charge again. The fan does not see gas, a seed phrase, or a request to sign for the NFT. WF-5.
+Notes: the buyer pays the ticket price plus Sorak's platform fee. The fee percent is copied onto the hold. The default is 2.5%. Timeout, cancel, or a failed payment returns a primary ticket to `Issued`. The same hold and the same buyer can be completed again. A completion after another holder already owns the ticket fails, and that extra payment is refunded. It does not become a second ticket. If money is taken and the write has not landed, the wallet shows confirming and the retry does not charge again. The fan does not see gas, a seed phrase, or a request to sign for the NFT. WF-5.
 
 ### Resale under the cap
 
