@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { IconButton, Notice } from "@/app/(admin)/admin/chrome";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { RequiredLabel } from "@/components/required-mark";
 import { Input } from "@/components/ui/input";
@@ -62,6 +62,60 @@ const paymentTypes = ["qris", "gopay", "shopeepay", "dana", "bank_transfer", "ec
 const bankChannels = ["bca", "bni", "bri", "permata", "cimb", "mandiri", "danamon", "maybank", "bsi", "muamalat"];
 const storeChannels = ["alfamart", "indomaret"];
 const encryptions: Smtp["encryption"][] = ["starttls", "tls", "none"];
+
+const socialSites: Record<(typeof socialKeys)[number], string> = {
+  instagram: "https://www.instagram.com/",
+  tiktok: "https://www.tiktok.com/",
+  youtube: "https://www.youtube.com/",
+  github: "https://github.com/",
+  x: "https://x.com/",
+  facebook: "https://www.facebook.com/",
+};
+
+function KeyField({ value, maxLength = 300, onChange, secret = true, readOnly = false, placeholder }: { value: string; maxLength?: number; onChange?: (value: string) => void; secret?: boolean; readOnly?: boolean; placeholder?: string }) {
+  const [shown, setShown] = useState(false);
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = value;
+      document.body.append(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  }
+  const action = "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
+  return (
+    <span className="relative block">
+      <Input className={secret ? "pr-16" : "pr-9"} type={!secret || shown ? "text" : "password"} autoComplete="off" readOnly={readOnly} placeholder={placeholder} value={value} maxLength={maxLength} onChange={onChange ? (event) => onChange(event.target.value) : undefined} />
+      <span className="absolute top-1/2 right-1 flex -translate-y-1/2">
+        <button type="button" className={action} aria-label={copied ? "Copied" : "Copy"} disabled={!value} onClick={() => void copy()}>
+          {copied ? <CheckIcon className="size-4" aria-hidden="true" /> : <CopyIcon className="size-4" aria-hidden="true" />}
+        </button>
+        {secret ? (
+          <button type="button" className={action} aria-label={shown ? "Hide" : "Show"} onClick={() => setShown((current) => !current)}>
+            {shown ? <EyeOffIcon className="size-4" aria-hidden="true" /> : <EyeIcon className="size-4" aria-hidden="true" />}
+          </button>
+        ) : null}
+      </span>
+    </span>
+  );
+}
+
+function KeyLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a className="inline-flex items-center gap-1 text-sm font-medium text-foreground underline underline-offset-4" href={href} target="_blank" rel="noreferrer">
+      {children}
+      <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+    </a>
+  );
+}
 
 function apiChannels(type: string): string[] {
   if (type === "bank_transfer") return bankChannels;
@@ -284,6 +338,9 @@ export default function SettingsPage() {
             <TabSave tab="site" ready={Boolean(saved) && tabReady("site", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("site")} />
           </TabsContent>
           <TabsContent value="social">
+            <p className="flex flex-wrap gap-x-4 gap-y-2">
+              {socialKeys.map((key) => <KeyLink key={key} href={socialSites[key]}>Open {socialLabels[key]}</KeyLink>)}
+            </p>
             <div className="grid gap-4 md:grid-cols-2">
               {socialKeys.map((key) => (
                 <Label key={key} className="grid gap-2">
@@ -296,14 +353,15 @@ export default function SettingsPage() {
             <TabSave tab="social" ready={Boolean(saved) && tabReady("social", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("social")} />
           </TabsContent>
           <TabsContent value="google">
+            <p><KeyLink href="https://console.cloud.google.com/apis/credentials">Get a client ID and secret</KeyLink></p>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Client ID
-                <Input value={form.google.clientId} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, clientId: event.target.value } })} />
+                <KeyField secret={false} value={form.google.clientId} maxLength={300} onChange={(value) => setForm({ ...form, google: { ...form.google, clientId: value } })} />
               </Label>
               <Label className="grid gap-2">
                 Client secret
-                <Input value={form.google.clientSecret} maxLength={300} onChange={(event) => setForm({ ...form, google: { ...form.google, clientSecret: event.target.value } })} />
+                <KeyField value={form.google.clientSecret} maxLength={300} onChange={(value) => setForm({ ...form, google: { ...form.google, clientSecret: value } })} />
               </Label>
               <Label className="grid gap-2 md:col-span-2">
                 Redirect URI
@@ -326,7 +384,10 @@ export default function SettingsPage() {
                 </Select>
               </Label>
             </div>
-            <h3 className="font-medium">Midtrans</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">Midtrans</h3>
+              <KeyLink href="https://dashboard.midtrans.com/settings/access_keys">Get access keys</KeyLink>
+            </div>
             <div className="grid gap-4 md:grid-cols-3">
               <Label className="grid gap-2">
                 Integration
@@ -367,11 +428,11 @@ export default function SettingsPage() {
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Server key
-                <Input value={form.payment.midtrans.serverKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, serverKey: event.target.value } } })} />
+                <KeyField value={form.payment.midtrans.serverKey} maxLength={500} onChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, serverKey: value } } })} />
               </Label>
               <Label className="grid gap-2">
                 Client key
-                <Input value={form.payment.midtrans.clientKey} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, clientKey: event.target.value } } })} />
+                <KeyField value={form.payment.midtrans.clientKey} maxLength={500} onChange={(value) => setForm({ ...form, payment: { ...form.payment, midtrans: { ...form.payment.midtrans, clientKey: value } } })} />
               </Label>
             </div>
             <div className="grid gap-4 md:grid-cols-3">
@@ -407,7 +468,10 @@ export default function SettingsPage() {
               </Label>
             </div>
             <p className="text-xs text-muted-foreground">Notification URL: <code>/api/payments/midtrans</code></p>
-            <h3 className="font-medium">Paymenku</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">Paymenku</h3>
+              <KeyLink href="https://paymenku.com/merchant/login">Get an API key</KeyLink>
+            </div>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Environment
@@ -434,25 +498,26 @@ export default function SettingsPage() {
               </Label>
               <Label className="grid gap-2">
                 Secret token
-                <Input value={form.payment.paymenku.token} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, token: event.target.value } } })} />
+                <KeyField value={form.payment.paymenku.token} maxLength={500} onChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, token: value } } })} />
               </Label>
               <Label className="grid gap-2">
                 Webhook secret
-                <Input value={form.payment.paymenku.webhookSecret} maxLength={500} onChange={(event) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, webhookSecret: event.target.value } } })} />
+                <KeyField value={form.payment.paymenku.webhookSecret} maxLength={500} onChange={(value) => setForm({ ...form, payment: { ...form.payment, paymenku: { ...form.payment.paymenku, webhookSecret: value } } })} />
               </Label>
             </div>
             <p className="text-xs text-muted-foreground">Webhook URL: <code>/api/payments/paymenku</code>. The signature is HMAC-SHA256 of the timestamp, a dot, and the raw body.</p>
             <TabSave tab="payment" ready={Boolean(saved) && tabReady("payment", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("payment")} />
           </TabsContent>
           <TabsContent value="twilio">
+            <p><KeyLink href="https://console.twilio.com/">Get the account SID and auth token</KeyLink></p>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Account SID
-                <Input value={form.twilio.accountSid} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, accountSid: event.target.value } })} />
+                <KeyField secret={false} value={form.twilio.accountSid} maxLength={300} onChange={(value) => setForm({ ...form, twilio: { ...form.twilio, accountSid: value } })} />
               </Label>
               <Label className="grid gap-2">
                 Auth token
-                <Input value={form.twilio.authToken} maxLength={300} onChange={(event) => setForm({ ...form, twilio: { ...form.twilio, authToken: event.target.value } })} />
+                <KeyField value={form.twilio.authToken} maxLength={300} onChange={(value) => setForm({ ...form, twilio: { ...form.twilio, authToken: value } })} />
               </Label>
               <Label className="grid gap-2 md:col-span-2">
                 Sender number
@@ -462,7 +527,7 @@ export default function SettingsPage() {
             <TabSave tab="twilio" ready={Boolean(saved) && tabReady("twilio", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("twilio")} />
           </TabsContent>
           <TabsContent value="smtp">
-            <p className="text-sm text-muted-foreground">Outgoing mail server for account and login codes. Port defaults to 587 with STARTTLS.</p>
+            <p className="text-sm text-muted-foreground">Outgoing mail server for account and login codes. Port defaults to 587 with STARTTLS. <KeyLink href="https://myaccount.google.com/apppasswords">Get a Gmail app password</KeyLink></p>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Host
@@ -478,7 +543,7 @@ export default function SettingsPage() {
               </Label>
               <Label className="grid gap-2">
                 Password
-                <Input type="password" value={form.smtp.password} maxLength={300} onChange={(event) => setForm({ ...form, smtp: { ...form.smtp, password: event.target.value } })} />
+                <KeyField value={form.smtp.password} maxLength={300} onChange={(value) => setForm({ ...form, smtp: { ...form.smtp, password: value } })} />
               </Label>
               <Label className="grid gap-2">
                 Sender email
@@ -497,7 +562,7 @@ export default function SettingsPage() {
             <TabSave tab="smtp" ready={Boolean(saved) && tabReady("smtp", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("smtp")} />
           </TabsContent>
           <TabsContent value="chain">
-            <p className="text-sm text-muted-foreground">The door QR is signed by this Solana key, so a copied ticket number cannot enter. The ticket account stays on the in-memory program. {form.chain.source === "settings" ? "Door codes use the saved key." : "Door codes use a local key until a secret is saved."} Leave the secret blank to keep the current key.</p>
+            <p className="text-sm text-muted-foreground">The door QR is signed by this Solana key, so a copied ticket number cannot enter. The ticket account stays on the in-memory program. {form.chain.source === "settings" ? "Door codes use the saved key." : "Door codes use a local key until a secret is saved."} Leave the secret blank to keep the current key. <KeyLink href="https://solana.com/docs/intro/installation">Create a Solana key</KeyLink></p>
             <div className="grid gap-4 md:grid-cols-2">
               <Label className="grid gap-2">
                 Cluster
@@ -505,15 +570,15 @@ export default function SettingsPage() {
               </Label>
               <Label className="grid gap-2">
                 Program
-                <Input value={form.chain.programId} readOnly />
+                <KeyField secret={false} readOnly value={form.chain.programId} />
               </Label>
               <Label className="grid gap-2 md:col-span-2">
                 Public key
-                <Input value={form.chain.publicKey} readOnly placeholder="Save a Solana key" />
+                <KeyField secret={false} readOnly value={form.chain.publicKey} placeholder="Save a Solana key" />
               </Label>
               <Label className="grid gap-2 md:col-span-2">
                 Secret key
-                <Input type="password" autoComplete="off" value={form.chain.secretKey} maxLength={400} onChange={(event) => setForm({ ...form, chain: { ...form.chain, secretKey: event.target.value } })} />
+                <KeyField value={form.chain.secretKey} maxLength={400} onChange={(value) => setForm({ ...form, chain: { ...form.chain, secretKey: value } })} />
               </Label>
             </div>
             <TabSave tab="chain" ready={Boolean(saved) && tabReady("chain", form)} canEdit={canEdit} busy={busy} notice={notice} onSave={() => void save("chain")} />
